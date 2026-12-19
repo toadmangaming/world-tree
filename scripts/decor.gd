@@ -40,7 +40,7 @@ func _scatter(height_at: Callable, water_level: float, min_r: float, max_r: floa
 		var y: float = height_at.call(x, z)
 		var keep_out := _village_clearance
 		if y > water_level + 0.15 and WorldLayout.village_distance(Vector3(x, 0, z)) > keep_out \
-				and (r > 140.0 or WorldLayout.road_distance(Vector3(x, 0, z)) > WorldLayout.ROAD_WIDTH):
+				and (r > 140.0 or WorldLayout.road_distance(Vector3(x, 0, z)) > WorldLayout.ROAD_WIDTH * 0.5 + 1.2):
 			return Vector3(x, y, z)
 	return Vector3(0, -1000, 0)
 

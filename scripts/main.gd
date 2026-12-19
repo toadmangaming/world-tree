@@ -370,8 +370,7 @@ func _setup_environment() -> void:
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	_env.tonemap_white = 6.0
-	_env.ssao_enabled = true
-	_env.ssao_radius = 1.2
+	_env.ssao_enabled = false  # Too costly on integrated graphics for what it adds from above.
 	_env.glow_enabled = true
 	_env.glow_intensity = 0.4
 	_env.fog_enabled = true
@@ -384,7 +383,7 @@ func _setup_environment() -> void:
 	add_child(world_env)
 
 	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 120.0
+	_sun.directional_shadow_max_distance = 90.0
 	_sun.light_color = Color(1.0, 0.95, 0.85)
 	add_child(_sun)
 

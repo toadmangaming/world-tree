@@ -100,7 +100,7 @@ func _ready() -> void:
 	_log.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_log.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_log.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_log.position = Vector2(18, -110)
+	_log.position = Vector2(18, -160)
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_log)
 

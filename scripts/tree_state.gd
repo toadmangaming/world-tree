@@ -27,7 +27,7 @@ var stage := 0
 
 
 func leaf_area() -> float:
-	return 0.3 + height * height * 0.55
+	return 0.45 + height * height * 0.55
 
 
 func energy_cap() -> float:

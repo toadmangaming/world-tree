@@ -46,6 +46,11 @@ func height_at(x: float, z: float) -> float:
 		if is_nan(_plateau):
 			_plateau = maxf(_raw_height(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
 		h = lerpf(_plateau, h, smoothstep(WorldLayout.VILLAGE_RADIUS, WorldLayout.VILLAGE_RADIUS + 10.0, dv))
+	if z > -105.0 and z < -10.0 and h < water_level + 0.5:
+		# Raise a causeway so the road never runs underwater.
+		var dr := WorldLayout.road_distance(Vector3(x, 0, z))
+		if dr < 6.0:
+			h = lerpf(water_level + 0.5, h, smoothstep(2.0, 6.0, dr))
 	return h
 
 
@@ -168,8 +173,8 @@ func _add_road() -> void:
 		var side := Vector3(-dir.y, 0, dir.x) * half_w
 		var l := p + side
 		var r := p - side
-		l.y = height_at(l.x, l.z) + 0.06
-		r.y = height_at(r.x, r.z) + 0.06
+		l.y = height_at(l.x, l.z) + 0.18
+		r.y = height_at(r.x, r.z) + 0.18
 		if i > 0:
 			for v in [prev_l, prev_r, l, prev_r, r, l]:
 				st.set_normal(Vector3.UP)
