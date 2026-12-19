@@ -8,6 +8,7 @@ uniform float world_size = 400.0;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness_value = 0.95;
 uniform float hidden_brightness = 0.2;
+uniform float blight_strength = 0.85;  // 0 for things the blight grows, like the Spore Mother's mushrooms.
 
 varying vec3 world_pos;
 
@@ -25,7 +26,7 @@ void fragment() {
 	// Blight (Death Tree rot or Spore Mother fungus): life drains toward the blight colour.
 	float rot = texture(rot_map, uv).r;
 	float lum = dot(c, vec3(0.3, 0.59, 0.11));
-	c = mix(c, mix(vec3(lum), blight_color, 0.65) * 0.75, rot * 0.85);
+	c = mix(c, mix(vec3(lum), blight_color, 0.65) * 0.75, rot * blight_strength);
 	float grey = dot(c, vec3(0.3, 0.59, 0.11));
 	vec3 hidden = vec3(grey) * vec3(0.62, 0.68, 0.82) * hidden_brightness;
 	ALBEDO = mix(hidden, c, seen);

@@ -53,7 +53,9 @@ func setup(main: Node, p_rot: Perception) -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = _build_mushroom_mesh()
 	_mushrooms.multimesh = mm
-	_mushrooms.material_override = FogShading.make(Color.WHITE, 0.9)
+	var shroom_mat := FogShading.make(Color.WHITE, 0.9)
+	shroom_mat.set_shader_parameter("blight_strength", 0.0)  # The fungus grows them; it does not tint them.
+	_mushrooms.material_override = shroom_mat
 	_mushrooms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_mushrooms)
 
@@ -527,7 +529,7 @@ func _build_thrall_mesh() -> Mesh:
 func _build_mushroom_mesh() -> Mesh:
 	var kit := MeshKit.new()
 	kit.cylinder(Vector3.ZERO, 0.05, 0.22, Color(0.9, 0.88, 0.8), 6)
-	kit.cylinder(Vector3(0, 0.2, 0), 0.24, 0.14, Color(0.95, 0.3, 0.7), 7, 0.0)  # Bright magenta, to stand out on violet.
+	kit.cylinder(Vector3(0, 0.2, 0), 0.24, 0.14, Color(0.85, 0.06, 0.5), 7, 0.0)  # Deep magenta, to stand out on violet.
 	return kit.commit()
 
 
