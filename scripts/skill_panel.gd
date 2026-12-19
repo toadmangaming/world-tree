@@ -130,7 +130,7 @@ func refresh() -> void:
 
 ## Frames everything you know about (owned, learnable and padlocked skills) on screen.
 func fit_view(instant := false) -> void:
-	var r := _known_bounds().grow_individual(40.0, 40.0, 40.0, 70.0)  # Extra room below for the names.
+	var r := _known_bounds().grow_individual(40.0, 40.0, 40.0, 120.0)  # Extra room below for the names and the ROOTS title.
 	# The clear area between the header (top 118) and the footer and minimap (bottom 70).
 	var room := Vector2(DESIGN.x * 0.9, DESIGN.y - 118.0 - 70.0)
 	_zoom_to = clampf(minf(room.x / r.size.x, room.y / r.size.y), ZOOM_MIN, 1.0)
@@ -202,6 +202,15 @@ func _seen(id: String) -> int:
 	if d["needs"] == "" or skills.has(d["needs"]):
 		return Seen.REVEALED
 	return Seen.LOCKED if _seen(d["needs"]) == Seen.REVEALED else Seen.HIDDEN
+
+
+## Spread-space bounds of the known skills in one branch.
+func _branch_bounds(branch: String) -> Rect2:
+	var r := Rect2(_at(TRUNK), Vector2.ZERO)
+	for id in Skills.DEFS:
+		if Skills.DEFS[id]["branch"] == branch and _seen(id) != Seen.HIDDEN:
+			r = r.expand(_at(Skills.DEFS[id]["at"]))
+	return r
 
 
 func _known_bounds() -> Rect2:
@@ -620,7 +629,7 @@ func _draw_node(id: String) -> void:
 	var below := p.y + r + (12.0 if kind != "PASSIVE" else 7.0) * unit
 	var text_unit := maxf(unit, 0.8 * _scale)  # Labels stay readable when zoomed out.
 	var lvl_text := "%d/%d" % [lvl, max_l]
-	_plate(Vector2(p.x, below + 12.0 * unit), lvl_text, 11, text_unit)
+	_plate(Vector2(p.x, below + 12.0 * text_unit), lvl_text, 11, text_unit)
 	_text(Vector2(p.x, below + 12.0 * unit), lvl_text, 11, (GOLD if maxed else (col.lerp(Color.WHITE, 0.3) if lvl > 0
 		else Color(DIM, 0.9))), true, _caps, false, text_unit)
 	var name_col := INK if (lvl > 0 or can_buy) else Color(DIM, 0.4 if closed else 0.85)
@@ -628,8 +637,8 @@ func _draw_node(id: String) -> void:
 		name_col = Color.WHITE
 	var label := String(d["name"]).to_upper()
 	var fs := 13 if kind == "EVOLUTION" else 11
-	_plate(Vector2(p.x, below + 30.0 * unit), label, fs, text_unit)
-	_text(Vector2(p.x, below + 30.0 * unit), label, fs, name_col, true, _caps, false, text_unit)
+	_plate(Vector2(p.x, below + 30.0 * text_unit), label, fs, text_unit)
+	_text(Vector2(p.x, below + 30.0 * text_unit), label, fs, name_col, true, _caps, false, text_unit)
 
 
 ## A skill one step past what you know: a dim shape with a padlock, no name or level.
@@ -658,9 +667,11 @@ func _draw_padlock(id: String) -> void:
 func _draw_overlay() -> void:
 	_ci = _overlay
 	var unit := _scale * _zoom
-	_section(_to_screen(_at(Vector2(30, 520))), "CANOPY", COLORS["Canopy"], unit)
-	_section(_to_screen(_at(Vector2(1570, 520))), "SPIRIT", COLORS["Spirit"], unit)
-	_section(_to_screen(_at(Vector2(800, 1025))), "ROOTS", COLORS["Roots"], unit)
+	# Branch titles sit just outside the skills you know of, so they move out as the tree opens up.
+	var mid_y := _at(Vector2(0, 520)).y
+	_section(_to_screen(Vector2(_branch_bounds("Canopy").position.x - 130.0, mid_y)), "CANOPY", COLORS["Canopy"], unit)
+	_section(_to_screen(Vector2(_branch_bounds("Spirit").end.x + 130.0, mid_y)), "SPIRIT", COLORS["Spirit"], unit)
+	_section(_to_screen(Vector2(_at(TRUNK).x, _branch_bounds("Roots").end.y + 95.0)), "ROOTS", COLORS["Roots"], unit)
 	_draw_header()
 	_draw_footer()
 	_draw_minimap()
