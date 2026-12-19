@@ -11,15 +11,15 @@ signal announce(text: String)  ## Big on-screen banner.
 const WALK_SPEED := 1.4
 const RUN_SPEED := 3.2
 const FOOD_PER_PERSON_PER_DAY := 1.0
-const CROP_WATER_RATE := 0.03  ## Water a field cell's crops take per second.
-const FOOD_PER_WATER := 0.45
+const CROP_WATER_RATE := 0.012  ## Water a field cell's crops take per second.
+const FOOD_PER_WATER := 0.55
 const OFFERING_WATER := 6.0
 const OFFERING_NUTRIENTS := 4.0
 const CHOP_DRAIN := 1.6  ## Energy per second lost while someone chops the tree.
 const MAX_TRIPS := 3  ## Villagers on the way to the tree at once.
 const WATER_LEVEL := -0.6  ## Matches Terrain.water_level; people keep their feet above it.
 const CARAVAN_SPEED := 1.3
-const CARAVAN_STOP := 25.0  ## Seconds the caravan stops to look at the tree.
+const CARAVAN_STOP := 45.0  ## Seconds the caravan stops to look at the tree.
 const CARAVAN_STAGE := 2  ## Tree stage (Sapling, 4 m) that brings the caravan.
 
 var villagers: Array[Villager] = []
@@ -28,6 +28,11 @@ var houses: Array = []  ## [{pos, door, node}]
 var fields: Array = []  ## [{center, size, cells, node, health}]
 var well_pos := Vector3.ZERO
 var forge_pos := Vector3.ZERO
+var alehouse_pos := Vector3.ZERO
+var church_pos := Vector3.ZERO
+var manor_pos := Vector3.ZERO
+var structures: Array = []  ## [{node, points}] shown once any point is perceived.
+var offerings_made := 0
 var food := 0.0
 var discovered := false
 var knows_tree := false  ## The village has heard of the tree.
@@ -44,13 +49,17 @@ var _tree: TreeState
 var _roots: RootNetwork
 var _height_at: Callable
 var _main: Node
+var _perception: Perception
+var _view_refresh := 0.0
 var _time := 0.0
 var _was_raining := false
 var _fields_hurt_reported := -1000.0
 
 
-func setup(main: Node, soil: Soil, tree: TreeState, roots: RootNetwork, height_at: Callable, world_seed: int) -> void:
+func setup(main: Node, soil: Soil, tree: TreeState, roots: RootNetwork, height_at: Callable, world_seed: int,
+		perception: Perception) -> void:
 	_main = main
+	_perception = perception
 	_soil = soil
 	_tree = tree
 	_roots = roots
@@ -76,67 +85,159 @@ func tree_base() -> Vector3:
 
 
 # --- Layout -----------------------------------------------------------------------------------
+# Modelled on a late-medieval English nucleated village: one street lined with houses, each in its
+# toft with a long fenced croft behind; a green with the well and pond; the parish church; the
+# lord's manor and barn; a smithy and an alehouse; then three great open fields, one left fallow.
 
 func _build_layout() -> void:
-	var c := WorldLayout.VILLAGE_CENTER
-	well_pos = ground(c)
-	var well := VillageBuilder.well()
-	well.position = well_pos
-	add_child(well)
+	var d := WorldLayout.STREET_DIR
+	var north := WorldLayout.street_side()
+	var fence_segments := []
 
-	var to_tree := Vector2(-c.x, -c.z).normalized()
-	var tree_angle := atan2(to_tree.y, to_tree.x)
-	# Houses in a loose ring, leaving the side facing the tree open for the fields.
-	var count := 12
-	for i in count:
-		var ang := tree_angle + PI * 0.45 + (PI * 1.1) * i / (count - 1) + _rng.randf_range(-0.08, 0.08)
-		var r := _rng.randf_range(9.0, 14.0)
-		var p := ground(c + Vector3(cos(ang) * r, 0, sin(ang) * r))
-		var node := VillageBuilder.house(_rng)
-		node.position = p
-		node.rotation.y = atan2(c.x - p.x, c.z - p.z)  # door faces the well
-		add_child(node)
-		var door := p + (c - p).normalized() * float(node.get_meta("door_offset"))
-		houses.append({"pos": p, "door": ground(door), "node": node})
-		add_child(VillageBuilder.path(ground(door), well_pos))
+	# The green, its well and pond.
+	well_pos = ground(WorldLayout.village_point(-1.5, 8.0))
+	_place(VillageBuilder.well(), well_pos, Basis.IDENTITY, 1.5)
+	var pond_pos := ground(WorldLayout.village_point(1.5, 15.0))
+	_place(VillageBuilder.pond(2.4), pond_pos, Basis.IDENTITY, 3.0)
 
-	forge_pos = ground(c + Vector3(cos(tree_angle + PI) * 5.0, 0, sin(tree_angle + PI) * 5.0))
-	var forge := VillageBuilder.forge()
-	forge.position = forge_pos
-	add_child(forge)
-
-	# Fields on the side toward the tree, placed where the soil holds the most water.
-	var candidates := []
-	for i in 48:
-		var ang := tree_angle + _rng.randf_range(-1.2, 1.2)
-		var r := _rng.randf_range(12.0, 19.0)
-		var p := c + Vector3(cos(ang) * r, 0, sin(ang) * r)
-		candidates.append({"pos": p, "water": _water_capacity_around(p, 4.0)})
-	candidates.sort_custom(func(a, b): return a["water"] > b["water"])
-	for cand in candidates:
-		if fields.size() >= 3:
-			break
-		var p: Vector3 = cand["pos"]
-		var clear := true
-		for f in fields:
-			if WorldLayout.flat_distance(p, f["center"]) < 9.5:
-				clear = false
-		if not clear:
+	# Homes along the street. North doors face south onto the street, south doors face north.
+	var slots := []
+	for u: float in [-36.0, -27.0, -18.0, -9.0, 9.0, 18.0, 27.0]:
+		slots.append([u, 1.0, "home"])
+	for u: float in [-36.0, -27.0, -18.0, 18.0, 27.0]:
+		slots.append([u, -1.0, "home"])
+	slots.append([9.0, -1.0, "alehouse"])
+	for slot in slots:
+		var u: float = slot[0]
+		var side: float = slot[1]
+		var kind: String = slot[2]
+		var node: Node3D
+		if kind == "alehouse":
+			node = VillageBuilder.alehouse(_rng)
+		else:
+			node = VillageBuilder.house(_rng, _rng.randf() < 0.65)
+		var size: Vector2 = node.get_meta("size")
+		var front := -north * side  # Toward the street.
+		var basis := Basis(d * side, Vector3.UP, front)
+		var pos := ground(WorldLayout.village_point(u + _rng.randf_range(-0.6, 0.6), side * (5.0 + size.y * 0.5)))
+		_place(node, pos, basis, size.x * 0.5)
+		var door := ground(pos + front * float(node.get_meta("door_offset")))
+		houses.append({"pos": pos, "door": door, "node": node})
+		if kind == "alehouse":
+			alehouse_pos = door
 			continue
-		var size := Vector2(9.0, 7.0)
-		var node := VillageBuilder.field(size, _rng)
-		node.position = ground(p)
-		node.rotation.y = atan2(-p.x, -p.z) + PI * 0.5
-		add_child(node)
-		var cells := {}
-		for gx in range(-4, 5, 2):
-			for gz in range(-3, 4, 2):
-				var local := node.transform.basis * Vector3(gx, 0, gz)
-				var cell := _soil.index_at(p + local)
-				if cell >= 0:
-					cells[cell] = true
-		fields.append({"center": ground(p), "size": size, "cells": cells.keys(), "node": node, "health": 1.0})
-		add_child(VillageBuilder.path(ground(p), well_pos))
+		# The croft behind the house: wattle-fenced, with a vegetable patch.
+		var back := side * 21.0
+		var near := side * (5.0 + size.y + 0.8)
+		var a := WorldLayout.village_point(u - 4.2, side * 5.0)
+		var b := WorldLayout.village_point(u - 4.2, back)
+		var c := WorldLayout.village_point(u + 4.2, back)
+		var e := WorldLayout.village_point(u + 4.2, side * 5.0)
+		fence_segments.append_array([[a, b], [b, c], [c, e]])
+		var garden := VillageBuilder.garden(Vector2(6.0, 5.0), _rng)
+		_place(garden, ground(WorldLayout.village_point(u, (near + back) * 0.5 - side * 3.0)),
+			Basis(d, Vector3.UP, -north), 3.0)
+
+	# The smithy, on the south side of the street.
+	var smithy := VillageBuilder.smithy(_rng)
+	var smithy_at := ground(WorldLayout.village_point(-9.0, -7.0))
+	_place(smithy, smithy_at, Basis(-d, Vector3.UP, north), 3.0)
+	forge_pos = ground(smithy_at + north * 2.6)
+
+	# The church, up a lane from the green, in its walled churchyard.
+	var church_at := ground(WorldLayout.village_point(-1.0, 29.0))
+	church_pos = ground(church_at - north * 6.0)
+	_place(VillageBuilder.church(), church_at, Basis(d, Vector3.UP, -north), 10.0)
+	_place(VillageBuilder.churchyard(Vector2(25.0, 12.0), _rng), church_at, Basis(d, Vector3.UP, -north), 12.0)
+
+	# The lord's manor and his great barn, south down a lane.
+	var manor_at := ground(WorldLayout.village_point(6.0, -27.0))
+	manor_pos = ground(manor_at + north * 4.6)
+	_place(VillageBuilder.manor(), manor_at, Basis(-d, Vector3.UP, north), 8.0)
+	_place(VillageBuilder.barn(_rng), ground(WorldLayout.village_point(-14.0, -30.0)), Basis(-d, Vector3.UP, north), 7.0)
+	_place(_lane([WorldLayout.village_point(0.0, 0.0), WorldLayout.village_point(1.5, -22.0)]), Vector3.ZERO,
+		Basis.IDENTITY, 0.0, [WorldLayout.village_point(0.5, -11.0)])
+	_place(_lane([WorldLayout.village_point(0.0, 0.0), WorldLayout.village_point(-2.0, 23.0)]), Vector3.ZERO,
+		Basis.IDENTITY, 0.0, [WorldLayout.village_point(-1.0, 11.0)])
+
+	var fences := VillageBuilder.fences(fence_segments, _height_at)
+	var fence_points := []
+	for seg in fence_segments:
+		fence_points.append(seg[0].lerp(seg[1], 0.5))
+	_place(fences, Vector3.ZERO, Basis.IDENTITY, 0.0, fence_points)
+
+	# The three open fields, ploughed in strips. Crops one year, beans the next, then fallow.
+	_add_field(-46.0, 23.0, Vector2(31.0, 18.0), 1.0, false)
+	_add_field(13.0, 23.0, Vector2(27.0, 18.0), 1.0, false)
+	_add_field(-46.0, -23.0, Vector2(25.0, 19.0), -1.0, true)
+	# Hay meadow with stacks, south-east.
+	var stacks := []
+	for i in 5:
+		stacks.append(ground(WorldLayout.village_point(_rng.randf_range(16.0, 34.0), -_rng.randf_range(25.0, 38.0))))
+	_place(VillageBuilder.haystacks(stacks), Vector3.ZERO, Basis.IDENTITY, 0.0, stacks)
+
+
+## Adds a building or prop and remembers where it is, so it only shows once the tree perceives it.
+func _place(node: Node3D, pos: Vector3, basis: Basis, radius: float, points: Array = []) -> void:
+	node.transform = Transform3D(basis, pos)
+	add_child(node)
+	var pts := points.duplicate()
+	if pts.is_empty():
+		pts.append(pos)
+		if radius > 0.0:
+			for a in 4:
+				pts.append(pos + Vector3(cos(a * PI * 0.5), 0, sin(a * PI * 0.5)) * radius)
+	structures.append({"node": node, "points": pts})
+
+
+func _add_field(u0: float, v0: float, size: Vector2, side: float, fallow: bool) -> void:
+	var u := WorldLayout.STREET_DIR
+	var v := WorldLayout.street_side() * side
+	var origin := WorldLayout.VILLAGE_CENTER + u * u0 + WorldLayout.street_side() * v0
+	var built := VillageBuilder.open_field(origin, u, v, size, fallow, _height_at, WATER_LEVEL, _rng)
+	var pts := []
+	var cells := {}
+	for gx in range(0, int(size.x) + 1, 4):
+		for gz in range(0, int(size.y) + 1, 4):
+			var p := origin + u * gx + v * gz
+			if gx % 8 == 0 and gz % 8 == 0:
+				pts.append(p)
+			var cell := _soil.index_at(p)
+			if cell >= 0:
+				cells[cell] = true
+	_place(built["node"], Vector3.ZERO, Basis.IDENTITY, 0.0, pts)
+	var center := ground(origin + u * size.x * 0.5 + v * size.y * 0.5)
+	if fallow:
+		var flock := []
+		for i in 9:
+			flock.append(ground(origin + u * _rng.randf_range(2.0, size.x - 2.0) + v * _rng.randf_range(2.0, size.y - 2.0)))
+		_place(VillageBuilder.sheep(flock, _rng), Vector3.ZERO, Basis.IDENTITY, 0.0, flock)
+		return
+	fields.append({"center": center, "origin": origin, "u": u, "v": v, "size": size, "cells": cells.keys(),
+		"node": built["node"], "material": built["material"], "health": 1.0})
+
+
+## A trodden dirt lane between points, following the ground.
+func _lane(points: Array) -> MeshInstance3D:
+	var kit := MeshKit.new()
+	for i in points.size() - 1:
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[i + 1]
+		var dir := (b - a).normalized()
+		var side := Vector3(-dir.z, 0, dir.x) * 0.9
+		var steps := maxi(int(WorldLayout.flat_distance(a, b) / 2.0), 1)
+		for j in steps:
+			var p0 := a.lerp(b, float(j) / steps)
+			var p1 := a.lerp(b, float(j + 1) / steps)
+			var q := [p0 + side, p0 - side, p1 - side, p1 + side]
+			for k in 4:
+				q[k].y = _height_at.call(q[k].x, q[k].z) + 0.22
+			kit.quad_up(q[0], q[1], q[2], q[3], Color(0.50, 0.42, 0.30))
+	var mi := MeshInstance3D.new()
+	mi.mesh = kit.commit()
+	mi.material_override = VillageBuilder.shared()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 func _water_capacity_around(p: Vector3, radius: float) -> float:
@@ -242,7 +343,8 @@ func random_name(rng: RandomNumberGenerator, not_id: int) -> String:
 
 func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void:
 	_time = sim_time
-	_check_discovery()
+	if int(sim_time * 2.0) != int((sim_time - delta) * 2.0):
+		_check_discovery()
 	_update_caravan(delta)
 	_grow_crops(delta)
 	_eat(delta)
@@ -254,6 +356,7 @@ func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void
 		if v.activity in ["to_tree", "at_tree", "chop"]:
 			trips += 1
 	for v in villagers:
+		v.heard = _perception.sees(v.pos)
 		v.bubble_time -= delta
 		v.speak_cooldown -= delta
 		v.think_time -= delta
@@ -267,10 +370,16 @@ func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void
 func _check_discovery() -> void:
 	if discovered:
 		return
-	var near := _tree.sense_radius() >= WorldLayout.village_distance(Vector3.ZERO) - WorldLayout.DISCOVER_MARGIN
+	# Found the moment the tree perceives any house, field or the street itself.
+	var near := _perception.sees(WorldLayout.VILLAGE_CENTER)
 	if not near:
-		var closest := _roots.nearest_point(WorldLayout.VILLAGE_CENTER, WorldLayout.DISCOVER_MARGIN)
-		near = closest >= 0
+		for st in structures:
+			for p: Vector3 in st["points"]:
+				if _perception.sees(p):
+					near = true
+					break
+			if near:
+				break
 	if near:
 		discovered = true
 		if not knows_tree:
@@ -292,9 +401,6 @@ func _grow_crops(delta: float) -> void:
 		food += taken * FOOD_PER_WATER
 		var h: float = taken / want if want > 0.0 else 1.0
 		f["health"] = lerpf(f["health"], h, clampf(delta * 0.05, 0.0, 1.0))
-		var crops: MultiMeshInstance3D = f["node"].get_node("crops")
-		var mat: StandardMaterial3D = crops.get_meta("material")
-		mat.albedo_color = Color(0.55, 0.45, 0.22).lerp(Color(0.42, 0.62, 0.22), clampf(f["health"], 0.0, 1.0))
 	# Roots in the fields: farmers notice and blame the tree.
 	if knows_tree and _time - _fields_hurt_reported > 120.0:
 		for f in fields:
@@ -375,7 +481,8 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 			return 1
 	if gathering:
 		if v.activity != "gather" or v.pos.distance_to(v.target) < 0.3 and _rng.randf() < 0.2:
-			_go(v, "gather", _around(well_pos, 2.5, 6.0))
+			var spot := well_pos if hour < 17.0 or v.job == Villager.Job.CHILD else alehouse_pos
+			_go(v, "gather", _around(spot, 1.5, 5.0))
 		_maybe_talk(v)
 		return 0
 	if v.activity != "work" or (v.pos.distance_to(v.target) < 0.3 and _rng.randf() < 0.25):
@@ -391,11 +498,9 @@ func _update_caravan(delta: float) -> void:
 		"waiting":
 			if _tree.stage < CARAVAN_STAGE:
 				return
-			# Start just beyond what the tree can see, so the player watches it roll in.
+			# Start a little way up the road, so the player has time to reach it with a root.
 			var near_s := WorldLayout.road_closest_s(Vector3.ZERO)
-			var side := WorldLayout.road_distance(Vector3.ZERO)
-			var sense := _tree.sense_radius()
-			caravan_s = maxf(near_s - sqrt(maxf(sense * sense - side * side, 0.0)) - 12.0, 0.0)
+			caravan_s = maxf(near_s - 55.0, 0.0)
 			caravan_state = "traveling"
 			for id in caravan_members:
 				villagers[id].activity = "caravan"
@@ -405,8 +510,8 @@ func _update_caravan(delta: float) -> void:
 				# They travel with the wagon from the start, not from the village.
 				villagers[id].pos = villagers[id].target
 				villagers[id].waypoints.clear()
-			announce.emit("Wheels creak on the nearby road\nA caravan is coming")
-			message.emit("A merchant caravan is coming along the road")
+			announce.emit("You feel wheels shake the earth\nA caravan is coming down the road")
+			message.emit("Something heavy is rolling along the road to the north. Grow a root toward it to see.")
 		"traveling":
 			caravan_s += CARAVAN_SPEED * delta
 			var near_s := WorldLayout.road_closest_s(Vector3.ZERO)
@@ -494,7 +599,8 @@ func _act(v: Villager, delta: float) -> void:
 				_leave_tree(v)
 		"chop":
 			v.activity_time -= delta
-			_tree.energy = maxf(_tree.energy - CHOP_DRAIN * delta, 0.0)
+			var bark := 1.0 - 0.4 * _tree.skills.level("ironbark")
+			_tree.energy = maxf(_tree.energy - CHOP_DRAIN * bark * delta, 0.0)
 			if v.fear > 0.4 or v.activity_time <= 0.0:
 				if v.fear > 0.4:
 					v.say("It's alive! Run!")
@@ -512,6 +618,7 @@ func _arrive_at_tree(v: Villager) -> void:
 			else:
 				_tree.nutrients = minf(_tree.nutrients + OFFERING_NUTRIENTS, _tree.nutrient_cap())
 			message.emit("%s brought you %s" % [v.full_name(), v.carrying])
+			offerings_made += 1
 			v.carrying = ""
 			v.activity = "at_tree"
 			v.activity_time = 6.0
@@ -593,10 +700,10 @@ func _work_spot(v: Villager) -> Vector3:
 	match v.job:
 		Villager.Job.FARMER:
 			var f: Dictionary = fields[v.id % fields.size()]
-			return _around(f["center"], 0.0, 3.5)
+			var size: Vector2 = f["size"]
+			return ground(f["origin"] + f["u"] * _rng.randf_range(1.0, size.x - 1.0) + f["v"] * _rng.randf_range(1.0, size.y - 1.0))
 		Villager.Job.WOODCUTTER:
-			var away := Vector3(WorldLayout.VILLAGE_CENTER.x, 0, WorldLayout.VILLAGE_CENTER.z).normalized()
-			return _around(WorldLayout.VILLAGE_CENTER + away * 24.0, 0.0, 12.0)
+			return _around(WorldLayout.village_point(-10.0, 66.0), 0.0, 12.0)
 		Villager.Job.HERBALIST:
 			# Herbalists gather along the road west of the village.
 			var length := WorldLayout.road_length()
@@ -606,7 +713,7 @@ func _work_spot(v: Villager) -> Vector3:
 		Villager.Job.ELDER, Villager.Job.MERCHANT:
 			return _around(well_pos, 1.5, 3.0)
 		Villager.Job.GUARD:
-			return _around(WorldLayout.VILLAGE_CENTER, 8.0, 16.0)
+			return _around(WorldLayout.village_point(_rng.randf_range(-40.0, 30.0), 0.0), 0.0, 2.5)
 		_:
 			return _around(well_pos, 2.0, 9.0)
 
@@ -639,10 +746,11 @@ func broadcast(type: String, pos: Vector3, radius: float, subject: String) -> vo
 # --- Tree powers ------------------------------------------------------------------------------
 
 func bear_fruit() -> void:
-	food += 25.0
+	var sweet := 1.0 + 0.5 * _tree.skills.level("sweet_fruit")
+	food += 25.0 * sweet
 	for v in villagers:
 		if knows_tree:
-			v.love = minf(v.love + (0.14 if v.hunger > 0.5 else 0.07), 1.0)
+			v.love = minf(v.love + (0.14 if v.hunger > 0.5 else 0.07) * sweet, 1.0)
 			v.remember("fruit", _time)
 
 
@@ -661,14 +769,52 @@ func heal(index: int) -> bool:
 		if was_sick:
 			o.remember("healed_other", _time, v.first_name)
 	v.say("I... I feel whole again!" if was_sick else "Warmth, from the roots... thank you.")
+	if _tree.skills.level("soothing_sap") >= 2:
+		# The sap spreads to everyone standing nearby.
+		for o in villagers:
+			if o != v and not o.inside and o.pos.distance_to(v.pos) < 6.0:
+				o.sick = false
+				o.health = 1.0
+				o.love = minf(o.love + 0.1, 1.0)
+				o.remember("healed", _time)
 	return was_sick
+
+
+## Bloom: everyone who can see the tree, or is near its roots, feels awe.
+func bloom() -> int:
+	var moved := 0
+	for v in villagers:
+		if v.inside:
+			continue
+		if v.heard or WorldLayout.flat_distance(v.pos, Vector3.ZERO) < 30.0 + _tree.height * 2.0:
+			v.love = minf(v.love + 0.12, 1.0)
+			v.fear = maxf(v.fear - 0.15, 0.0)
+			v.remember("bloom", _time)
+			moved += 1
+	return moved
+
+
+## Whisper: a voice in the roots calls one person to the tree.
+func whisper(index: int) -> void:
+	var v := villagers[index]
+	v.remember("whisper", _time)
+	v.love = minf(v.love + 0.05, 1.0)
+	v.fear = maxf(v.fear - 0.05, 0.0)
+	if v.activity in ["away", "caravan", "chop"]:
+		return
+	v.errand = "visit"
+	_go(v, "to_tree", _spot_near_tree(3.0))
+	v.say(Dialogue.line(v, "whisper", self, _rng))
 
 
 func writhe() -> int:
 	var scared := 0
+	var reach := 1.0 + _tree.skills.level("strangling_roots")
 	for v in villagers:
-		var near_tree := WorldLayout.flat_distance(v.pos, Vector3.ZERO) < 20.0
-		var near_root := _roots.nearest_point(v.pos, 6.0) >= 0
+		var near_tree := WorldLayout.flat_distance(v.pos, Vector3.ZERO) < 20.0 * reach
+		var near_root := _roots.nearest_point(v.pos, 6.0 * reach) >= 0
+		if near_root and v.activity == "chop" and reach > 1.0:
+			v.fear = 1.0  # Strangling roots: this one won't come back with an axe.
 		if (near_tree or near_root) and not v.inside:
 			v.fear = minf(v.fear + 0.35, 1.0)
 			v.love = maxf(v.love - 0.06, 0.0)
@@ -703,8 +849,9 @@ func days_of_food() -> float:
 	return food / (villagers.size() * FOOD_PER_PERSON_PER_DAY)
 
 
+## The tree only sees and hears people standing near its roots, trunk or offshoots.
 func is_visible_to_player(v: Villager) -> bool:
-	return discovered or WorldLayout.flat_distance(v.pos, Vector3.ZERO) <= _tree.sense_radius() + 4.0
+	return _perception.sees(v.pos)
 
 
 func pick(pos: Vector3, radius: float) -> int:
@@ -721,15 +868,26 @@ func pick(pos: Vector3, radius: float) -> int:
 
 
 func refresh_views(delta: float) -> void:
-	for child in get_children():
-		if child is VillagerView or child == _wagon:
-			continue
-		if child is Node3D:
-			child.visible = discovered
+	_view_refresh -= delta
+	if _view_refresh <= 0.0:
+		_view_refresh = 0.25
+		for st in structures:
+			var node: Node3D = st["node"]
+			var seen := false
+			for p: Vector3 in st["points"]:
+				if _perception.at(p) > 0.05:
+					seen = true
+					break
+			node.visible = seen
+		for f in fields:
+			var mat: ShaderMaterial = f["material"]
+			# Thirsty crops turn pale and brown.
+			mat.set_shader_parameter("tint", Color(1.05, 0.82, 0.62).lerp(Color.WHITE, clampf(f["health"], 0.0, 1.0)))
 	if caravan_state == "waiting":
 		_wagon.visible = false
 	else:
-		_wagon.visible = discovered or WorldLayout.flat_distance(_wagon.position, Vector3.ZERO) <= _tree.sense_radius() + 6.0
+		_wagon.visible = _perception.at(_wagon.position) > 0.3 \
+			or _perception.at(_wagon.position + _wagon.basis.z * 3.4) > 0.3
 	for i in views.size():
 		views[i].refresh(delta, is_visible_to_player(villagers[i]), i == selected)
 
@@ -738,12 +896,13 @@ func to_dict() -> Dictionary:
 	var vs := []
 	for v in villagers:
 		vs.append(v.to_dict())
-	return {"food": food, "discovered": discovered, "knows_tree": knows_tree, "caravan_state": caravan_state,
+	return {"food": food, "offerings_made": offerings_made, "discovered": discovered, "knows_tree": knows_tree, "caravan_state": caravan_state,
 		"caravan_s": caravan_s, "caravan_stop_left": caravan_stop_left, "villagers": vs}
 
 
 func from_dict(d: Dictionary) -> void:
 	food = d.get("food", food)
+	offerings_made = int(d.get("offerings_made", 0))
 	discovered = d.get("discovered", false)
 	knows_tree = d.get("knows_tree", false)
 	caravan_state = d.get("caravan_state", "waiting")

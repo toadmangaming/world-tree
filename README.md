@@ -2,10 +2,12 @@
 
 You are a seed in a fantasy valley. Grow roots toward water and nutrients, grow taller, and one day span the world.
 
-This is **Phase 1: the valley** from the project plan. You start alone in the wild beside an old road. When you
-reach 4 m, your view widens and a merchant caravan rolls by, stops to stare, and carries the tale to the village
-of Thornwick, far down the road. Much later you discover Thornwick yourself: about 60 people with homes, jobs,
-families and daily routines. Listen in on them, feed them, heal them or frighten them. They remember.
+This is **Phase 1: the valley** from the project plan. You start alone in the wild beside an old road. You
+only see and hear what is near your trunk and roots; everything else is dark. When you reach 4 m a merchant
+caravan rolls by, stops to stare, and carries the tale to the village of Thornwick, far down the road. Much later
+your roots reach Thornwick itself: a medieval street village of about 60 people with homes, crofts, a church,
+a manor, open fields, jobs, families and daily routines. Listen in on them, feed them, heal them or frighten
+them. They remember. Grow taller and win offerings to earn skill points for the skill tree (K).
 
 ## Run it
 
@@ -30,6 +32,9 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 | 1 | Bear fruit: feeds the village, people love you more (needs 2 m height) |
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
 | 3 | Writhe your roots: anyone near you or your roots is terrified, and choppers flee |
+| K | Skill tree: spend points from height (1 per meter) and offerings (1 per 4) |
+| O (root view) | Sprout an offshoot at the root under the mouse (needs the Offshoot skill) |
+| 4 / 5 / 6 | Call the Rain / Whisper to the selected person / Bloom (each needs its skill) |
 | Ctrl+S / Ctrl+L | Save / load |
 | Space | Pause / resume |
 | F3 | Switch between high and low graphics (low renders at 75% and skips the blur) |
@@ -42,16 +47,26 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 - In root view, blue soil holds water and gold soil holds nutrients. Roots drain the cells they pass through.
   Water refills slowly, and quickly when it rains. Nutrients do not come back, so keep spreading.
 - Each meter of new root costs energy. Your reach (the white circle) grows as the tree grows.
-- First goal: reach **Sapling** (4 m). A test bot gets there in about 8.5 minutes.
+- You only see and hear around your trunk (wider as you grow) and around every root. Unseen land is dark grey,
+  and people there are hidden and unheard. Listening Roots widens the circle around each root.
+- Offshoots are new trunks sprouted from a root. Each sees around itself and has its own reach circle, so a
+  chain of offshoots lets your roots travel far.
+- First goal: reach **Sapling** (4 m). A test bot gets there in about 11 minutes. A day lasts 5 minutes 20 seconds.
 
 ### The village
 
-- You start in the wild. A dirt road runs past about 38 m away (up and to the right with the starting camera).
-- At 4 m (Sapling) you rise above the grass and your senses stretch about 20 m further. A merchant caravan with
-  an ox-drawn wagon comes along the road, stops to stare at you for a while (click them to listen in), then
-  carries on to Thornwick and tells everyone about you. After that, villagers may make the long walk to visit.
-- Thornwick is about 150 m away, down the road. You discover it when your senses or roots get close,
-  usually around the time you become a Young Tree (15 to 18 minutes in at normal speed).
+- You start in the wild. A dirt road runs past about 24 m away, to the north.
+- At 4 m (Sapling) a merchant caravan with an ox-drawn wagon comes along the road. Grow a root toward the road to
+  see it. It stops to stare at you for 45 seconds (click them to listen in), then carries on to Thornwick and
+  tells everyone about you. After that, villagers may make the long walk to visit, and you can see them once
+  they come near your roots.
+- Thornwick is about 150 m away, down the road. You discover it when your roots, or what they perceive, reach
+  any of its houses or fields: usually around Young Tree (about 22 minutes in), sooner with Long Roots or offshoots.
+- Thornwick is modelled on a late-medieval English village: one street with timber-framed, wattle-and-daub
+  longhouses and cots under steep thatch (no chimneys), each with a fenced croft behind; a green with a well
+  and pond; a stone church with a west tower; the lord's manor and barn; a smithy; an alehouse with its
+  ale-stake; and three open fields ploughed in strips, one left fallow for sheep. People gather at the well at
+  noon and at the alehouse in the evening.
 - Each person has love and fear for you. Love comes from fruit, healing and your shade; fear from writhing roots
   and from your roots drinking their fields dry. Both fade over time.
 - Love or fear high enough, and people bring offerings: buckets of water and compost.
@@ -64,14 +79,14 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 godot --headless --path . --script res://tests/pacing_test.gd
 ```
 
-Plays 20 simulated minutes with a simple bot and fails if Sapling takes more than 15 minutes.
+Plays 30 simulated minutes with a simple bot and fails unless Sapling takes 10 to 15 minutes.
 
 ```
 godot --headless --path . --script res://tests/village_test.gd
 ```
 
-Plays 30 minutes with a bot that also uses tree powers. Checks that the caravan comes after the tree reaches 4 m,
-that Thornwick is discovered between 12 and 28 minutes, and that villagers bring offerings. It also prints how
+Plays 40 minutes with a bot that also buys skills, uses tree powers and pushes roots toward the village. Checks
+that the caravan comes after the tree reaches 4 m, that Thornwick is discovered between 12 and 38 minutes, and that villagers bring offerings. It also prints how
 long one simulation step takes, since 10x speed runs ten of them per frame.
 
 ## Layout

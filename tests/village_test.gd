@@ -6,7 +6,7 @@ extends SceneTree
 
 const Bot := preload("res://tests/bot.gd")
 const DT := 0.1
-const MINUTES := 30.0
+const MINUTES := 40.0
 
 var _main: Node
 var _messages: Array = []
@@ -44,6 +44,9 @@ func _run(main) -> void:
 		if t >= next_root:
 			next_root = t + 4.0
 			Bot.maybe_grow_root(main, tree, main.soil, main.roots)
+			Bot.buy_skills(tree)
+			if tree.stage >= 2:
+				Bot.explore(main, tree, main.roots)
 		if t >= next_power:
 			next_power = t + 7.0
 			_bot_powers(main, village, tree)
@@ -76,6 +79,9 @@ func _run(main) -> void:
 			print("  [%4.0fs] %s" % [m[0], m[1]])
 		seen[m[1]] = true
 	print("offerings received: %d" % offerings)
+	print("offshoots: %d   skills: %s   unspent points: %d" % [main.offshoots.size(), str(tree.skills.levels), tree.skills.points])
+	print("perceived extent: %.0f m   villagers heard right now: %d" % [main.perception.extent,
+		village.villagers.filter(func(v): return v.heard).size()])
 	print("average sim step: %.3f ms (10x speed needs 10 per 16.7 ms frame)" % (sim_usec / 1000.0 / steps))
 	for k in times:
 		print("%s at %.0f s (%.1f min)" % [k, times[k], times[k] / 60.0])
@@ -85,7 +91,7 @@ func _run(main) -> void:
 		print("%s (%s): %s" % [v.full_name(), v.job_name(), " | ".join(v.transcript.slice(-3))])
 	var ok: bool = times.has("caravan_traveling") and times.has("stage2") \
 		and times["caravan_traveling"] >= times["stage2"] and times.has("caravan_arrived") \
-		and times.has("discovered") and times["discovered"] > 12.0 * 60.0 and times["discovered"] < 28.0 * 60.0 \
+		and times.has("discovered") and times["discovered"] > 12.0 * 60.0 and times["discovered"] < 38.0 * 60.0 \
 		and offerings > 0
 	print("RESULT: %s" % ("PASS" if ok else "FAIL"))
 	quit(0 if ok else 1)
@@ -96,7 +102,7 @@ func _bot_powers(main, village: Village, tree: TreeState) -> void:
 		if v.activity == "chop":
 			main.use_power("writhe")
 			return
-	if village.discovered:
+	if village.knows_tree:
 		for v in village.villagers:
 			if v.sick and tree.energy > main.HEAL_COST + 10.0:
 				village.selected = v.id

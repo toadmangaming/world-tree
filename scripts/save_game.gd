@@ -13,13 +13,15 @@ static func save(main) -> bool:
 	for p in roots.points:
 		pts.append([p.x, p.y, p.z])
 	var data := {
-		"version": 1,
+		"version": 2,
 		"sim_time": main.sim_time,
 		"tree": {"height": tree.height, "energy": tree.energy, "water": tree.water,
 			"nutrients": tree.nutrients, "stage": tree.stage, "auto_grow": tree.auto_grow},
 		"roots": {"points": pts, "parents": Array(roots.parents)},
 		"soil": {"water": Array(soil.water), "nutrients": Array(soil.nutrients)},
 		"village": main.village.to_dict(),
+		"skills": tree.skills.to_dict(),
+		"offshoots": main.offshoots.map(func(o: Vector3): return [o.x, o.z]),
 	}
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f == null:
@@ -59,4 +61,10 @@ static func load_into(main) -> bool:
 			parents.append(int(p))
 		main.roots.load_points(pts, parents)
 	main.village.from_dict(data.get("village", {}))
+	# Older saves have no skills: points for height already grown are handed out again.
+	tree.skills.from_dict(data.get("skills", {}))
+	var shoots := []
+	for o in data.get("offshoots", []):
+		shoots.append(Vector3(float(o[0]), 0.0, float(o[1])))
+	main.set_offshoots(shoots)
 	return true

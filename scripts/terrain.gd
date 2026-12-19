@@ -3,6 +3,7 @@ extends Node3D
 ## Heightmap valley around the tree, with a surface look and a root-view look.
 
 const ROOT_VIEW_SHADER := preload("res://scripts/root_view.gdshader")
+const WATER_SHADER := preload("res://scripts/water.gdshader")
 
 var world_size := 400.0
 var step := 1.6
@@ -10,7 +11,7 @@ var water_level := -0.6
 var _noise := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var _mesh_instance := MeshInstance3D.new()
-var _surface_material := StandardMaterial3D.new()
+var _surface_material: ShaderMaterial
 var _root_material := ShaderMaterial.new()
 var _water: MeshInstance3D
 var _plateau := NAN
@@ -25,9 +26,9 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 	_detail.seed = world_seed + 5
 	_detail.frequency = 0.12
 
-	_surface_material.vertex_color_use_as_albedo = true
-	_surface_material.roughness = 0.95
+	_surface_material = FogShading.make()
 	_root_material.shader = ROOT_VIEW_SHADER
+	_root_material.set_shader_parameter("fog_map", FogShading.fog_texture)
 	_root_material.set_shader_parameter("soil_map", soil_texture)
 	_root_material.set_shader_parameter("world_size", world_size)
 
@@ -41,11 +42,11 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 func height_at(x: float, z: float) -> float:
 	var h := _raw_height(x, z)
 	var dv := Vector2(x - WorldLayout.VILLAGE_CENTER.x, z - WorldLayout.VILLAGE_CENTER.z).length()
-	if dv < WorldLayout.VILLAGE_RADIUS + 10.0:
+	if dv < WorldLayout.VILLAGE_RADIUS + 14.0:
 		# Flatten a plateau for the village so houses sit level.
 		if is_nan(_plateau):
 			_plateau = maxf(_raw_height(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
-		h = lerpf(_plateau, h, smoothstep(WorldLayout.VILLAGE_RADIUS, WorldLayout.VILLAGE_RADIUS + 10.0, dv))
+		h = lerpf(_plateau, h, smoothstep(WorldLayout.VILLAGE_RADIUS, WorldLayout.VILLAGE_RADIUS + 14.0, dv))
 	if z > -105.0 and z < -10.0 and h < water_level + 0.5:
 		# Raise a causeway so the road never runs underwater.
 		var dr := WorldLayout.road_distance(Vector3(x, 0, z))
@@ -106,8 +107,9 @@ func _build_mesh() -> ArrayMesh:
 			c = c.lerp(dirt, smoothstep(0.08, 0.25, slope))
 			c = c.lerp(rock, smoothstep(0.25, 0.45, slope))
 			c = c.lerp(sand, 1.0 - smoothstep(water_level, water_level + 0.5, h))
-			var dv := WorldLayout.village_distance(Vector3(x, 0, z))
-			c = c.lerp(Color(0.47, 0.43, 0.29), (1.0 - smoothstep(7.0, 17.0, dv)) * 0.55)
+			# Thornwick's green: short, grazed, brighter grass.
+			var green := WorldLayout.flat_distance(Vector3(x, 0, z), WorldLayout.village_point(0.0, 11.0))
+			c = c.lerp(Color(0.44, 0.56, 0.26), (1.0 - smoothstep(4.0, 8.0, green)) * 0.7)
 			colors[i] = c
 
 	var indices := PackedInt32Array()
@@ -141,11 +143,10 @@ func _build_mesh() -> ArrayMesh:
 func _add_water() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(world_size, world_size)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.16, 0.34, 0.42, 0.78)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.08
-	mat.metallic_specular = 0.8
+	var mat := ShaderMaterial.new()
+	mat.shader = WATER_SHADER
+	mat.set_shader_parameter("fog_map", FogShading.fog_texture)
+	mat.set_shader_parameter("world_size", world_size)
 	_water = MeshInstance3D.new()
 	_water.mesh = plane
 	_water.material_override = mat
@@ -176,15 +177,13 @@ func _add_road() -> void:
 		l.y = height_at(l.x, l.z) + 0.28
 		r.y = height_at(r.x, r.z) + 0.28
 		if i > 0:
-			for v in [prev_l, prev_r, l, prev_r, r, l]:
+			for v in [prev_l, prev_r, l, prev_r, r, l, l, prev_r, prev_l, l, r, prev_r]:
+				st.set_color(Color.WHITE)
 				st.set_normal(Vector3.UP)
 				st.add_vertex(v)
 		prev_l = l
 		prev_r = r
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.50, 0.42, 0.30)
-	mat.roughness = 1.0
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := FogShading.make(Color(0.40, 0.33, 0.23), 1.0)
 	_road.mesh = st.commit()
 	_road.material_override = mat
 	_road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

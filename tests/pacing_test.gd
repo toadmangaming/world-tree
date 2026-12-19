@@ -5,7 +5,7 @@ const Bot := preload("res://tests/bot.gd")
 ## Run: godot --headless --path . --script res://tests/pacing_test.gd
 
 const DT := 0.1
-const MINUTES := 20.0
+const MINUTES := 30.0
 
 
 var _main: Node
@@ -47,6 +47,8 @@ func _run(main) -> void:
 				tree.hydration, roots.total_length, main.daylight(), " rain" if main.raining else ""])
 	for st in stage_times:
 		print("%s reached at %.0f s (%.1f min)" % [tree.stage_name(st), stage_times[st], stage_times[st] / 60.0])
-	var ok: bool = stage_times.has(TreeState.GOAL_STAGE) and stage_times[TreeState.GOAL_STAGE] < 15.0 * 60.0
-	print("RESULT: %s" % ("PASS goal stage within 15 min" if ok else "FAIL goal stage not reached in 15 min"))
+	# Tyler asked for a slower pace: Sapling should take 10 to 15 minutes.
+	var ok: bool = stage_times.has(TreeState.GOAL_STAGE) and stage_times[TreeState.GOAL_STAGE] < 15.0 * 60.0 \
+		and stage_times[TreeState.GOAL_STAGE] > 10.0 * 60.0
+	print("RESULT: %s" % ("PASS goal stage in 10-15 min" if ok else "FAIL goal stage not reached in 10-15 min"))
 	quit(0 if ok else 1)

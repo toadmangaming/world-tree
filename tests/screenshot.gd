@@ -27,8 +27,14 @@ func _process(_delta: float) -> bool:
 			if t >= next_root:
 				next_root = t + 4.0
 				Bot.maybe_grow_root(_main, _main.tree, _main.soil, _main.roots)
-			if int(t * 10) % 300 == 0 and _main.village.discovered:
+				Bot.buy_skills(_main.tree)
+				if _main.tree.stage >= 2:
+					Bot.explore(_main, _main.tree, _main.roots)
+			if int(t * 10) % 300 == 0 and _main.village.knows_tree:
 				_main.use_power("fruit")
+		if args.size() > 2 and args[2] == "reveal":
+			# Preview only: let the tree perceive the whole village, to check how it looks.
+			_main.perception.add_circle(WorldLayout.VILLAGE_CENTER, 75.0)
 		_main.process_mode = Node.PROCESS_MODE_DISABLED
 		_main.process_mode = Node.PROCESS_MODE_INHERIT
 		var h: float = _main.tree.height
@@ -43,7 +49,9 @@ func _process(_delta: float) -> bool:
 		_shots = [
 			["caravan", false, 30.0, -45.0, road_near * 0.6],
 			["wide", false, 120.0, -55.0, road_near],
-			["village", false, 30.0, -50.0, WorldLayout.VILLAGE_CENTER],
+			["village", false, 70.0, -55.0, WorldLayout.VILLAGE_CENTER],
+			["village_street", false, 30.0, -38.0, WorldLayout.village_point(-12.0, 4.0)],
+			["village_church", false, 34.0, -45.0, WorldLayout.village_point(0.0, 20.0)],
 			["village_close", false, 14.0, -40.0, vil.villagers[maxi(pick, 0)].pos],
 			["surface_close", false, h * 2.2 + 5.0, -40.0, Vector3.ZERO],
 			["surface_wide", false, h * 6.0 + 30.0, -55.0, Vector3.ZERO],

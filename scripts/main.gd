@@ -4,8 +4,8 @@ extends Node3D
 
 const WORLD_SIZE := WorldLayout.WORLD_SIZE
 const WORLD_SEED := 1337
-const DAY_LENGTH := 240.0  ## Seconds for a full day and night.
-const RAIN_EVERY := 80.0
+const DAY_LENGTH := 320.0  ## Seconds for a full day and night.
+const RAIN_EVERY := 100.0
 const RAIN_DURATION := 16.0
 const ROOT_COST_PER_M := 1.2  ## Energy per meter of new root.
 const MAX_STROKE := 10.0  ## Longest root you can grow in one drag, in meters.
@@ -15,6 +15,12 @@ const FRUIT_COST := Vector2(25.0, 4.0)  ## Energy, water.
 const HEAL_COST := 20.0
 const WRITHE_COST := 15.0
 const POWER_COOLDOWN := 6.0
+const OFFSHOOT_COST := Vector2(50.0, 8.0)  ## Energy, nutrients.
+const OFFSHOOT_SPACING := 12.0  ## Meters an offshoot must be from the trunk and other offshoots.
+const OFFSHOOT_SIGHT := 9.0
+const RAIN_CALL_COST := 30.0
+const BLOOM_COST := 35.0
+const WHISPER_COST := 12.0
 const SPEEDS := [0, 1, 2, 4, 8, 10]  ## Game speed choices. 0 is paused.
 const SOIL_REFILL_EVERY := 0.5  ## Seconds of game time between soil refills (cheaper than every tick).
 
@@ -26,6 +32,13 @@ var tree_visual: TreeVisual
 var rig: CameraRig
 var hud: Hud
 var village: Village
+var perception: Perception
+var skill_panel: SkillPanel
+var offshoots: Array[Vector3] = []  ## Extra trunks sprouted from roots. Each sees and grows roots.
+var _offshoot_views: Array[Node3D] = []
+var _perceived_points := 0  ## Root points already added to perception.
+var _trunk_sight := 0.0
+var _rain_left := 0.0  ## Seconds of called rain still to fall.
 var root_view := false
 var sim_time := 0.0
 var raining := false
@@ -47,6 +60,10 @@ var _follow := false
 
 
 func _ready() -> void:
+	# What the tree perceives darkens everything else; materials need the map before they are built.
+	perception = Perception.new(WORLD_SIZE)
+	FogShading.fog_texture = perception.texture
+	FogShading.world_size = WORLD_SIZE
 	soil = Soil.new(WORLD_SIZE, WORLD_SEED)
 	_soil_texture = ImageTexture.create_from_image(soil.image)
 	tree = TreeState.new()
@@ -71,7 +88,7 @@ func _ready() -> void:
 
 	village = Village.new()
 	add_child(village)
-	village.setup(self, soil, tree, roots, height_at, WORLD_SEED)
+	village.setup(self, soil, tree, roots, height_at, WORLD_SEED, perception)
 	village.discovered_village.connect(_on_village_discovered)
 	village.message.connect(func(text: String): hud.add_message(text))
 	village.announce.connect(func(text: String): hud.show_banner(text))
@@ -94,6 +111,13 @@ func _ready() -> void:
 	add_child(hud)
 	hud.speed_chosen.connect(set_speed)
 	hud.show_speed(speed)
+	skill_panel = SkillPanel.new()
+	hud.add_child(skill_panel)
+	skill_panel.setup(tree.skills)
+	skill_panel.visible = false
+	tree.skills.changed.connect(_on_skills_changed)
+	rebuild_perception()
+	perception.flush()
 	set_root_view(false)
 	hud.show_banner("A seed takes root")
 
@@ -122,8 +146,10 @@ func set_speed(value: int) -> void:
 func sim_step(delta: float) -> void:
 	sim_time += delta
 	var cycle := fmod(sim_time, RAIN_EVERY)
-	raining = cycle > RAIN_EVERY - RAIN_DURATION
-	var taken := soil.absorb(roots.cell_lengths, WATER_RATE, NUTRIENT_RATE, delta,
+	_rain_left = maxf(_rain_left - delta, 0.0)
+	raining = cycle > RAIN_EVERY - RAIN_DURATION or _rain_left > 0.0
+	var deep := 1.0 + 0.25 * tree.skills.level("deep_roots")
+	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep, NUTRIENT_RATE * deep, delta,
 		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
 	tree.water += taken.x
 	tree.nutrients += taken.y
@@ -134,7 +160,46 @@ func sim_step(delta: float) -> void:
 	village.sim_step(delta, sim_time, hour(), raining)
 	tree.step(delta, daylight())
 	_power_cooldown -= delta
+	if tree.trunk_sight() > _trunk_sight + 0.5:
+		_trunk_sight = tree.trunk_sight()
+		perception.add_circle(Vector3.ZERO, _trunk_sight)
+	if tree.skills.award(tree.height, village.offerings_made) > 0 and hud != null:
+		hud.add_message("You earned a skill point. Press K to open the skill tree.")
 
+
+## Everything the tree can see and hear: its trunk, offshoots and a circle around every root point.
+func rebuild_perception() -> void:
+	perception.clear()
+	_trunk_sight = tree.trunk_sight()
+	perception.add_circle(Vector3.ZERO, _trunk_sight)
+	for o in offshoots:
+		perception.add_circle(o, OFFSHOOT_SIGHT)
+	_perceived_points = 0
+	_perceive_new_roots()
+
+
+func _perceive_new_roots() -> void:
+	var r := tree.root_sight()
+	for i in range(_perceived_points, roots.points.size()):
+		perception.add_circle(roots.points[i], r)
+	_perceived_points = roots.points.size()
+
+
+func root_cost_per_m() -> float:
+	return ROOT_COST_PER_M * (1.0 - 0.2 * tree.skills.level("root_runners"))
+
+
+func max_stroke() -> float:
+	return MAX_STROKE + 3.0 * tree.skills.level("root_runners")
+
+
+func heal_cost() -> float:
+	return HEAL_COST * (1.0 - 0.3 * tree.skills.level("soothing_sap"))
+
+
+func _on_skills_changed() -> void:
+	# Listening Roots widens sight around every root, so redo it all.
+	rebuild_perception()
 
 ## Time of day, 0 to 24. The game starts at dawn.
 func hour() -> float:
@@ -151,15 +216,63 @@ func daylight() -> float:
 
 ## Grows a root from an existing root point toward `target`. Clamped by reach and energy.
 func try_grow_root(from_index: int, target: Vector3) -> float:
-	var to := _clamp_to_reach(target)
 	var start := roots.points[from_index]
+	var to := _clamp_to_reach(target, start)
 	var dist := Vector2(to.x - start.x, to.z - start.z).length()
-	var length := minf(dist, minf(MAX_STROKE, tree.energy / ROOT_COST_PER_M))
+	var length := minf(dist, minf(max_stroke(), tree.energy / root_cost_per_m()))
 	if length < 0.25:
 		return 0.0
 	var added := roots.add_stroke(from_index, to, length)
-	tree.energy -= added * ROOT_COST_PER_M
+	tree.energy -= added * root_cost_per_m()
+	_perceive_new_roots()
 	return added
+
+
+## Every place roots can grow from: the trunk and each offshoot, with how far they reach.
+func origins() -> Array:
+	var list := [[Vector3.ZERO, tree.root_reach()]]
+	for o in offshoots:
+		list.append([o, tree.offshoot_reach()])
+	return list
+
+
+## Sprouts an offshoot at the root point nearest `near`. Returns "" on success, or why not.
+func plant_offshoot(near: Vector3) -> String:
+	if not tree.skills.has("offshoot"):
+		return "Learn Offshoot in the skill tree first (K)"
+	var i := roots.nearest_point(near, (4.0 + rig.distance * 0.04) if rig != null else 6.0)
+	if i < 0:
+		return "Point at one of your roots to sprout an offshoot there"
+	var p := roots.points[i]
+	for o in origins():
+		if WorldLayout.flat_distance(p, o[0]) < OFFSHOOT_SPACING:
+			return "Too close to another trunk (%d m apart at least)" % OFFSHOOT_SPACING
+	if tree.energy < OFFSHOOT_COST.x or tree.nutrients < OFFSHOOT_COST.y:
+		return "An offshoot needs %d energy and %d nutrients" % [OFFSHOOT_COST.x, OFFSHOOT_COST.y]
+	tree.energy -= OFFSHOOT_COST.x
+	tree.nutrients -= OFFSHOOT_COST.y
+	_add_offshoot(Vector3(p.x, 0.0, p.z))
+	return ""
+
+
+func _add_offshoot(p: Vector3) -> void:
+	offshoots.append(p)
+	perception.add_circle(p, OFFSHOOT_SIGHT)
+	var view := TreeVisual.new()
+	add_child(view)
+	view.position = Vector3(p.x, terrain.height_at(p.x, p.z) - 0.05, p.z)
+	view.rotation.y = offshoots.size() * 1.7
+	_offshoot_views.append(view)
+
+
+## Clears offshoots and sets them from a saved list.
+func set_offshoots(list: Array) -> void:
+	for v in _offshoot_views:
+		v.queue_free()
+	_offshoot_views.clear()
+	offshoots.clear()
+	for p in list:
+		_add_offshoot(p)
 
 
 func set_root_view(enabled: bool) -> void:
@@ -177,6 +290,9 @@ func set_root_view(enabled: bool) -> void:
 
 func _process(delta: float) -> void:
 	tree_visual.show_height(tree.height, delta)
+	for v in _offshoot_views:
+		v.show_height(minf(1.2 + tree.height * 0.15, 4.0), delta)
+	perception.flush()
 	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)
 	# The sun arcs across the sky by day; at night the same light acts as a dim, high moon.
 	var elevation := clampf(sin(phase * TAU), 0.0, 1.0)
@@ -192,7 +308,7 @@ func _process(delta: float) -> void:
 	hud.refresh_village(village, hour())
 	hud.show_villager(village, village.selected)
 	village.refresh_views(delta)
-	rig.bounds = WORLD_SIZE * 0.47 if village.discovered else maxf(18.0, tree.sense_radius() + 8.0)
+	rig.bounds = minf(maxf(18.0, perception.extent + 15.0), WORLD_SIZE * 0.47)
 	if _follow and village.selected >= 0:
 		var v := village.villagers[village.selected]
 		rig.target = rig.target.lerp(v.pos, clampf(delta * 4.0, 0.0, 1.0))
@@ -221,6 +337,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("heal")
 			KEY_3:
 				use_power("writhe")
+			KEY_4:
+				use_power("rain")
+			KEY_5:
+				use_power("whisper")
+			KEY_6:
+				use_power("bloom")
+			KEY_K:
+				skill_panel.visible = not skill_panel.visible
+				skill_panel.refresh()
+			KEY_O:
+				var p = rig.screen_to_ground(get_viewport().get_mouse_position())
+				if not root_view:
+					hud.add_message("Switch to root view (Tab) and point at a root to sprout an offshoot")
+				elif p != null:
+					var why := plant_offshoot(p)
+					hud.add_message(why if why != "" else "A new trunk pushes up from your root. It sees, and its roots can grow.")
 			KEY_F3:
 				set_low_graphics(not low_graphics)
 			KEY_SPACE:
@@ -232,6 +364,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F:
 				_follow = not _follow and village.selected >= 0
 			KEY_ESCAPE:
+				skill_panel.visible = false
 				village.selected = -1
 				_follow = false
 			KEY_S:
@@ -240,9 +373,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_L:
 				if event.ctrl_pressed:
 					if SaveGame.load_into(self):
+						rebuild_perception()
 						hud.add_message("Game loaded")
-						if village.discovered:
-							_on_village_discovered(false)
 					else:
 						hud.add_message("No save found")
 	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -252,7 +384,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			if _drag_from >= 0 and p != null:
 				var added := try_grow_root(_drag_from, p)
-				if added <= 0.0 and tree.energy < ROOT_COST_PER_M:
+				if added <= 0.0 and tree.energy < root_cost_per_m():
 					hud.show_banner("Not enough energy for roots")
 			_drag_from = -1
 	elif not root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -272,8 +404,8 @@ func use_power(power: String) -> bool:
 		return false
 	match power:
 		"fruit":
-			if not village.discovered:
-				hud.add_message("No one is near enough to eat your fruit yet")
+			if not village.knows_tree:
+				hud.add_message("No one knows about you yet to come for your fruit")
 				return false
 			if tree.height < 2.0:
 				hud.add_message("You are too small to bear fruit (2 m)")
@@ -289,10 +421,10 @@ func use_power(power: String) -> bool:
 			if village.selected < 0:
 				hud.add_message("Click a person first, then press 2 to heal them")
 				return false
-			if tree.energy < HEAL_COST:
-				hud.add_message("Healing needs %d energy" % HEAL_COST)
+			if tree.energy < heal_cost():
+				hud.add_message("Healing needs %d energy" % heal_cost())
 				return false
-			tree.energy -= HEAL_COST
+			tree.energy -= heal_cost()
 			var v := village.villagers[village.selected]
 			var cured := village.heal(village.selected)
 			hud.add_message("You drew the sickness out of %s" % v.first_name if cured else "You soothed %s" % v.first_name)
@@ -303,44 +435,96 @@ func use_power(power: String) -> bool:
 			tree.energy -= WRITHE_COST
 			var n := village.writhe()
 			hud.add_message("Your roots heave the earth. %d people saw it." % n if n > 0 else "Your roots heave the earth. No one saw.")
+		"rain":
+			if not tree.skills.has("call_rain"):
+				hud.add_message("Learn Call the Rain in the skill tree first (K)")
+				return false
+			if raining:
+				hud.add_message("It is already raining")
+				return false
+			if tree.energy < RAIN_CALL_COST:
+				hud.add_message("Calling rain needs %d energy" % RAIN_CALL_COST)
+				return false
+			tree.energy -= RAIN_CALL_COST
+			_rain_left = RAIN_DURATION * 1.5
+			hud.add_message("You drink in the sky. Clouds gather and rain falls.")
+		"bloom":
+			if not tree.skills.has("bloom"):
+				hud.add_message("Learn Bloom in the skill tree first (K)")
+				return false
+			if tree.energy < BLOOM_COST:
+				hud.add_message("Blooming needs %d energy" % BLOOM_COST)
+				return false
+			tree.energy -= BLOOM_COST
+			tree_visual.bloom()
+			var moved := village.bloom()
+			hud.add_message("You burst into blossom. %d people are filled with awe." % moved if moved > 0 \
+				else "You burst into blossom, though no one was near to see it.")
+		"whisper":
+			if not tree.skills.has("whisper"):
+				hud.add_message("Learn Whisper in the skill tree first (K)")
+				return false
+			if village.selected < 0:
+				hud.add_message("Click a person first, then press 5 to whisper to them")
+				return false
+			if tree.energy < WHISPER_COST:
+				hud.add_message("Whispering needs %d energy" % WHISPER_COST)
+				return false
+			tree.energy -= WHISPER_COST
+			village.whisper(village.selected)
+			hud.add_message("You whisper through the roots to %s." % village.villagers[village.selected].first_name)
 	_power_cooldown = POWER_COOLDOWN
 	return true
 
 
 func _on_village_discovered(announce: bool = true) -> void:
 	if announce:
-		hud.show_banner("You sense voices beyond the trees\nThe village of %s" % WorldLayout.VILLAGE_NAME)
-		hud.add_message("Follow the road east to see Thornwick. Click a villager to listen in.")
+		hud.show_banner("Your roots touch the edge of a village\n%s" % WorldLayout.VILLAGE_NAME)
+		hud.add_message("Spread roots through Thornwick to see its houses and hear its people.")
 
 
-func _clamp_to_reach(target: Vector3) -> Vector3:
-	var flat := Vector2(target.x, target.z).limit_length(tree.root_reach())
-	return Vector3(flat.x, target.y, flat.y)
+## Keeps a root inside the reach of some trunk. If it's outside them all, pulls it back toward
+## the trunk or offshoot nearest the root it grows from.
+func _clamp_to_reach(target: Vector3, start: Vector3) -> Vector3:
+	var best: Array = []
+	var best_d := INF
+	for o in origins():
+		if WorldLayout.flat_distance(target, o[0]) <= o[1]:
+			return target
+		var d := WorldLayout.flat_distance(start, o[0]) - float(o[1])
+		if d < best_d:
+			best_d = d
+			best = o
+	var c: Vector3 = best[0]
+	var flat := Vector2(target.x - c.x, target.z - c.z).limit_length(best[1])
+	return Vector3(c.x + flat.x, target.y, c.z + flat.y)
 
 
 func _draw_overlay() -> void:
 	_overlay_mesh.clear_surfaces()
 	_overlay_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
-	# Reach circle.
-	var reach := tree.root_reach()
-	var segs := 96
-	for i in segs:
-		for a: int in [i, i + 1]:
-			var ang := TAU * a / segs
-			var x := cos(ang) * reach
-			var z := sin(ang) * reach
-			_overlay_mesh.surface_set_color(Color(0.9, 0.95, 1.0, 0.6))
-			_overlay_mesh.surface_add_vertex(Vector3(x, terrain.height_at(x, z) + 0.05, z))
+	# Reach circles, one per trunk.
+	for o in origins():
+		var c: Vector3 = o[0]
+		var reach: float = o[1]
+		var segs := 96
+		for i in segs:
+			for a: int in [i, i + 1]:
+				var ang := TAU * a / segs
+				var x := c.x + cos(ang) * reach
+				var z := c.z + sin(ang) * reach
+				_overlay_mesh.surface_set_color(Color(0.9, 0.95, 1.0, 0.6))
+				_overlay_mesh.surface_add_vertex(Vector3(x, terrain.height_at(x, z) + 0.05, z))
 	# Drag preview.
 	var hint := ""
 	var mouse := get_viewport().get_mouse_position()
 	var p = rig.screen_to_ground(mouse)
 	if _drag_from >= 0 and p != null:
 		var start := roots.points[_drag_from]
-		var to := _clamp_to_reach(p)
+		var to := _clamp_to_reach(p, start)
 		var dist := Vector2(to.x - start.x, to.z - start.z).length()
-		var length := minf(dist, MAX_STROKE)
-		var cost := length * ROOT_COST_PER_M
+		var length := minf(dist, max_stroke())
+		var cost := length * root_cost_per_m()
 		var ok := cost <= tree.energy
 		var dir := Vector2(to.x - start.x, to.z - start.z).normalized()
 		var end_xz := Vector2(start.x, start.z) + dir * length
@@ -364,7 +548,7 @@ func _draw_overlay() -> void:
 func _on_stage_changed(stage_index: int) -> void:
 	var text := "You are now a %s" % tree.stage_name(stage_index)
 	if stage_index == 2:
-		text += "\nYou rise above the grass. Your senses stretch far."
+		text += "\nYou rise above the grass. Your trunk sees farther."
 	hud.show_banner(text)
 	rig.zoom_to(maxf(rig.distance, tree.height * 3.0 + 6.0))
 

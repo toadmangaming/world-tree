@@ -7,6 +7,7 @@ const TREE_SEED := 7
 var _mesh_instance := MeshInstance3D.new()
 var _built_height := -1.0
 var _shown_height := 0.3
+var _bloom := 0.0  ## Seconds of blossom left.
 
 
 func _ready() -> void:
@@ -23,6 +24,11 @@ func _ready() -> void:
 	add_child(_mesh_instance)
 
 
+## Bursts into pink-white blossom for a while.
+func bloom() -> void:
+	_bloom = 25.0
+
+
 func show_height(height: float, delta: float) -> void:
 	_shown_height = lerpf(_shown_height, height, clampf(delta * 3.0, 0.0, 1.0))
 	if _built_height < 0.0 or absf(_shown_height - _built_height) > maxf(0.06, _built_height * 0.08):
@@ -32,5 +38,9 @@ func show_height(height: float, delta: float) -> void:
 		_mesh_instance.set_surface_override_material(0, _mesh_instance.get_meta("bark"))
 		if mesh.get_surface_count() > 1:
 			_mesh_instance.set_surface_override_material(1, _mesh_instance.get_meta("leaves"))
+	if _bloom > 0.0:
+		_bloom = maxf(_bloom - delta, 0.0)
+		var leaves: StandardMaterial3D = _mesh_instance.get_meta("leaves")
+		leaves.albedo_color = Color.WHITE.lerp(Color(1.9, 1.35, 1.6), clampf(_bloom / 5.0, 0.0, 1.0))
 	var s := _shown_height / _built_height
 	_mesh_instance.scale = Vector3(s, s, s)

@@ -24,6 +24,7 @@ var hydration := 1.0  ## 0..1, how much of the last tick's water need was met.
 var growth_bank := 0.0
 const GROWTH_SHARE := 0.25
 var stage := 0
+var skills := Skills.new()
 
 
 func leaf_area() -> float:
@@ -43,13 +44,22 @@ func nutrient_cap() -> float:
 
 
 func root_reach() -> float:
-	return 4.0 + height * 4.0
+	return (4.0 + height * 4.0) * (1.0 + 0.25 * skills.level("long_roots"))
 
 
-## How far the tree can sense the world around it. Grows with roots and height.
-## At Sapling (4 m) the tree rises above the grass and its view widens a lot.
-func sense_radius() -> float:
-	return root_reach() * 1.3 + height * 1.5 + (20.0 if stage >= 2 else 0.0)
+## How far an offshoot's own roots reach.
+func offshoot_reach() -> float:
+	return root_reach() * 0.5 + 4.0
+
+
+## How far the trunk itself can see. Everything else comes from the roots.
+func trunk_sight() -> float:
+	return 6.0 + height * 1.5
+
+
+## How far around each root point the tree sees and hears.
+func root_sight() -> float:
+	return 5.0 + 3.0 * skills.level("listening_roots")
 
 
 func water_need_per_sec() -> float:
@@ -58,7 +68,9 @@ func water_need_per_sec() -> float:
 
 ## Energy and nutrients to grow one meter taller, as (energy, nutrients).
 func growth_cost_per_meter() -> Vector2:
-	return Vector2(25.0 + 25.0 * height, 3.0 + 3.0 * height)
+	# Gets steeper as the tree grows, so later stages take longer.
+	var steep := 1.0 + 0.15 * height
+	return Vector2((25.0 + 25.0 * height) * steep, (3.0 + 3.0 * height) * steep)
 
 
 ## Energy that auto-growth leaves untouched so the player can still grow roots.
@@ -81,7 +93,7 @@ func step(delta: float, light: float) -> void:
 	var used := minf(need, water)
 	water -= used
 	hydration = used / need if need > 0.0 else 1.0
-	var income := leaf_area() * 0.6 * light * hydration * delta
+	var income := leaf_area() * 0.6 * (1.0 + 0.15 * skills.level("broad_leaves")) * light * hydration * delta
 	growth_bank = minf(growth_bank + income * GROWTH_SHARE, growth_cost_per_meter().x * 0.5)
 	energy = minf(energy + income * (1.0 - GROWTH_SHARE), energy_cap())
 	if auto_grow:
@@ -93,7 +105,7 @@ func _grow(delta: float) -> void:
 	var spare := maxf(energy - energy_reserve(), 0.0)
 	var by_energy := (growth_bank + spare) / cost.x
 	var by_nutrients := nutrients / cost.y
-	var max_rate := 0.012 + height * 0.005
+	var max_rate := 0.012 + height * 0.0028
 	var dh := minf(max_rate * delta, minf(by_energy, by_nutrients))
 	if dh <= 0.0:
 		return

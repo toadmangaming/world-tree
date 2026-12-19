@@ -105,7 +105,23 @@ const LINES := {
 	"job_guard": ["Quiet day. I like quiet days.", "Wolves won't come near the wagon while I'm here.", "My sword arm's gone stiff from all this walking."],
 	"job_child": ["Race you to the well!", "I found a beetle as big as my thumb!", "Mum says I can't go near the west meadow."],
 	"family": ["{spouse} is cross with me again. Something about the goat.", "{child} grows like a weed.", "{spouse} makes the best pottage in {village}."],
-	"gossip": ["Did you hear {other} owes the smith three coins?", "{other} has been sweet on the miller's lad.", "I saw {other} sneaking extra bread from the store."],
+	"gossip": ["Did you hear {other} owes the smith three coins?", "{other} has been sweet on the miller's lad.",
+		"I saw {other} sneaking extra bread from the store.",
+		"The lord's reeve wants two more days' work on the demesne. As if we had days to spare.",
+		"{other} was in the alehouse till the bell. Again.",
+		"Father Aldric says the strips by the brook go to wheat this year, and the south field lies fallow.",
+		"Someone let their pig into my croft. If it was {other}'s, there'll be words.",
+		"The thatch on our roof leaks over the hearth. Smoke and rain both."],
+	"bloom": [
+		"Did you see {tree} in blossom? White as snow, out of season!",
+		"The whole air smelled of flowers. I think {tree} is happy with us.",
+		"{tree} bloomed, and I wept. I don't know why.",
+	],
+	"whisper": [
+		"I heard a voice in the roots last night. It said my name.",
+		"Something is calling me to {tree}. I have to go and see.",
+		"{tree} spoke to me. Not in words, but I understood.",
+	],
 }
 
 const REPLIES := {

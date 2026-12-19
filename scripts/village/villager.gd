@@ -27,6 +27,7 @@ var activity_time := 0.0
 var think_time := 0.0
 var inside := true  ## Hidden indoors.
 var carrying := ""  ## "water" or "compost" when bringing an offering.
+var heard := false  ## Near enough to the tree's roots to be overheard.
 var bubble := ""  ## Text shown above their head.
 var bubble_time := 0.0
 var speak_cooldown := 0.0
@@ -70,7 +71,10 @@ func latest_memory(since: float) -> Dictionary:
 	return {}
 
 
+## Adds to what the player has overheard. Words spoken out of the tree's hearing are lost.
 func log_line(speaker: String, text: String) -> void:
+	if not heard:
+		return
 	transcript.append("%s: %s" % [speaker, text])
 	if transcript.size() > MAX_TRANSCRIPT:
 		transcript.pop_front()

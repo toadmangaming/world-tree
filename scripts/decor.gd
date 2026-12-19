@@ -23,12 +23,8 @@ func _make_multimesh(mesh: Mesh, count: int) -> MultiMesh:
 	return mm
 
 
-func _material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.vertex_color_use_as_albedo = true
-	m.roughness = roughness
-	return m
+func _material(color: Color, roughness: float = 0.9) -> ShaderMaterial:
+	return FogShading.make(color, roughness)
 
 
 func _scatter(height_at: Callable, water_level: float, min_r: float, max_r: float) -> Vector3:
@@ -40,7 +36,7 @@ func _scatter(height_at: Callable, water_level: float, min_r: float, max_r: floa
 		var y: float = height_at.call(x, z)
 		var keep_out := _village_clearance
 		if y > water_level + 0.15 and WorldLayout.village_distance(Vector3(x, 0, z)) > keep_out \
-				and (r > 140.0 or WorldLayout.road_distance(Vector3(x, 0, z)) > WorldLayout.ROAD_WIDTH * 0.5 + 1.2):
+				and (WorldLayout.road_distance(Vector3(x, 0, z)) > WorldLayout.ROAD_WIDTH * 0.5 + 1.2):
 			return Vector3(x, y, z)
 	return Vector3(0, -1000, 0)
 
@@ -77,7 +73,7 @@ func _add_rocks(height_at: Callable, water_level: float) -> void:
 	rock.rings = 4
 	rock.material = _material(Color.WHITE, 1.0)
 	var count := 600
-	_village_clearance = WorldLayout.VILLAGE_RADIUS
+	_village_clearance = WorldLayout.VILLAGE_RADIUS + 14.0
 	var mm := _make_multimesh(rock, count)
 	for i in count:
 		var p := _scatter(height_at, water_level, 3.0, 195.0)
@@ -105,7 +101,7 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 	trunk.radial_segments = 6
 	trunk.material = _material(Color(0.33, 0.24, 0.17), 1.0)
 	var count := 1100
-	_village_clearance = WorldLayout.VILLAGE_RADIUS + 3.0
+	_village_clearance = WorldLayout.VILLAGE_RADIUS + 18.0
 	var crowns := _make_multimesh(crown, count)
 	var trunks := _make_multimesh(trunk, count)
 	for i in count:

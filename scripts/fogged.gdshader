@@ -1,0 +1,27 @@
+shader_type spatial;
+// Lit material that fades to a dim, cold silhouette where the tree can't perceive.
+// Uses vertex or MultiMesh instance colors times `tint`.
+uniform sampler2D fog_map : filter_linear;
+uniform float world_size = 400.0;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float roughness_value = 0.95;
+uniform float hidden_brightness = 0.2;
+
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 uv = (world_pos.xz + world_size * 0.5) / world_size;
+	float seen = texture(fog_map, uv).r;
+	// Vertex and instance colours are authored in sRGB, like the standard material treats them.
+	vec3 vc = COLOR.rgb;
+	vc = mix(vc / 12.92, pow((vc + 0.055) / 1.055, vec3(2.4)), step(0.04045, vc));
+	vec3 c = vc * tint.rgb;
+	float grey = dot(c, vec3(0.3, 0.59, 0.11));
+	vec3 hidden = vec3(grey) * vec3(0.62, 0.68, 0.82) * hidden_brightness;
+	ALBEDO = mix(hidden, c, seen);
+	ROUGHNESS = roughness_value;
+}
