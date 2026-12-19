@@ -94,6 +94,7 @@ func from_dict(d: Dictionary) -> void:
 	var p: Array = d.get("pos", [pos.x, pos.y, pos.z])
 	pos = Vector3(p[0], p[1], p[2])
 	target = pos
+	waypoints.clear()
 	activity = d.get("activity", "home")
 	errand = d.get("errand", "")
 	inside = d.get("inside", true)

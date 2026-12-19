@@ -753,5 +753,16 @@ func from_dict(d: Dictionary) -> void:
 		_place_caravan()
 	var vs: Array = d.get("villagers", [])
 	for i in mini(vs.size(), villagers.size()):
-		villagers[i].from_dict(vs[i])
-		views[i].position = villagers[i].pos
+		var v := villagers[i]
+		v.from_dict(vs[i])
+		views[i].position = v.pos
+		# Routes aren't saved; pick the walk back up from where they stand.
+		match v.activity:
+			"to_tree":
+				_go(v, "to_tree", _spot_near_tree(2.0))
+			"return", "flee":
+				var act := v.activity
+				_go(v, act, houses[v.home]["door"])
+			"home":
+				if not v.inside:
+					_go(v, "home", houses[v.home]["door"])
