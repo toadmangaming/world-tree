@@ -41,6 +41,7 @@ var _overlay_mesh := ImmediateMesh.new()
 var _overlay_material := StandardMaterial3D.new()
 var _power_cooldown := 0.0
 var speed := 1  ## Simulation steps per physics tick.
+var low_graphics := false
 var _soil_refill_time := 0.0
 var _follow := false
 
@@ -102,6 +103,14 @@ func _physics_process(delta: float) -> void:
 	# so 10x stays exact and the camera keeps moving at normal speed.
 	for i in speed:
 		sim_step(delta)
+
+
+## Low graphics: render at 75% resolution and skip depth-of-field blur. Much faster on laptops.
+func set_low_graphics(enabled: bool) -> void:
+	low_graphics = enabled
+	get_viewport().scaling_3d_scale = 0.75 if enabled else 1.0
+	rig.set_depth_of_field(not enabled)
+	hud.add_message("Graphics: %s (F3 to switch)" % ("low" if enabled else "high"))
 
 
 func set_speed(value: int) -> void:
@@ -212,6 +221,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("heal")
 			KEY_3:
 				use_power("writhe")
+			KEY_F3:
+				set_low_graphics(not low_graphics)
 			KEY_SPACE:
 				set_speed(1 if speed == 0 else 0)
 			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:

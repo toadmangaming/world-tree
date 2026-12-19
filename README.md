@@ -32,6 +32,7 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 | 3 | Writhe your roots: anyone near you or your roots is terrified, and choppers flee |
 | Ctrl+S / Ctrl+L | Save / load |
 | Space | Pause / resume |
+| F3 | Switch between high and low graphics (low renders at 75% and skips the blur) |
 | + / - (or the buttons at the top) | Game speed: 1x, 2x, 4x, 8x, 10x |
 
 ## How it plays

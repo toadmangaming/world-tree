@@ -17,6 +17,7 @@ const OFFERING_WATER := 6.0
 const OFFERING_NUTRIENTS := 4.0
 const CHOP_DRAIN := 1.6  ## Energy per second lost while someone chops the tree.
 const MAX_TRIPS := 3  ## Villagers on the way to the tree at once.
+const WATER_LEVEL := -0.6  ## Matches Terrain.water_level; people keep their feet above it.
 const CARAVAN_SPEED := 1.3
 const CARAVAN_STOP := 25.0  ## Seconds the caravan stops to look at the tree.
 const CARAVAN_STAGE := 2  ## Tree stage (Sapling, 4 m) that brings the caravan.
@@ -473,7 +474,10 @@ func _act(v: Villager, delta: float) -> void:
 		var stepv := flat.limit_length(speed * delta)
 		v.pos = ground(v.pos + Vector3(stepv.x, 0, stepv.y))
 		return
-	# Arrived.
+	# Arrived at this leg; walk the next one if the route has more.
+	if not v.waypoints.is_empty():
+		v.target = v.waypoints.pop_front()
+		return
 	match v.activity:
 		"home":
 			v.inside = true
@@ -525,12 +529,31 @@ func _arrive_at_tree(v: Villager) -> void:
 
 func _leave_tree(v: Villager, running: bool = false) -> void:
 	v.activity = "flee" if running else "return"
-	v.target = houses[v.home]["door"]
+	v.waypoints = _route(v.pos, houses[v.home]["door"])
+	v.target = v.waypoints.pop_front()
+
+
+## Long walks follow the road so nobody wades through lakes. Short ones go straight.
+func _route(from: Vector3, to: Vector3) -> Array:
+	if WorldLayout.flat_distance(from, to) < 40.0:
+		return [to]
+	var s_from := WorldLayout.road_closest_s(from)
+	var s_to := WorldLayout.road_closest_s(to)
+	var path: Array = [ground(WorldLayout.road_point(s_from))]
+	var step := 6.0 if s_to > s_from else -6.0
+	var s := s_from + step
+	while (step > 0.0 and s < s_to) or (step < 0.0 and s > s_to):
+		path.append(ground(WorldLayout.road_point(s)))
+		s += step
+	path.append(ground(WorldLayout.road_point(s_to)))
+	path.append(to)
+	return path
 
 
 func _go(v: Villager, activity: String, dest: Vector3) -> void:
 	v.activity = activity
-	v.target = dest
+	v.waypoints = _route(v.pos, dest)
+	v.target = v.waypoints.pop_front()
 	if activity != "home" or v.pos.distance_to(dest) > 0.3:
 		v.inside = false
 
@@ -568,12 +591,11 @@ func _work_spot(v: Villager) -> Vector3:
 			return _around(f["center"], 0.0, 3.5)
 		Villager.Job.WOODCUTTER:
 			var away := Vector3(WorldLayout.VILLAGE_CENTER.x, 0, WorldLayout.VILLAGE_CENTER.z).normalized()
-			var side := Vector3(-away.z, 0, away.x) * _rng.randf_range(-12.0, 12.0)
-			return ground(WorldLayout.VILLAGE_CENTER + away * 22.0 + side)
+			return _around(WorldLayout.VILLAGE_CENTER + away * 24.0, 0.0, 12.0)
 		Villager.Job.HERBALIST:
-			# Herbalists roam the meadow between the village and the tree.
-			var t := _rng.randf_range(0.35, 0.7)
-			return _around(WorldLayout.VILLAGE_CENTER * t, 0.0, 6.0)
+			# Herbalists gather along the road west of the village.
+			var length := WorldLayout.road_length()
+			return _around(WorldLayout.road_point(_rng.randf_range(length * 0.75, length * 0.93)), 2.0, 8.0)
 		Villager.Job.SMITH:
 			return _around(forge_pos, 1.2, 2.0)
 		Villager.Job.ELDER, Villager.Job.MERCHANT:
@@ -585,9 +607,14 @@ func _work_spot(v: Villager) -> Vector3:
 
 
 func _around(center: Vector3, min_r: float, max_r: float) -> Vector3:
-	var a := _rng.randf() * TAU
-	var r := _rng.randf_range(min_r, max_r)
-	return ground(center + Vector3(cos(a) * r, 0, sin(a) * r))
+	var p := ground(center)
+	for attempt in 12:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(min_r, max_r)
+		p = ground(center + Vector3(cos(a) * r, 0, sin(a) * r))
+		if p.y > WATER_LEVEL + 0.2:
+			return p
+	return ground(center)
 
 
 func _spot_near_tree(radius: float) -> Vector3:

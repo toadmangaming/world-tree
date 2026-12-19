@@ -105,7 +105,7 @@ func _ready() -> void:
 	add_child(_log)
 
 	_help.text = "Tab  surface / root view     Root view: drag from a root to grow it     Click a person to listen in (F follow)\n" \
-		+ "1 Bear fruit   2 Heal   3 Writhe     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Space pause   +/- speed   Ctrl+S save   Ctrl+L load"
+		+ "1 Bear fruit   2 Heal   3 Writhe     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Space pause   +/- speed   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)

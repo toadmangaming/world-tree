@@ -173,8 +173,8 @@ func _add_road() -> void:
 		var side := Vector3(-dir.y, 0, dir.x) * half_w
 		var l := p + side
 		var r := p - side
-		l.y = height_at(l.x, l.z) + 0.18
-		r.y = height_at(r.x, r.z) + 0.18
+		l.y = height_at(l.x, l.z) + 0.28
+		r.y = height_at(r.x, r.z) + 0.28
 		if i > 0:
 			for v in [prev_l, prev_r, l, prev_r, r, l]:
 				st.set_normal(Vector3.UP)

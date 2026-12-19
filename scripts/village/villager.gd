@@ -20,6 +20,7 @@ var parents := PackedInt32Array()
 
 var pos := Vector3.ZERO
 var target := Vector3.ZERO
+var waypoints: Array = []  ## Points to walk through after `target`, in order.
 var activity := "home"  ## home, work, gather, to_tree, at_tree, return, chop, flee
 var errand := ""  ## Why they are going to the tree: offering, visit, chop, wander.
 var activity_time := 0.0

@@ -65,6 +65,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			pitch = clampf(pitch - event.relative.y * 0.004, deg_to_rad(-85.0), deg_to_rad(-25.0))
 
 
+func set_depth_of_field(enabled: bool) -> void:
+	_attributes.dof_blur_far_enabled = enabled
+	_attributes.dof_blur_near_enabled = enabled
+
+
 func zoom_to(goal: float) -> void:
 	_distance_goal = clampf(goal, MIN_DISTANCE, MAX_DISTANCE)
 
