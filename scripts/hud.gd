@@ -8,6 +8,7 @@ signal skills_pressed
 var _skills_button := Button.new()
 var _stage := Label.new()
 var _goal := Label.new()
+var _health := ProgressBar.new()
 var _energy := ProgressBar.new()
 var _water := ProgressBar.new()
 var _nutrients := ProgressBar.new()
@@ -43,7 +44,8 @@ func _ready() -> void:
 	box.add_child(_stage)
 	_goal.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
 	box.add_child(_goal)
-	for pair in [["Energy (sunlight)", _energy, Color(0.55, 0.85, 0.3)],
+	for pair in [["Health", _health, Color(0.9, 0.3, 0.3)],
+			["Energy (sunlight)", _energy, Color(0.55, 0.85, 0.3)],
 			["Water", _water, Color(0.3, 0.6, 1.0)],
 			["Nutrients", _nutrients, Color(0.95, 0.75, 0.25)]]:
 		var label := Label.new()
@@ -154,6 +156,7 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	else:
 		_goal.text = "Next: %s at %.0f m" % [tree.stage_name(mini(tree.stage + 1, TreeState.STAGES.size() - 1)),
 			tree.next_stage_height()] if tree.next_stage_height() < INF else "Fully grown for now"
+	_set_bar(_health, tree.health, TreeState.HEALTH_CAP)
 	_set_bar(_energy, tree.energy, tree.energy_cap())
 	_set_bar(_water, tree.water, tree.water_cap())
 	_set_bar(_nutrients, tree.nutrients, tree.nutrient_cap())
@@ -161,6 +164,9 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	var lines := PackedStringArray()
 	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Root" if root_view else "Surface"])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
+	if tree.health < TreeState.HEALTH_CAP * 0.8:
+		lines.append("Wounded! Growing at %d%% speed." % int(tree.health_factor() * 100.0) if tree.health > 0.0
+			else "Your trunk is broken. You cannot grow until it heals.")
 	if tree.hydration < 0.6:
 		lines.append("Thirsty! Grow roots toward blue soil.")
 	elif tree.auto_grow and tree.nutrients < tree.growth_cost_per_meter().y * 0.05:

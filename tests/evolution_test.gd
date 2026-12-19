@@ -69,8 +69,10 @@ func _run(main) -> void:
 		var sick_before := village.villagers.filter(func(v): return v.sick).size()
 		var fear_before := village.average_fear()
 		tree.energy = tree.energy_cap()
+		tree.health = 50.0
 		ev.cooldown = 0.0
 		var msg: String = ev.use_power(target)
+		var health_after_power := tree.health
 		var to_tree := village.villagers.filter(func(v): return v.activity == "to_tree").size()
 		var sick := village.villagers.filter(func(v): return v.sick).size()
 		var nutrients_before := tree.nutrients
@@ -85,11 +87,13 @@ func _run(main) -> void:
 			"evo_storm":
 				line += "  | rain every %.0f s, strikes that fed the tree %d, fear %.2f->%.2f" % [ev.rain_every(100.0),
 					ev.strikes_absorbed, fear_before, village.average_fear()]
-				ok = ok and ev.rain_every(100.0) < 100.0 and "Lightning" in msg and ev.strikes_absorbed > 0
+				line += ", health 50->%.0f" % tree.health
+				ok = ok and ev.rain_every(100.0) < 100.0 and "Lightning" in msg and ev.strikes_absorbed > 0 and tree.health > 80.0
 			"evo_sun":
 				line += "  | sick left %d (of %d), light at night %.2f" % [
 					sick, sick_before, tree.effective_light(0.0)]
-				ok = ok and "healed" in msg and is_equal_approx(tree.effective_light(0.0), 0.3) and sick < sick_before
+				line += ", health 50->%.0f" % health_after_power
+				ok = ok and "healed" in msg and is_equal_approx(tree.effective_light(0.0), 0.3) and sick < sick_before and health_after_power >= 90.0
 			"evo_spore":
 				line += "  | walking to tree right after: %d, root sight %.0f m, fungus %.1f m wide over %d cells" % [
 					to_tree, tree.root_sight(), ev.fungus_radius(), ev.fungus_cells()]

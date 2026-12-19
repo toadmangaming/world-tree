@@ -15,7 +15,8 @@ const CROP_WATER_RATE := 0.012  ## Water a field cell's crops take per second.
 const FOOD_PER_WATER := 0.55
 const OFFERING_WATER := 6.0
 const OFFERING_NUTRIENTS := 4.0
-const CHOP_DRAIN := 1.6  ## Energy per second lost while someone chops the tree.
+const CHOP_DRAIN := 0.8  ## Energy (sap) per second lost while someone chops the tree.
+const CHOP_HURT := 0.9  ## Health per second an axe takes from the tree.
 const MAX_TRIPS := 3  ## Villagers on the way to the tree at once.
 const WATER_LEVEL := -0.6  ## Matches Terrain.water_level; people keep their feet above it.
 const CARAVAN_SPEED := 1.3
@@ -622,6 +623,7 @@ func _act(v: Villager, delta: float) -> void:
 			v.activity_time -= delta
 			var bark := 1.0 - 0.4 * _tree.skills.level("ironbark")
 			_tree.energy = maxf(_tree.energy - CHOP_DRAIN * bark * delta, 0.0)
+			_tree.hurt(CHOP_HURT * bark * delta)
 			if v.fear > 0.4 or v.activity_time <= 0.0:
 				if v.fear > 0.4:
 					v.say("It's alive! Run!")

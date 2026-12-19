@@ -56,6 +56,12 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 
 ### Evolutions
 
+### Health
+
+The tree has health. Axes hurt it (Ironbark softens them) and so does long thirst. It heals slowly while it is
+watered and fed. Below 80% health it grows more slowly, and at 0 it cannot grow until it heals. Lightning heals the
+Storm Oak and Sanctuary heals the Sun Tree.
+
 At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It's permanent for that game.
 
 - **Death Tree:** black bark and ashen leaves. Your roots rot the land: grass greys, crops fail, people on the rot grow
