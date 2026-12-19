@@ -1,0 +1,92 @@
+class_name TreeState
+extends RefCounted
+## The world tree's body: size, stored resources and growth rules.
+
+signal stage_changed(stage_index: int)
+
+const STAGES := [
+	{"name": "Seed", "height": 0.0},
+	{"name": "Seedling", "height": 1.0},
+	{"name": "Sapling", "height": 4.0},
+	{"name": "Young Tree", "height": 12.0},
+	{"name": "Elder Tree", "height": 30.0},
+]
+const GOAL_STAGE := 2  ## Phase 0 goal: reach Sapling.
+
+var height := 0.3
+var energy := 12.0
+var water := 4.0
+var nutrients := 3.0
+var auto_grow := true
+var hydration := 1.0  ## 0..1, how much of the last tick's water need was met.
+var stage := 0
+
+
+func leaf_area() -> float:
+	return 0.3 + height * height * 0.55
+
+
+func energy_cap() -> float:
+	return 30.0 + leaf_area() * 15.0
+
+
+func water_cap() -> float:
+	return 6.0 + leaf_area() * 3.0
+
+
+func nutrient_cap() -> float:
+	return 6.0 + height * 5.0
+
+
+func root_reach() -> float:
+	return 4.0 + height * 4.0
+
+
+func water_need_per_sec() -> float:
+	return leaf_area() * 0.15
+
+
+## Energy and nutrients to grow one meter taller, as (energy, nutrients).
+func growth_cost_per_meter() -> Vector2:
+	return Vector2(25.0 + 25.0 * height, 3.0 + 3.0 * height)
+
+
+## Energy that auto-growth leaves untouched so the player can still grow roots.
+func energy_reserve() -> float:
+	return energy_cap() * 0.2
+
+
+func stage_name(index: int = stage) -> String:
+	return STAGES[index]["name"]
+
+
+func next_stage_height() -> float:
+	if stage + 1 < STAGES.size():
+		return STAGES[stage + 1]["height"]
+	return INF
+
+
+func step(delta: float, light: float) -> void:
+	var need := water_need_per_sec() * delta * maxf(light, 0.25)
+	var used := minf(need, water)
+	water -= used
+	hydration = used / need if need > 0.0 else 1.0
+	energy = minf(energy + leaf_area() * 0.6 * light * hydration * delta, energy_cap())
+	if auto_grow:
+		_grow(delta)
+
+
+func _grow(delta: float) -> void:
+	var cost := growth_cost_per_meter()
+	var by_energy := maxf(energy - energy_reserve(), 0.0) / cost.x
+	var by_nutrients := nutrients / cost.y
+	var max_rate := 0.012 + height * 0.005
+	var dh := minf(max_rate * delta, minf(by_energy, by_nutrients))
+	if dh <= 0.0:
+		return
+	height += dh
+	energy -= dh * cost.x
+	nutrients -= dh * cost.y
+	while height >= next_stage_height():
+		stage += 1
+		stage_changed.emit(stage)

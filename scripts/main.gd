@@ -1,0 +1,283 @@
+extends Node3D
+## Phase 0 seed prototype: a seed in a valley that grows by steering its roots
+## toward water and nutrients. Builds the whole scene in code.
+
+const WORLD_SIZE := 200.0
+const WORLD_SEED := 1337
+const DAY_LENGTH := 240.0  ## Seconds for a full day and night.
+const RAIN_EVERY := 80.0
+const RAIN_DURATION := 16.0
+const ROOT_COST_PER_M := 1.2  ## Energy per meter of new root.
+const MAX_STROKE := 10.0  ## Longest root you can grow in one drag, in meters.
+const WATER_RATE := 0.06  ## Water per meter of root per second.
+const NUTRIENT_RATE := 0.03
+
+var soil: Soil
+var tree: TreeState
+var terrain: Terrain
+var roots: RootNetwork
+var tree_visual: TreeVisual
+var rig: CameraRig
+var hud: Hud
+var root_view := false
+var sim_time := 0.0
+var raining := false
+
+var _sun := DirectionalLight3D.new()
+var _env := Environment.new()
+var _rain := CPUParticles3D.new()
+var _soil_texture: ImageTexture
+var _soil_refresh := 0.0
+var _drag_from := -1
+var _overlay := MeshInstance3D.new()
+var _overlay_mesh := ImmediateMesh.new()
+var _overlay_material := StandardMaterial3D.new()
+
+
+func _ready() -> void:
+	soil = Soil.new(WORLD_SIZE, WORLD_SEED)
+	_soil_texture = ImageTexture.create_from_image(soil.image)
+	tree = TreeState.new()
+	tree.stage_changed.connect(_on_stage_changed)
+
+	terrain = Terrain.new()
+	add_child(terrain)
+	terrain.setup(WORLD_SIZE, WORLD_SEED, _soil_texture)
+	var height_at := Callable(terrain, "height_at")
+
+	var decor := Decor.new()
+	add_child(decor)
+	decor.build(height_at, WORLD_SEED, terrain.water_level)
+
+	tree_visual = TreeVisual.new()
+	add_child(tree_visual)
+	tree_visual.position.y = terrain.height_at(0, 0) - 0.05
+
+	roots = RootNetwork.new()
+	add_child(roots)
+	roots.setup(soil, height_at)
+
+	rig = CameraRig.new()
+	rig.height_at = height_at
+	add_child(rig)
+
+	_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_overlay_material.vertex_color_use_as_albedo = true
+	_overlay_material.no_depth_test = true
+	_overlay_material.render_priority = 3
+	_overlay.mesh = _overlay_mesh
+	_overlay.material_override = _overlay_material
+	add_child(_overlay)
+
+	_setup_environment()
+	_setup_rain()
+	hud = Hud.new()
+	add_child(hud)
+	set_root_view(false)
+	hud.show_banner("A seed takes root")
+
+
+func _physics_process(delta: float) -> void:
+	sim_step(delta)
+
+
+## One simulation tick. Separate from rendering so tests can run it fast.
+func sim_step(delta: float) -> void:
+	sim_time += delta
+	var cycle := fmod(sim_time, RAIN_EVERY)
+	raining = cycle > RAIN_EVERY - RAIN_DURATION
+	var taken := soil.absorb(roots.cell_lengths, WATER_RATE, NUTRIENT_RATE, delta,
+		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
+	tree.water += taken.x
+	tree.nutrients += taken.y
+	soil.regen(delta, raining)
+	tree.step(delta, daylight())
+
+
+## 0 at night, 1 at noon. Rain dims it.
+func daylight() -> float:
+	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)  # start at dawn
+	var light := clampf(sin(phase * TAU) * 1.3 + 0.45, 0.0, 1.0)
+	return light * (0.6 if raining else 1.0)
+
+
+## Grows a root from an existing root point toward `target`. Clamped by reach and energy.
+func try_grow_root(from_index: int, target: Vector3) -> float:
+	var to := _clamp_to_reach(target)
+	var start := roots.points[from_index]
+	var dist := Vector2(to.x - start.x, to.z - start.z).length()
+	var length := minf(dist, minf(MAX_STROKE, tree.energy / ROOT_COST_PER_M))
+	if length < 0.25:
+		return 0.0
+	var added := roots.add_stroke(from_index, to, length)
+	tree.energy -= added * ROOT_COST_PER_M
+	return added
+
+
+func set_root_view(enabled: bool) -> void:
+	root_view = enabled
+	terrain.set_root_view(enabled)
+	roots.visible = enabled
+	_overlay.visible = enabled
+	for child in get_children():
+		if child is Decor:
+			child.visible = not enabled
+	if enabled:
+		soil.refresh_image()
+		_soil_texture.update(soil.image)
+
+
+func _process(delta: float) -> void:
+	tree_visual.show_height(tree.height, delta)
+	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)
+	# The sun arcs across the sky by day; at night the same light acts as a dim, high moon.
+	var elevation := clampf(sin(phase * TAU), 0.0, 1.0)
+	_sun.rotation = Vector3(-0.5 - elevation * 0.75, phase * TAU * 0.5 + 0.6, 0)
+	var light := daylight()
+	_sun.light_energy = 0.12 + light * 1.1
+	_sun.light_color = Color(0.55, 0.65, 1.0).lerp(Color(1.0, 0.95, 0.85), clampf(light * 2.0, 0.0, 1.0))
+	_env.background_energy_multiplier = 0.25 + light * 0.75
+	_env.ambient_light_energy = 0.35 + light * 0.65
+	_rain.emitting = raining and not root_view
+	_rain.position = rig.target + Vector3(0, 18, 0)
+	hud.refresh(tree, root_view, light, raining, roots.total_length)
+	if root_view:
+		_soil_refresh -= delta
+		if _soil_refresh <= 0.0:
+			_soil_refresh = 0.25
+			soil.refresh_image()
+			_soil_texture.update(soil.image)
+		_draw_overlay()
+	else:
+		hud.show_hint("", Vector2.ZERO, Color.WHITE)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_TAB:
+				set_root_view(not root_view)
+				get_viewport().set_input_as_handled()
+			KEY_G:
+				tree.auto_grow = not tree.auto_grow
+	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var p = rig.screen_to_ground(event.position)
+		if event.pressed:
+			_drag_from = roots.nearest_point(p, 2.0 + rig.distance * 0.04) if p != null else -1
+		else:
+			if _drag_from >= 0 and p != null:
+				var added := try_grow_root(_drag_from, p)
+				if added <= 0.0 and tree.energy < ROOT_COST_PER_M:
+					hud.show_banner("Not enough energy for roots")
+			_drag_from = -1
+	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		_drag_from = -1
+
+
+func _clamp_to_reach(target: Vector3) -> Vector3:
+	var flat := Vector2(target.x, target.z).limit_length(tree.root_reach())
+	return Vector3(flat.x, target.y, flat.y)
+
+
+func _draw_overlay() -> void:
+	_overlay_mesh.clear_surfaces()
+	_overlay_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	# Reach circle.
+	var reach := tree.root_reach()
+	var segs := 96
+	for i in segs:
+		for a: int in [i, i + 1]:
+			var ang := TAU * a / segs
+			var x := cos(ang) * reach
+			var z := sin(ang) * reach
+			_overlay_mesh.surface_set_color(Color(0.9, 0.95, 1.0, 0.6))
+			_overlay_mesh.surface_add_vertex(Vector3(x, terrain.height_at(x, z) + 0.05, z))
+	# Drag preview.
+	var hint := ""
+	var mouse := get_viewport().get_mouse_position()
+	var p = rig.screen_to_ground(mouse)
+	if _drag_from >= 0 and p != null:
+		var start := roots.points[_drag_from]
+		var to := _clamp_to_reach(p)
+		var dist := Vector2(to.x - start.x, to.z - start.z).length()
+		var length := minf(dist, MAX_STROKE)
+		var cost := length * ROOT_COST_PER_M
+		var ok := cost <= tree.energy
+		var dir := Vector2(to.x - start.x, to.z - start.z).normalized()
+		var end_xz := Vector2(start.x, start.z) + dir * length
+		var col := Color(0.5, 1.0, 0.5) if ok else Color(1.0, 0.45, 0.35)
+		_overlay_mesh.surface_set_color(col)
+		_overlay_mesh.surface_add_vertex(start + Vector3(0, 0.3, 0))
+		_overlay_mesh.surface_set_color(col)
+		_overlay_mesh.surface_add_vertex(Vector3(end_xz.x, terrain.height_at(end_xz.x, end_xz.y) + 0.1, end_xz.y))
+		hint = "%.1f m root, %.0f energy" % [length, cost]
+		if not ok:
+			hint += " (too costly, will stop short)"
+		hud.show_hint(hint, mouse, col)
+	elif p != null:
+		var cell := soil.index_at(p)
+		if cell >= 0:
+			hint = "water %.1f   nutrients %.1f" % [soil.water[cell], soil.nutrients[cell]]
+		hud.show_hint(hint, mouse, Color(1, 1, 1, 0.85))
+	_overlay_mesh.surface_end()
+
+
+func _on_stage_changed(stage_index: int) -> void:
+	var text := "You are now a %s" % tree.stage_name(stage_index)
+	if stage_index == TreeState.GOAL_STAGE:
+		text += "\nPhase 0 goal reached!"
+	hud.show_banner(text)
+	rig.zoom_to(maxf(rig.distance, tree.height * 3.0 + 6.0))
+
+
+func _setup_environment() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.32, 0.5, 0.75)
+	sky_mat.sky_horizon_color = Color(0.72, 0.75, 0.72)
+	sky_mat.ground_horizon_color = Color(0.5, 0.5, 0.45)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	_env.background_mode = Environment.BG_SKY
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_white = 6.0
+	_env.ssao_enabled = true
+	_env.ssao_radius = 1.2
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.4
+	_env.fog_enabled = true
+	_env.fog_light_color = Color(0.7, 0.75, 0.8)
+	_env.fog_density = 0.0025
+	_env.adjustment_enabled = true
+	_env.adjustment_saturation = 1.1
+	var world_env := WorldEnvironment.new()
+	world_env.environment = _env
+	add_child(world_env)
+
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 120.0
+	_sun.light_color = Color(1.0, 0.95, 0.85)
+	add_child(_sun)
+
+
+func _setup_rain() -> void:
+	var drop := BoxMesh.new()
+	drop.size = Vector3(0.015, 0.45, 0.015)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.75, 0.85, 1.0, 0.45)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop.material = mat
+	_rain.mesh = drop
+	_rain.amount = 1800
+	_rain.lifetime = 1.0
+	_rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_rain.emission_box_extents = Vector3(30, 1, 30)
+	_rain.direction = Vector3.DOWN
+	_rain.spread = 3.0
+	_rain.initial_velocity_min = 18.0
+	_rain.initial_velocity_max = 22.0
+	_rain.gravity = Vector3(0, -9.8, 0)
+	_rain.emitting = false
+	add_child(_rain)
