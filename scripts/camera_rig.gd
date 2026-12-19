@@ -4,7 +4,7 @@ extends Node3D
 ## middle-drag pans. Depth of field gives the close-up "miniature" look.
 
 const MIN_DISTANCE := 3.0
-const MAX_DISTANCE := 170.0
+const MAX_DISTANCE := 260.0
 
 var camera := Camera3D.new()
 var target := Vector3.ZERO

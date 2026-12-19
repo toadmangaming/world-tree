@@ -39,7 +39,10 @@ func _process(_delta: float) -> bool:
 				pick = v.id
 				break
 		vil.selected = pick
+		var road_near := WorldLayout.road_point(WorldLayout.road_closest_s(Vector3.ZERO))
 		_shots = [
+			["caravan", false, 30.0, -45.0, road_near * 0.6],
+			["wide", false, 120.0, -55.0, road_near],
 			["village", false, 30.0, -50.0, WorldLayout.VILLAGE_CENTER],
 			["village_close", false, 14.0, -40.0, vil.villagers[maxi(pick, 0)].pos],
 			["surface_close", false, h * 2.2 + 5.0, -40.0, Vector3.ZERO],

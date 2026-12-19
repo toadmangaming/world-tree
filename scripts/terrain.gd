@@ -4,8 +4,8 @@ extends Node3D
 
 const ROOT_VIEW_SHADER := preload("res://scripts/root_view.gdshader")
 
-var world_size := 200.0
-var step := 1.0
+var world_size := 400.0
+var step := 1.6
 var water_level := -0.6
 var _noise := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
@@ -14,6 +14,7 @@ var _surface_material := StandardMaterial3D.new()
 var _root_material := ShaderMaterial.new()
 var _water: MeshInstance3D
 var _plateau := NAN
+var _road := MeshInstance3D.new()
 
 
 func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> void:
@@ -34,6 +35,7 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 	_mesh_instance.material_override = _surface_material
 	add_child(_mesh_instance)
 	_add_water()
+	_add_road()
 
 
 func height_at(x: float, z: float) -> float:
@@ -51,17 +53,18 @@ func _raw_height(x: float, z: float) -> float:
 	var d := Vector2(x, z).length()
 	var base := _noise.get_noise_2d(x, z) * 3.2 + _detail.get_noise_2d(x, z) * 0.35
 	var flat := smoothstep(4.0, 18.0, d)  # a gentle clearing where the seed lands
-	var rim := smoothstep(40.0, 98.0, d) * 16.0
+	var rim := smoothstep(150.0, 198.0, d) * 18.0
 	return lerpf(0.4, base + 0.4, flat) + rim
 
 
 func set_root_view(enabled: bool) -> void:
 	_mesh_instance.material_override = _root_material if enabled else _surface_material
 	_water.visible = not enabled
+	_road.visible = not enabled
 
 
 func _build_mesh() -> ArrayMesh:
-	var n := int(world_size / step) + 1
+	var n := int(round(world_size / step)) + 1
 	var half := world_size * 0.5
 	var heights := PackedFloat32Array()
 	heights.resize(n * n)
@@ -144,3 +147,40 @@ func _add_water() -> void:
 	_water.position.y = water_level
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_water)
+
+
+## A dirt strip that follows the ground along WorldLayout.ROAD.
+func _add_road() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var length := WorldLayout.road_length()
+	var spacing := 1.5
+	var steps := int(length / spacing)
+	var half_w := WorldLayout.ROAD_WIDTH * 0.5
+	var prev_l := Vector3.ZERO
+	var prev_r := Vector3.ZERO
+	for i in steps + 1:
+		var s := minf(i * spacing, length)
+		var p := WorldLayout.road_point(s)
+		var ahead := WorldLayout.road_point(minf(s + 1.0, length))
+		var behind := WorldLayout.road_point(maxf(s - 1.0, 0.0))
+		var dir := Vector2(ahead.x - behind.x, ahead.z - behind.z).normalized()
+		var side := Vector3(-dir.y, 0, dir.x) * half_w
+		var l := p + side
+		var r := p - side
+		l.y = height_at(l.x, l.z) + 0.06
+		r.y = height_at(r.x, r.z) + 0.06
+		if i > 0:
+			for v in [prev_l, prev_r, l, prev_r, r, l]:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+		prev_l = l
+		prev_r = r
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.50, 0.42, 0.30)
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_road.mesh = st.commit()
+	_road.material_override = mat
+	_road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_road)

@@ -2,8 +2,9 @@
 
 You are a seed in a fantasy valley. Grow roots toward water and nutrients, grow taller, and one day span the world.
 
-This is **Phase 1: the valley** from the project plan. You start alone in the wild. A wanderer finds you first,
-and as your senses and roots spread you discover the village of Thornwick: about 55 people with homes, jobs,
+This is **Phase 1: the valley** from the project plan. You start alone in the wild beside an old road. When you
+reach 4 m, your view widens and a merchant caravan rolls by, stops to stare, and carries the tale to the village
+of Thornwick, far down the road. Much later you discover Thornwick yourself: about 60 people with homes, jobs,
 families and daily routines. Listen in on them, feed them, heal them or frighten them. They remember.
 
 ## Run it
@@ -30,6 +31,8 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
 | 3 | Writhe your roots: anyone near you or your roots is terrified, and choppers flee |
 | Ctrl+S / Ctrl+L | Save / load |
+| Space | Pause / resume |
+| + / - (or the buttons at the top) | Game speed: 1x, 2x, 4x, 8x, 10x |
 
 ## How it plays
 
@@ -42,9 +45,12 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 
 ### The village
 
-- You start in the wild. At about 1 m tall, Old Maren the wanderer finds you and carries the tale home.
-- Thornwick is about 45 m east. You discover it when your senses (they grow with reach and height) or your roots
-  get close, usually around 5 to 6 minutes in.
+- You start in the wild. A dirt road runs past about 38 m south of you.
+- At 4 m (Sapling) you rise above the grass and your senses stretch about 20 m further. A merchant caravan with
+  an ox-drawn wagon comes along the road, stops to stare at you for a while (click them to listen in), then
+  carries on to Thornwick and tells everyone about you. After that, villagers may make the long walk to visit.
+- Thornwick is about 150 m away, down the road. You discover it when your senses or roots get close,
+  usually around the time you become a Young Tree (15 to 18 minutes in at normal speed).
 - Each person has love and fear for you. Love comes from fruit, healing and your shade; fear from writhing roots
   and from your roots drinking their fields dry. Both fade over time.
 - Love or fear high enough, and people bring offerings: buckets of water and compost.
@@ -63,8 +69,9 @@ Plays 20 simulated minutes with a simple bot and fails if Sapling takes more tha
 godot --headless --path . --script res://tests/village_test.gd
 ```
 
-Plays 25 minutes with a bot that also uses tree powers. Checks that Thornwick is discovered within 12 minutes
-and that villagers bring offerings.
+Plays 30 minutes with a bot that also uses tree powers. Checks that the caravan comes after the tree reaches 4 m,
+that Thornwick is discovered between 12 and 28 minutes, and that villagers bring offerings. It also prints how
+long one simulation step takes, since 10x speed runs ten of them per frame.
 
 ## Layout
 
@@ -78,7 +85,7 @@ and that villagers bring offerings.
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
 | `scripts/camera_rig.gd`, `hud.gd` | Camera, on-screen info and the listen-in panel |
-| `scripts/world_layout.gd` | Where things are: the village position and discovery distance |
+| `scripts/world_layout.gd` | Where things are: map size, the road, the village position and discovery distance |
 | `scripts/village/village.gd` | Village layout, villager routines, food, feelings and tree powers |
 | `scripts/village/villager.gd`, `villager_view.gd` | One person's data, and their body and speech bubble |
 | `scripts/village/dialogue.gd`, `names.gd` | What people say, built from their state and memories |

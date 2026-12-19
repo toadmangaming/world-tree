@@ -1,7 +1,8 @@
 class_name Village
 extends Node3D
-## Thornwick: houses, fields and about 50 villagers with daily routines and feelings about the tree.
-## Hidden from the player until the tree senses it. Old Maren the wanderer finds the tree first.
+## Thornwick: houses, fields and about 60 villagers with daily routines and feelings about the tree.
+## Hidden from the player until the tree senses it. When the tree reaches 4 m, a merchant caravan
+## passes on the road, stops to stare, and carries the tale to the village.
 
 signal discovered_village
 signal message(text: String)
@@ -16,7 +17,9 @@ const OFFERING_WATER := 6.0
 const OFFERING_NUTRIENTS := 4.0
 const CHOP_DRAIN := 1.6  ## Energy per second lost while someone chops the tree.
 const MAX_TRIPS := 3  ## Villagers on the way to the tree at once.
-const MAREN_LEAVES_AT := 60.0  ## Maren sets out after this many seconds, or once the tree is 1 m tall.
+const CARAVAN_SPEED := 1.3
+const CARAVAN_STOP := 25.0  ## Seconds the caravan stops to look at the tree.
+const CARAVAN_STAGE := 2  ## Tree stage (Sapling, 4 m) that brings the caravan.
 
 var villagers: Array[Villager] = []
 var views: Array[VillagerView] = []
@@ -27,7 +30,11 @@ var forge_pos := Vector3.ZERO
 var food := 0.0
 var discovered := false
 var knows_tree := false  ## The village has heard of the tree.
-var maren_visited := false
+var caravan_state := "waiting"  ## waiting, traveling, stopped, arrived
+var caravan_s := 0.0  ## Meters along the road.
+var caravan_stop_left := CARAVAN_STOP
+var caravan_members: Array[int] = []
+var _wagon: Node3D
 var selected := -1
 
 var _rng := RandomNumberGenerator.new()
@@ -172,17 +179,33 @@ func _populate() -> void:
 			var elder := _new_villager(family, h, used_names, _rng.randf() < 0.5)
 			elder.age = _rng.randi_range(62, 80)
 			elder.job = Villager.Job.ELDER
-	# Old Maren, the wanderer who finds the tree before anyone else.
-	var maren := _new_villager("of the Wilds", 0, used_names, true)
-	maren.first_name = "Maren"
-	maren.age = 71
-	maren.job = Villager.Job.WANDERER
-	maren.love = 0.7
-	maren.traits = PackedStringArray(["curious", "kind"])
-	maren.inside = false
-	maren.activity = "wander"
-	maren.pos = ground(WorldLayout.VILLAGE_CENTER + Vector3(-14, 0, 6))
-	maren.target = maren.pos
+	_add_caravan(used_names)
+
+
+## The Millward merchants, away on the road when the game starts. They live in house 0.
+func _add_caravan(used: Dictionary) -> void:
+	var specs := [["Tobin", Villager.Job.MERCHANT, 44, false], ["Wenna", Villager.Job.MERCHANT, 40, true],
+		["Halden", Villager.Job.GUARD, 30, false], ["Marigold", Villager.Job.CHILD, 9, true]]
+	for spec in specs:
+		var v := _new_villager("Millward", 0, used, spec[3])
+		v.first_name = spec[0]
+		v.job = spec[1]
+		v.age = spec[2]
+		v.activity = "away"
+		v.inside = true
+		caravan_members.append(v.id)
+	var tobin := villagers[caravan_members[0]]
+	var wenna := villagers[caravan_members[1]]
+	tobin.spouse = wenna.id
+	wenna.spouse = tobin.id
+	for p in [tobin, wenna]:
+		p.children.append(caravan_members[3])
+		villagers[caravan_members[3]].parents.append(p.id)
+	villagers[caravan_members[2]].traits = PackedStringArray(["brave"])
+	_wagon = VillageBuilder.wagon()
+	_wagon.name = "Wagon"
+	add_child(_wagon)
+	_wagon.visible = false
 
 
 func _new_villager(family: String, home: int, used: Dictionary, female: bool) -> Villager:
@@ -219,6 +242,7 @@ func random_name(rng: RandomNumberGenerator, not_id: int) -> String:
 func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void:
 	_time = sim_time
 	_check_discovery()
+	_update_caravan(delta)
 	_grow_crops(delta)
 	_eat(delta)
 	if raining and not _was_raining:
@@ -248,10 +272,10 @@ func _check_discovery() -> void:
 		near = closest >= 0
 	if near:
 		discovered = true
-		knows_tree = true
-		for v in villagers:
-			if not v.has_meta("told"):
-				v.remember("wanderer_tale", _time)
+		if not knows_tree:
+			knows_tree = true
+			for v in villagers:
+				v.remember("caravan_tale", _time)
 		discovered_village.emit()
 
 
@@ -318,8 +342,7 @@ func _drift_feelings(v: Villager, delta: float) -> void:
 
 ## Decides what to do next. Returns 1 if the villager just set out for the tree.
 func _think(v: Villager, hour: float, trips: int) -> int:
-	if v.job == Villager.Job.WANDERER:
-		_think_maren(v)
+	if v.activity in ["away", "caravan"]:
 		return 0
 	if v.activity in ["to_tree", "at_tree", "chop", "flee"]:
 		return 0
@@ -362,34 +385,88 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 	return 0
 
 
-func _think_maren(v: Villager) -> void:
-	if not maren_visited and (_tree.stage >= 1 or _time >= MAREN_LEAVES_AT) and v.activity == "wander":
-		v.errand = "wander"
-		# Start her at the edge of the tree's senses so the player sees her walk in.
-		var dir := Vector3(WorldLayout.VILLAGE_CENTER.x, 0, WorldLayout.VILLAGE_CENTER.z).normalized()
-		v.pos = ground(dir * (_tree.sense_radius() + 3.0))
-		_go(v, "to_tree", _spot_near_tree(2.5))
-		announce.emit("A traveler approaches from the east")
-		message.emit("Someone is walking toward you through the grass")
-		return
-	if v.activity == "home" and maren_visited:
-		# Back from the tree: she tells everyone.
-		if not knows_tree:
-			knows_tree = true
-			for o in villagers:
-				o.remember("wanderer_tale", _time)
-				o.set_meta("told", true)
-		v.activity = "wander_village"
-		v.inside = false
-	if v.activity in ["wander", "wander_village"] and v.pos.distance_to(v.target) < 0.3:
-		_go(v, v.activity, _around(WorldLayout.VILLAGE_CENTER, 4.0, 16.0))
-		if _rng.randf() < 0.15 and v.speak_cooldown <= 0.0:
-			v.say(Dialogue.line(v, Dialogue.pick_topic(v, self, _time, _rng), self, _rng))
-			v.speak_cooldown = 25.0
+func _update_caravan(delta: float) -> void:
+	match caravan_state:
+		"waiting":
+			if _tree.stage < CARAVAN_STAGE:
+				return
+			# Start just beyond what the tree can see, so the player watches it roll in.
+			var near_s := WorldLayout.road_closest_s(Vector3.ZERO)
+			var side := WorldLayout.road_distance(Vector3.ZERO)
+			var sense := _tree.sense_radius()
+			caravan_s = maxf(near_s - sqrt(maxf(sense * sense - side * side, 0.0)) - 12.0, 0.0)
+			caravan_state = "traveling"
+			for id in caravan_members:
+				villagers[id].activity = "caravan"
+				villagers[id].inside = false
+			_place_caravan()
+			announce.emit("Wheels creak on the road to the south")
+			message.emit("A merchant caravan is coming along the road")
+		"traveling":
+			caravan_s += CARAVAN_SPEED * delta
+			var near_s := WorldLayout.road_closest_s(Vector3.ZERO)
+			if caravan_stop_left > 0.0 and caravan_s >= near_s:
+				caravan_s = near_s
+				caravan_state = "stopped"
+				message.emit("The caravan has stopped to stare at you. Click them to listen in.")
+			if caravan_s >= WorldLayout.road_length():
+				_caravan_arrives()
+				return
+			_place_caravan()
+			for id in caravan_members:
+				var v := villagers[id]
+				if v.speak_cooldown <= 0.0 and _rng.randf() < 0.004:
+					v.say(Dialogue.line(v, "job_" + v.job_name(), self, _rng))
+					v.speak_cooldown = 15.0
+		"stopped":
+			caravan_stop_left -= delta
+			for id in caravan_members:
+				var v := villagers[id]
+				if v.speak_cooldown <= 0.0 and _rng.randf() < 0.03:
+					v.say(Dialogue.line(v, "caravan", self, _rng))
+					v.speak_cooldown = 7.0
+					v.love = minf(v.love + 0.05, 1.0)
+			if caravan_stop_left <= 0.0:
+				caravan_state = "traveling"
+				villagers[caravan_members[0]].say("Come on. Thornwick will want to hear about this.")
+
+
+func _place_caravan() -> void:
+	var p := ground(WorldLayout.road_point(caravan_s))
+	var ahead := WorldLayout.road_point(caravan_s + 1.0)
+	_wagon.position = p
+	_wagon.rotation.y = atan2(ahead.x - p.x, ahead.z - p.z)
+	var offsets := [-3.2, -4.6, 5.2, -6.0]
+	var sides := [0.9, -0.9, 0.6, 0.0]
+	var dir := Vector2(ahead.x - p.x, ahead.z - p.z).normalized()
+	var side := Vector3(-dir.y, 0, dir.x)
+	for i in caravan_members.size():
+		var v := villagers[caravan_members[i]]
+		var spot: Vector3 = WorldLayout.road_point(maxf(caravan_s + offsets[i], 0.0)) + side * sides[i]
+		v.target = ground(spot)
+		if caravan_state == "stopped":
+			# Turn to face the tree.
+			v.target = ground(spot + (Vector3.ZERO - spot).normalized() * 0.4)
+
+
+func _caravan_arrives() -> void:
+	caravan_state = "arrived"
+	_place_caravan()
+	for id in caravan_members:
+		villagers[id].activity = "home"
+		villagers[id].pos = houses[villagers[id].home]["door"]
+		villagers[id].target = villagers[id].pos
+	if not knows_tree:
+		knows_tree = true
+		for v in villagers:
+			v.remember("caravan_tale", _time)
+	message.emit("The caravan reached a village far down the road. They are telling everyone about you.")
 
 
 func _act(v: Villager, delta: float) -> void:
-	var speed := RUN_SPEED if v.activity == "flee" else WALK_SPEED * (0.7 if v.job in [Villager.Job.ELDER, Villager.Job.WANDERER] else 1.0)
+	var speed := RUN_SPEED if v.activity == "flee" else WALK_SPEED * (0.7 if v.job == Villager.Job.ELDER else 1.0)
+	if v.activity == "caravan":
+		speed = CARAVAN_SPEED * 2.5  # Keep up with the wagon.
 	var to := v.target - v.pos
 	var flat := Vector2(to.x, to.z)
 	if flat.length() > 0.05:
@@ -404,9 +481,6 @@ func _act(v: Villager, delta: float) -> void:
 			_arrive_at_tree(v)
 		"at_tree":
 			v.activity_time -= delta
-			if v.job == Villager.Job.WANDERER and v.speak_cooldown <= 0.0:
-				v.say(Dialogue.line(v, "wanderer_at_tree", self, _rng))
-				v.speak_cooldown = 12.0
 			if v.activity_time <= 0.0:
 				_leave_tree(v)
 		"chop":
@@ -419,8 +493,6 @@ func _act(v: Villager, delta: float) -> void:
 		"return", "flee":
 			v.activity = "home"
 			v.errand = ""
-			if v.job == Villager.Job.WANDERER:
-				maren_visited = true
 
 
 func _arrive_at_tree(v: Villager) -> void:
@@ -441,12 +513,6 @@ func _arrive_at_tree(v: Villager) -> void:
 			v.say(Dialogue.line(v, "chop", self, _rng))
 			message.emit("%s is chopping at your trunk!" % v.full_name())
 			broadcast("chop_seen", v.pos, INF, v.first_name)
-		"wander":
-			v.activity = "at_tree"
-			v.activity_time = 70.0
-			v.say(Dialogue.line(v, "wanderer_at_tree", self, _rng))
-			message.emit("Old Maren has come to see you. Click her to listen in.")
-			_tree.water = minf(_tree.water + 3.0, _tree.water_cap())
 		_:
 			v.activity = "at_tree"
 			v.activity_time = 10.0
@@ -459,12 +525,7 @@ func _arrive_at_tree(v: Villager) -> void:
 
 func _leave_tree(v: Villager, running: bool = false) -> void:
 	v.activity = "flee" if running else "return"
-	var dest: Vector3 = houses[v.home]["door"]
-	if v.job == Villager.Job.WANDERER:
-		dest = ground(WorldLayout.VILLAGE_CENTER + Vector3(-6, 0, 3))
-		if v.activity_time <= 0.0:
-			v.say("I'll be back, little tree. Grow well.")
-	v.target = dest
+	v.target = houses[v.home]["door"]
 
 
 func _go(v: Villager, activity: String, dest: Vector3) -> void:
@@ -515,8 +576,10 @@ func _work_spot(v: Villager) -> Vector3:
 			return _around(WorldLayout.VILLAGE_CENTER * t, 0.0, 6.0)
 		Villager.Job.SMITH:
 			return _around(forge_pos, 1.2, 2.0)
-		Villager.Job.ELDER:
+		Villager.Job.ELDER, Villager.Job.MERCHANT:
 			return _around(well_pos, 1.5, 3.0)
+		Villager.Job.GUARD:
+			return _around(WorldLayout.VILLAGE_CENTER, 8.0, 16.0)
 		_:
 			return _around(well_pos, 2.0, 9.0)
 
@@ -627,10 +690,14 @@ func pick(pos: Vector3, radius: float) -> int:
 
 func refresh_views(delta: float) -> void:
 	for child in get_children():
-		if child is VillagerView:
+		if child is VillagerView or child == _wagon:
 			continue
 		if child is Node3D:
 			child.visible = discovered
+	if caravan_state == "waiting":
+		_wagon.visible = false
+	else:
+		_wagon.visible = discovered or WorldLayout.flat_distance(_wagon.position, Vector3.ZERO) <= _tree.sense_radius() + 6.0
 	for i in views.size():
 		views[i].refresh(delta, is_visible_to_player(villagers[i]), i == selected)
 
@@ -639,15 +706,19 @@ func to_dict() -> Dictionary:
 	var vs := []
 	for v in villagers:
 		vs.append(v.to_dict())
-	return {"food": food, "discovered": discovered, "knows_tree": knows_tree, "maren_visited": maren_visited,
-		"villagers": vs}
+	return {"food": food, "discovered": discovered, "knows_tree": knows_tree, "caravan_state": caravan_state,
+		"caravan_s": caravan_s, "caravan_stop_left": caravan_stop_left, "villagers": vs}
 
 
 func from_dict(d: Dictionary) -> void:
 	food = d.get("food", food)
 	discovered = d.get("discovered", false)
 	knows_tree = d.get("knows_tree", false)
-	maren_visited = d.get("maren_visited", false)
+	caravan_state = d.get("caravan_state", "waiting")
+	caravan_s = d.get("caravan_s", 0.0)
+	caravan_stop_left = d.get("caravan_stop_left", CARAVAN_STOP)
+	if caravan_state != "waiting":
+		_place_caravan()
 	var vs: Array = d.get("villagers", [])
 	for i in mini(vs.size(), villagers.size()):
 		villagers[i].from_dict(vs[i])

@@ -2,6 +2,8 @@ class_name Hud
 extends CanvasLayer
 ## On-screen readout: stage, resources, view mode, controls and short messages.
 
+signal speed_chosen(speed: int)
+
 var _stage := Label.new()
 var _goal := Label.new()
 var _energy := ProgressBar.new()
@@ -17,6 +19,7 @@ var _inspector := PanelContainer.new()
 var _inspector_text := RichTextLabel.new()
 var _log := Label.new()
 var _log_lines: Array = []  ## [[text, seconds_left]]
+var _speed_buttons := {}
 
 
 func _ready() -> void:
@@ -76,6 +79,23 @@ func _ready() -> void:
 	_inspector.visible = false
 	add_child(_inspector)
 
+	var speed_bar := HBoxContainer.new()
+	speed_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	speed_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	speed_bar.position.y = 12
+	speed_bar.add_theme_constant_override("separation", 4)
+	for sp in [0, 1, 2, 4, 8, 10]:
+		var b := Button.new()
+		b.text = "II" if sp == 0 else "%dx" % sp
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(44, 30)
+		b.tooltip_text = "Pause (Space)" if sp == 0 else "Game speed %dx  (+ / - to change)" % sp
+		b.pressed.connect(func(): speed_chosen.emit(sp))
+		speed_bar.add_child(b)
+		_speed_buttons[sp] = b
+	add_child(speed_bar)
+
 	_log.add_theme_font_size_override("font_size", 15)
 	_log.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_log.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -85,7 +105,7 @@ func _ready() -> void:
 	add_child(_log)
 
 	_help.text = "Tab  surface / root view     Root view: drag from a root to grow it     Click a person to listen in (F follow)\n" \
-		+ "1 Bear fruit   2 Heal selected   3 Writhe roots     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Ctrl+S save   Ctrl+L load"
+		+ "1 Bear fruit   2 Heal   3 Writhe     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Space pause   +/- speed   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -197,6 +217,11 @@ func _activity_words(v: Villager) -> String:
 		"wander", "wander_village":
 			return "wandering"
 	return v.activity
+
+
+func show_speed(speed: int) -> void:
+	for sp in _speed_buttons:
+		_speed_buttons[sp].set_pressed_no_signal(sp == speed)
 
 
 func add_message(text: String) -> void:

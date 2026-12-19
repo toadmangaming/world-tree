@@ -89,7 +89,7 @@ func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, d
 
 
 func regen(delta: float, raining: bool) -> void:
-	var rate := (RAIN_REFILL if raining else DRY_REFILL) * delta
+	var rate := minf((RAIN_REFILL if raining else DRY_REFILL) * delta, 1.0)
 	for i in water.size():
 		water[i] += (water_cap[i] - water[i]) * rate
 

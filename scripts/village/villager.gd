@@ -2,8 +2,8 @@ class_name Villager
 extends RefCounted
 ## One person in the village: who they are, what they are doing and how they feel about the tree.
 
-enum Job { FARMER, WOODCUTTER, HERBALIST, SMITH, ELDER, CHILD, WANDERER }
-const JOB_NAMES := ["farmer", "woodcutter", "herbalist", "smith", "elder", "child", "wanderer"]
+enum Job { FARMER, WOODCUTTER, HERBALIST, SMITH, ELDER, CHILD, WANDERER, MERCHANT, GUARD }
+const JOB_NAMES := ["farmer", "woodcutter", "herbalist", "smith", "elder", "child", "wanderer", "merchant", "guard"]
 const MAX_MEMORIES := 10
 const MAX_TRANSCRIPT := 8
 

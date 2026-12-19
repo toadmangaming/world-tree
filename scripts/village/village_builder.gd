@@ -170,3 +170,79 @@ static func path(a: Vector3, b: Vector3) -> MeshInstance3D:
 	mi.rotation.y = atan2(b.x - a.x, b.z - a.z)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+
+## A covered merchant wagon pulled by an ox. Faces +Z.
+static func wagon() -> Node3D:
+	var root := Node3D.new()
+	var wood := material(Color(0.40, 0.28, 0.17))
+	var bed := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.5, 0.5, 2.8)
+	bm.material = wood
+	bed.mesh = bm
+	bed.position.y = 0.85
+	root.add_child(bed)
+
+	var cover := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.8
+	cm.bottom_radius = 0.8
+	cm.height = 2.6
+	cm.radial_segments = 12
+	cm.material = material(Color(0.88, 0.84, 0.72))
+	cover.mesh = cm
+	cover.rotation.x = PI * 0.5
+	cover.position.y = 1.15
+	cover.scale = Vector3(1.0, 1.0, 0.9)
+	root.add_child(cover)
+
+	var wheel_mesh := CylinderMesh.new()
+	wheel_mesh.top_radius = 0.45
+	wheel_mesh.bottom_radius = 0.45
+	wheel_mesh.height = 0.12
+	wheel_mesh.radial_segments = 12
+	wheel_mesh.material = material(Color(0.30, 0.21, 0.13))
+	for x in [-0.82, 0.82]:
+		for z in [-0.9, 0.9]:
+			var wheel := MeshInstance3D.new()
+			wheel.mesh = wheel_mesh
+			wheel.rotation.z = PI * 0.5
+			wheel.position = Vector3(x, 0.45, z)
+			root.add_child(wheel)
+
+	var pole := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.1, 0.1, 1.6)
+	pm.material = wood
+	pole.mesh = pm
+	pole.position = Vector3(0, 0.7, 2.1)
+	root.add_child(pole)
+
+	var hide := material(Color(0.45, 0.33, 0.22))
+	var ox := MeshInstance3D.new()
+	var om := CapsuleMesh.new()
+	om.radius = 0.42
+	om.height = 1.9
+	om.material = hide
+	ox.mesh = om
+	ox.rotation.x = PI * 0.5
+	ox.position = Vector3(0, 0.95, 3.4)
+	root.add_child(ox)
+	var head := MeshInstance3D.new()
+	var hm := BoxMesh.new()
+	hm.size = Vector3(0.4, 0.42, 0.55)
+	hm.material = hide
+	head.mesh = hm
+	head.position = Vector3(0, 1.15, 4.45)
+	root.add_child(head)
+	for x in [-0.25, 0.25]:
+		for z in [2.9, 3.9]:
+			var leg := MeshInstance3D.new()
+			var lm := BoxMesh.new()
+			lm.size = Vector3(0.14, 0.7, 0.14)
+			lm.material = hide
+			leg.mesh = lm
+			leg.position = Vector3(x, 0.35, z)
+			root.add_child(leg)
+	return root

@@ -39,7 +39,8 @@ func _scatter(height_at: Callable, water_level: float, min_r: float, max_r: floa
 		var z := sin(a) * r
 		var y: float = height_at.call(x, z)
 		var keep_out := _village_clearance
-		if y > water_level + 0.15 and WorldLayout.village_distance(Vector3(x, 0, z)) > keep_out:
+		if y > water_level + 0.15 and WorldLayout.village_distance(Vector3(x, 0, z)) > keep_out \
+				and (r > 140.0 or WorldLayout.road_distance(Vector3(x, 0, z)) > WorldLayout.ROAD_WIDTH):
 			return Vector3(x, y, z)
 	return Vector3(0, -1000, 0)
 
@@ -57,7 +58,7 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 	var mm := _make_multimesh(blade, count)
 	for i in count:
 		# Denser near the clearing, where the camera spends the early game.
-		var outer := 30.0 if i < count * 0.7 else 80.0
+		var outer := 30.0 if i < count * 0.6 else 110.0
 		var p := _scatter(height_at, water_level, 0.6, outer)
 		var s := _rng.randf_range(0.6, 1.5)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.6), s))
@@ -75,11 +76,11 @@ func _add_rocks(height_at: Callable, water_level: float) -> void:
 	rock.radial_segments = 7
 	rock.rings = 4
 	rock.material = _material(Color.WHITE, 1.0)
-	var count := 220
+	var count := 600
 	_village_clearance = WorldLayout.VILLAGE_RADIUS
 	var mm := _make_multimesh(rock, count)
 	for i in count:
-		var p := _scatter(height_at, water_level, 3.0, 95.0)
+		var p := _scatter(height_at, water_level, 3.0, 195.0)
 		var s := _rng.randf_range(0.15, 1.4)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.55, s * _rng.randf_range(0.7, 1.3)))
 		mm.set_instance_transform(i, Transform3D(basis, p))
@@ -103,12 +104,12 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 	trunk.height = 1.6
 	trunk.radial_segments = 6
 	trunk.material = _material(Color(0.33, 0.24, 0.17), 1.0)
-	var count := 260
+	var count := 1100
 	_village_clearance = WorldLayout.VILLAGE_RADIUS + 3.0
 	var crowns := _make_multimesh(crown, count)
 	var trunks := _make_multimesh(trunk, count)
 	for i in count:
-		var p := _scatter(height_at, water_level, 22.0, 96.0)
+		var p := _scatter(height_at, water_level, 22.0, 196.0)
 		var s := _rng.randf_range(0.9, 2.2)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
 		trunks.set_instance_transform(i, Transform3D(basis, p + Vector3(0, 0.8 * s, 0)))

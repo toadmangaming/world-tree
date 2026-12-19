@@ -10,10 +10,17 @@ const LINES := {
 		"Grow strong. I'll tell them in {village} about you. Not that they'll listen.",
 		"The soil hums around you. The old songs spoke of trees like this.",
 	],
-	"wanderer_tale": [
-		"Old Maren swears there's a tree out west that listens when you talk to it.",
-		"Maren's back from the wilds, raving about a sapling with a soul.",
-		"They say a strange tree has rooted in the western clearing.",
+	"caravan": [
+		"Would you look at that tree! That wasn't there last time we came through.",
+		"Keep the wagon moving, the ox won't wait all day.",
+		"Thornwick will want to hear about this.",
+		"It's looking at us. I swear that tree is looking at us.",
+		"Lovely shade. Shall we rest a moment?",
+	],
+	"caravan_tale": [
+		"The Millwards say there's a great tree out by the west road. Grew there in a season!",
+		"Tobin swears a tree on the west road watched his wagon go by.",
+		"They say a strange tree has rooted beside the west road.",
 	],
 	"sick": [
 		"My chest burns. I can barely stand.",
@@ -94,6 +101,8 @@ const LINES := {
 	"job_herbalist": ["Found yarrow and feverfew by the stream today.", "The western meadow grows the best herbs I've ever seen.", "Willow bark for fevers. Remember that, {listener}."],
 	"job_smith": ["Three plowshares to mend before supper.", "The forge is hungry for charcoal again.", "Good iron's hard to come by out here."],
 	"job_elder": ["In my day the valley was all forest.", "Mind the old ways and the old ways mind you.", "I've buried two wives and a son. I'll not bury this village."],
+	"job_merchant": ["Salt, cloth and iron nails. Best prices this side of the river.", "The roads are getting worse every year.", "I've a buyer in the east for good timber."],
+	"job_guard": ["Quiet day. I like quiet days.", "Wolves won't come near the wagon while I'm here.", "My sword arm's gone stiff from all this walking."],
 	"job_child": ["Race you to the well!", "I found a beetle as big as my thumb!", "Mum says I can't go near the west meadow."],
 	"family": ["{spouse} is cross with me again. Something about the goat.", "{child} grows like a weed.", "{spouse} makes the best pottage in {village}."],
 	"gossip": ["Did you hear {other} owes the smith three coins?", "{other} has been sweet on the miller's lad.", "I saw {other} sneaking extra bread from the store."],
@@ -119,8 +128,8 @@ static func tree_name(v: Villager) -> String:
 
 ## Chooses what `v` would talk about right now. `village` gives context, `now` is sim time.
 static func pick_topic(v: Villager, village, now: float, rng: RandomNumberGenerator) -> String:
-	if v.job == Villager.Job.WANDERER and v.activity == "at_tree":
-		return "wanderer_at_tree"
+	if v.activity == "caravan":
+		return "caravan"
 	if v.sick:
 		return "sick"
 	if v.activity == "chop":

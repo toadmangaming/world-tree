@@ -10,6 +10,8 @@ const JOB_COLORS := [
 	Color(0.50, 0.55, 0.65),  # elder: grey-blue
 	Color(0.30, 0.50, 0.75),  # child: blue
 	Color(0.40, 0.30, 0.20),  # wanderer: brown cloak
+	Color(0.62, 0.18, 0.16),  # merchant: red
+	Color(0.38, 0.40, 0.45),  # guard: steel
 ]
 
 var villager: Villager

@@ -1,11 +1,12 @@
 extends SceneTree
-## Headless Phase 1 check: plays 25 simulated minutes with a bot (roots, fruit, healing, writhing)
-## and reports when Maren visits, when Thornwick is discovered, offerings, food and feelings.
+## Headless Phase 1 check: plays 30 simulated minutes with a bot (roots, fruit, healing, writhing)
+## and reports when the caravan passes, when Thornwick is discovered, offerings, food and feelings.
+## Also measures how long one simulation step takes, since 10x speed runs ten per frame.
 ## Run: godot --headless --path . --script res://tests/village_test.gd
 
 const Bot := preload("res://tests/bot.gd")
 const DT := 0.1
-const MINUTES := 25.0
+const MINUTES := 30.0
 
 var _main: Node
 var _messages: Array = []
@@ -34,8 +35,11 @@ func _run(main) -> void:
 	var next_root := 0.0
 	var next_power := 0.0
 	var steps := int(MINUTES * 60.0 / DT)
+	var sim_usec := 0
 	for s in steps:
+		var t0 := Time.get_ticks_usec()
 		main.sim_step(DT)
+		sim_usec += Time.get_ticks_usec() - t0
 		var t: float = main.sim_time
 		if t >= next_root:
 			next_root = t + 4.0
@@ -43,9 +47,12 @@ func _run(main) -> void:
 		if t >= next_power:
 			next_power = t + 7.0
 			_bot_powers(main, village, tree)
-		for key in ["discovered", "knows_tree", "maren_visited"]:
+		for key in ["discovered", "knows_tree"]:
 			if village.get(key) and not times.has(key):
 				times[key] = t
+		var cs: String = "caravan_" + village.caravan_state
+		if not times.has(cs):
+			times[cs] = t
 		if not times.has("stage%d" % tree.stage):
 			times["stage%d" % tree.stage] = t
 		if t >= next_report:
@@ -69,14 +76,17 @@ func _run(main) -> void:
 			print("  [%4.0fs] %s" % [m[0], m[1]])
 		seen[m[1]] = true
 	print("offerings received: %d" % offerings)
+	print("average sim step: %.3f ms (10x speed needs 10 per 16.7 ms frame)" % (sim_usec / 1000.0 / steps))
 	for k in times:
 		print("%s at %.0f s (%.1f min)" % [k, times[k], times[k] / 60.0])
 	# A sample of what people are saying.
 	for i in [0, 7, 15, 30, village.villagers.size() - 1]:
 		var v: Villager = village.villagers[i]
 		print("%s (%s): %s" % [v.full_name(), v.job_name(), " | ".join(v.transcript.slice(-3))])
-	var ok: bool = times.has("discovered") and times["discovered"] < 12.0 * 60.0 and offerings > 0 \
-		and times.has("stage2") and times["stage2"] < 15.0 * 60.0
+	var ok: bool = times.has("caravan_traveling") and times.has("stage2") \
+		and times["caravan_traveling"] >= times["stage2"] and times.has("caravan_arrived") \
+		and times.has("discovered") and times["discovered"] > 12.0 * 60.0 and times["discovered"] < 28.0 * 60.0 \
+		and offerings > 0
 	print("RESULT: %s" % ("PASS" if ok else "FAIL"))
 	quit(0 if ok else 1)
 

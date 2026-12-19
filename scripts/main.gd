@@ -2,7 +2,7 @@ extends Node3D
 ## World Tree, Phase 1: a seed in the wild grows by steering its roots toward water and
 ## nutrients, then discovers the village of Thornwick. Builds the whole scene in code.
 
-const WORLD_SIZE := 200.0
+const WORLD_SIZE := WorldLayout.WORLD_SIZE
 const WORLD_SEED := 1337
 const DAY_LENGTH := 240.0  ## Seconds for a full day and night.
 const RAIN_EVERY := 80.0
@@ -15,6 +15,8 @@ const FRUIT_COST := Vector2(25.0, 4.0)  ## Energy, water.
 const HEAL_COST := 20.0
 const WRITHE_COST := 15.0
 const POWER_COOLDOWN := 6.0
+const SPEEDS := [0, 1, 2, 4, 8, 10]  ## Game speed choices. 0 is paused.
+const SOIL_REFILL_EVERY := 0.5  ## Seconds of game time between soil refills (cheaper than every tick).
 
 var soil: Soil
 var tree: TreeState
@@ -38,6 +40,8 @@ var _overlay := MeshInstance3D.new()
 var _overlay_mesh := ImmediateMesh.new()
 var _overlay_material := StandardMaterial3D.new()
 var _power_cooldown := 0.0
+var speed := 1  ## Simulation steps per physics tick.
+var _soil_refill_time := 0.0
 var _follow := false
 
 
@@ -87,12 +91,22 @@ func _ready() -> void:
 	_setup_rain()
 	hud = Hud.new()
 	add_child(hud)
+	hud.speed_chosen.connect(set_speed)
+	hud.show_speed(speed)
 	set_root_view(false)
 	hud.show_banner("A seed takes root")
 
 
 func _physics_process(delta: float) -> void:
-	sim_step(delta)
+	# Speed-up runs the simulation several times per tick instead of using Engine.time_scale,
+	# so 10x stays exact and the camera keeps moving at normal speed.
+	for i in speed:
+		sim_step(delta)
+
+
+func set_speed(value: int) -> void:
+	speed = value
+	hud.show_speed(speed)
 
 
 ## One simulation tick. Separate from rendering so tests can run it fast.
@@ -104,7 +118,10 @@ func sim_step(delta: float) -> void:
 		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
 	tree.water += taken.x
 	tree.nutrients += taken.y
-	soil.regen(delta, raining)
+	_soil_refill_time += delta
+	if _soil_refill_time >= SOIL_REFILL_EVERY:
+		soil.regen(_soil_refill_time, raining)
+		_soil_refill_time = 0.0
 	village.sim_step(delta, sim_time, hour(), raining)
 	tree.step(delta, daylight())
 	_power_cooldown -= delta
@@ -166,14 +183,14 @@ func _process(delta: float) -> void:
 	hud.refresh_village(village, hour())
 	hud.show_villager(village, village.selected)
 	village.refresh_views(delta)
-	rig.bounds = 80.0 if village.discovered else maxf(18.0, tree.sense_radius() + 8.0)
+	rig.bounds = WORLD_SIZE * 0.47 if village.discovered else maxf(18.0, tree.sense_radius() + 8.0)
 	if _follow and village.selected >= 0:
 		var v := village.villagers[village.selected]
 		rig.target = rig.target.lerp(v.pos, clampf(delta * 4.0, 0.0, 1.0))
 	if root_view:
 		_soil_refresh -= delta
 		if _soil_refresh <= 0.0:
-			_soil_refresh = 0.25
+			_soil_refresh = 0.5
 			soil.refresh_image()
 			_soil_texture.update(soil.image)
 		_draw_overlay()
@@ -195,6 +212,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("heal")
 			KEY_3:
 				use_power("writhe")
+			KEY_SPACE:
+				set_speed(1 if speed == 0 else 0)
+			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
+				set_speed(SPEEDS[mini(SPEEDS.find(speed) + 1, SPEEDS.size() - 1)])
+			KEY_MINUS, KEY_KP_SUBTRACT, KEY_COMMA:
+				set_speed(SPEEDS[maxi(SPEEDS.find(speed) - 1, 1)])
 			KEY_F:
 				_follow = not _follow and village.selected >= 0
 			KEY_ESCAPE:
@@ -276,7 +299,7 @@ func use_power(power: String) -> bool:
 func _on_village_discovered(announce: bool = true) -> void:
 	if announce:
 		hud.show_banner("You sense voices beyond the trees\nThe village of %s" % WorldLayout.VILLAGE_NAME)
-		hud.add_message("Pan east to see Thornwick. Click a villager to listen in.")
+		hud.add_message("Follow the road east to see Thornwick. Click a villager to listen in.")
 
 
 func _clamp_to_reach(target: Vector3) -> Vector3:
@@ -330,7 +353,7 @@ func _draw_overlay() -> void:
 func _on_stage_changed(stage_index: int) -> void:
 	var text := "You are now a %s" % tree.stage_name(stage_index)
 	if stage_index == 2:
-		text += "\nYou can now bear fruit (1)"
+		text += "\nYou rise above the grass. Your senses stretch far."
 	hud.show_banner(text)
 	rig.zoom_to(maxf(rig.distance, tree.height * 3.0 + 6.0))
 
@@ -353,7 +376,7 @@ func _setup_environment() -> void:
 	_env.glow_intensity = 0.4
 	_env.fog_enabled = true
 	_env.fog_light_color = Color(0.7, 0.75, 0.8)
-	_env.fog_density = 0.0025
+	_env.fog_density = 0.0009
 	_env.adjustment_enabled = true
 	_env.adjustment_saturation = 1.1
 	var world_env := WorldEnvironment.new()

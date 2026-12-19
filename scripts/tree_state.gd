@@ -47,8 +47,9 @@ func root_reach() -> float:
 
 
 ## How far the tree can sense the world around it. Grows with roots and height.
+## At Sapling (4 m) the tree rises above the grass and its view widens a lot.
 func sense_radius() -> float:
-	return root_reach() * 1.3 + height * 1.5
+	return root_reach() * 1.3 + height * 1.5 + (20.0 if stage >= 2 else 0.0)
 
 
 func water_need_per_sec() -> float:
