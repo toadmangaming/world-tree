@@ -3,16 +3,16 @@ class_name SkillSymbols
 ## each stroke is a list of points in a -1..1 box (y down). Built once, then shared.
 
 const FOR_SKILL := {
-	"deep_roots": "roots", "root_runners": "roots", "long_roots": "roots", "root_web": "web",
-	"taproot": "drop", "listening_roots": "ear", "offshoot": "sprout",
-	"broad_leaves": "leaf", "tall_crown": "leaf", "evergreen": "pine", "call_rain": "rain",
-	"dew_catcher": "drop", "sweet_fruit": "fruit", "heavy_boughs": "fruit", "bloom": "flower",
-	"soothing_sap": "heart", "kindly_shade": "heart", "whisper": "whisper", "watchers_eye": "eye",
-	"patience": "hourglass", "ironbark": "shield", "strangling_roots": "spiral", "dread_presence": "skull",
-	"evo_death": "skull", "grave_call": "hand", "rot_bloom": "flower", "legion": "skull",
-	"evo_storm": "bolt", "lightning": "bolt", "thunderhead": "cloud", "static_roots": "bolt",
+	"deep_roots": "roots", "root_runners": "runners", "long_roots": "reach", "root_web": "web",
+	"taproot": "taproot", "listening_roots": "ear", "offshoot": "sprout",
+	"broad_leaves": "leaf", "tall_crown": "crown", "evergreen": "pine", "call_rain": "rain",
+	"dew_catcher": "drop", "sweet_fruit": "fruit", "heavy_boughs": "bough", "bloom": "flower",
+	"soothing_sap": "heart", "kindly_shade": "shade", "whisper": "whisper", "watchers_eye": "eye",
+	"patience": "hourglass", "ironbark": "shield", "strangling_roots": "spiral", "dread_presence": "horns",
+	"evo_death": "skull", "grave_call": "hand", "rot_bloom": "wilt", "legion": "legion",
+	"evo_storm": "bolt", "lightning": "bolt", "thunderhead": "cloud", "static_roots": "spark",
 	"evo_sun": "sun", "sanctuary": "sun", "dawnlight": "dawn", "pilgrims": "star",
-	"evo_spore": "mushroom", "spore_cloud": "cloud", "mycelium": "web", "fruiting_bodies": "mushroom",
+	"evo_spore": "mushroom", "spore_cloud": "cloud", "mycelium": "threads", "fruiting_bodies": "mushroom",
 }
 
 static var _cache := {}
@@ -39,6 +39,15 @@ static func _build() -> void:
 		[Vector2(0, 0.15), Vector2(0.15, 0.95)],
 		[Vector2(0, -0.2), Vector2(0.65, 0.55)],
 		[Vector2(0, -0.45), Vector2(-0.55, 0.1)],
+	]
+	s["runners"] = [  # Roots racing sideways, with speed lines.
+		[Vector2(-0.95, 0.1), Vector2(0.95, 0.1)], [Vector2(-0.2, 0.1), Vector2(0.4, 0.75)],
+		[Vector2(0.3, 0.1), Vector2(0.85, 0.6)], [Vector2(-0.95, -0.35), Vector2(-0.3, -0.35)],
+		[Vector2(-0.75, -0.7), Vector2(0.1, -0.7)],
+	]
+	s["reach"] = [  # A long root ending in an arrow.
+		[Vector2(-0.95, 0.75), Vector2(0.85, -0.85)], [Vector2(0.85, -0.85), Vector2(0.3, -0.8)],
+		[Vector2(0.85, -0.85), Vector2(0.8, -0.3)], [Vector2(-0.4, 0.25), Vector2(-0.6, -0.15)],
 	]
 	s["web"] = [
 		_circle(Vector2.ZERO, 0.3),
@@ -110,6 +119,34 @@ static func _build() -> void:
 		+ [Vector2(0.4, 0.75), Vector2(-0.4, 0.75)] + [_circle(Vector2(0, -0.15), 0.7, deg_to_rad(150), deg_to_rad(150), 1)[0]],
 		_circle(Vector2(-0.28, -0.1), 0.17, 0, TAU, 8), _circle(Vector2(0.28, -0.1), 0.17, 0, TAU, 8),
 		[Vector2(-0.15, 0.75), Vector2(-0.15, 0.5)], [Vector2(0.15, 0.75), Vector2(0.15, 0.5)]]
+	var small_skull := func(c: Vector2, k: float) -> Array:
+		return [_circle(c + Vector2(0, -0.1) * k, 0.45 * k, deg_to_rad(150), deg_to_rad(390), 12)
+			+ [c + Vector2(0.25, 0.45) * k, c + Vector2(-0.25, 0.45) * k, c + Vector2(-0.39, 0.12) * k],
+			_circle(c + Vector2(-0.17, -0.05) * k, 0.11 * k, 0, TAU, 6), _circle(c + Vector2(0.17, -0.05) * k, 0.11 * k, 0, TAU, 6)]
+	s["legion"] = small_skull.call(Vector2(-0.45, 0.25), 1.0) + small_skull.call(Vector2(0.45, 0.25), 1.0) \
+		+ small_skull.call(Vector2(0, -0.45), 0.9)
+	s["horns"] = s["skull"] + [[Vector2(-0.55, -0.6), Vector2(-0.95, -0.95), Vector2(-0.8, -0.45)],
+		[Vector2(0.55, -0.6), Vector2(0.95, -0.95), Vector2(0.8, -0.45)]]
+	s["spark"] = [[Vector2(0, -0.95), Vector2(0, -0.35)], [Vector2(0, 0.35), Vector2(0, 0.95)],
+		[Vector2(-0.95, 0), Vector2(-0.35, 0)], [Vector2(0.35, 0), Vector2(0.95, 0)],
+		[Vector2(-0.6, -0.6), Vector2(-0.25, -0.25)], [Vector2(0.6, 0.6), Vector2(0.25, 0.25)],
+		[Vector2(0.6, -0.6), Vector2(0.25, -0.25)], [Vector2(-0.6, 0.6), Vector2(-0.25, 0.25)],
+		_circle(Vector2.ZERO, 0.15, 0, TAU, 8)]
+	s["taproot"] = [[Vector2(0, -0.95), Vector2(0, 0.95)], [Vector2(-0.3, 0.6), Vector2(0, 0.95), Vector2(0.3, 0.6)],
+		[Vector2(-0.8, -0.55), Vector2(0.8, -0.55)], [Vector2(0, -0.2), Vector2(-0.35, 0.1)], [Vector2(0, 0.15), Vector2(0.3, 0.4)]]
+	s["crown"] = [[Vector2(-0.85, 0.6), Vector2(-0.85, -0.5), Vector2(-0.4, 0.0), Vector2(0, -0.8), Vector2(0.4, 0.0),
+		Vector2(0.85, -0.5), Vector2(0.85, 0.6), Vector2(-0.85, 0.6)]]
+	s["bough"] = [[Vector2(-0.95, -0.6), Vector2(0.95, -0.2)], [Vector2(-0.4, -0.48), Vector2(-0.4, -0.1)],
+		[Vector2(0.35, -0.31), Vector2(0.35, 0.1)], _circle(Vector2(-0.4, 0.25), 0.33, 0, TAU, 12),
+		_circle(Vector2(0.35, 0.45), 0.33, 0, TAU, 12)]
+	s["shade"] = [_circle(Vector2(0, 0.05), 0.9, PI, TAU, 16) + [Vector2(-0.9, 0.05)], [Vector2(0, 0.05), Vector2(0, 0.85),
+		Vector2(-0.25, 0.85)], [Vector2(-0.5, 0.05), Vector2(-0.3, -0.75)], [Vector2(0.5, 0.05), Vector2(0.3, -0.75)]]
+	s["wilt"] = [[Vector2(0, 0.95), Vector2(0, 0.1), Vector2(0.2, -0.3), Vector2(0.5, -0.4)], _circle(Vector2(0.55, -0.1), 0.25, 0, TAU, 10),
+		_circle(Vector2(0.85, 0.15), 0.18, 0, TAU, 8), [Vector2(0, 0.5), Vector2(-0.5, 0.75)], [Vector2(0.75, 0.45), Vector2(0.7, 0.7)]]
+	s["threads"] = [[Vector2(-0.95, -0.6), Vector2(-0.3, -0.2), Vector2(0.2, -0.6), Vector2(0.95, -0.3)],
+		[Vector2(-0.95, 0.2), Vector2(-0.3, -0.2), Vector2(0.3, 0.35), Vector2(0.95, 0.2)],
+		[Vector2(-0.6, 0.9), Vector2(0.3, 0.35), Vector2(0.5, 0.95)], _circle(Vector2(-0.3, -0.2), 0.1, 0, TAU, 6),
+		_circle(Vector2(0.3, 0.35), 0.1, 0, TAU, 6)]
 	s["hand"] = [[Vector2(-0.5, 0.95), Vector2(-0.5, -0.1), Vector2(-0.5, -0.7)], [Vector2(-0.17, 0.0), Vector2(-0.17, -0.95)],
 		[Vector2(0.17, 0.0), Vector2(0.17, -0.85)], [Vector2(0.5, 0.05), Vector2(0.5, -0.6)],
 		[Vector2(-0.5, 0.95), Vector2(0.55, 0.95), Vector2(0.75, 0.2), Vector2(0.5, 0.05)]]
