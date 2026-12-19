@@ -47,7 +47,7 @@ func _run(main) -> void:
 				tree.hydration, roots.total_length, main.daylight(), " rain" if main.raining else ""])
 	for st in stage_times:
 		print("%s reached at %.0f s (%.1f min)" % [tree.stage_name(st), stage_times[st], stage_times[st] / 60.0])
-	# Tyler asked for a slower pace: Sapling should take 10 to 15 minutes.
+	# Tyler asked for a slower pace twice: Sapling should take 10 to 15 minutes (about 12 now).
 	var ok: bool = stage_times.has(TreeState.GOAL_STAGE) and stage_times[TreeState.GOAL_STAGE] < 15.0 * 60.0 \
 		and stage_times[TreeState.GOAL_STAGE] > 10.0 * 60.0
 	print("RESULT: %s" % ("PASS goal stage in 10-15 min" if ok else "FAIL goal stage not reached in 10-15 min"))

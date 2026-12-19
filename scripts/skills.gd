@@ -8,6 +8,7 @@ extends RefCounted
 signal changed
 
 const EVOLVE_STAGE := 2  ## Sapling.
+const STAGE_POINTS := 2  ## Bonus points for each new growth stage, so a slower climb still feels rewarding.
 const BRANCHES := ["Roots", "Canopy", "Spirit", "Evolution"]
 const EVOLUTIONS := ["evo_death", "evo_storm", "evo_sun", "evo_spore"]
 const DEFS := {
@@ -26,6 +27,18 @@ const DEFS := {
 		"desc": "NEW POWER. In root view, press O to sprout a new trunk at the root under the mouse. Offshoots see around them and grow roots of their own."},
 	"root_web": {"branch": "Roots", "name": "Root Web", "max": 2, "cost": 1, "needs": "offshoot", "at": Vector2(950, 845),
 		"desc": "Offshoots reach 30% farther and cost 20% less per level."},
+	"mineral_taste": {"branch": "Roots", "name": "Mineral Taste", "max": 2, "cost": 1, "needs": "root_runners", "at": Vector2(380, 850),
+		"desc": "Roots draw 30% more nutrients per level."},
+	"root_cellar": {"branch": "Roots", "name": "Root Cellar", "max": 2, "cost": 1, "needs": "taproot", "at": Vector2(560, 950),
+		"desc": "Store 40% more nutrients per level."},
+	"drought_roots": {"branch": "Roots", "name": "Drought Roots", "max": 2, "cost": 1, "needs": "taproot", "at": Vector2(720, 960),
+		"desc": "Thirst hurts you 40% less per level."},
+	"tremor_sense": {"branch": "Roots", "name": "Tremor Sense", "max": 2, "cost": 1, "needs": "listening_roots", "at": Vector2(840, 920),
+		"desc": "You feel footsteps through the ground: sense 2 m farther around every root per level. At level 2 you are warned whenever someone sets out for you with an axe."},
+	"grafting": {"branch": "Roots", "name": "Grafting", "max": 2, "cost": 1, "needs": "root_web", "at": Vector2(1010, 960),
+		"desc": "Every offshoot adds 4% more energy from sunlight per level."},
+	"root_memory": {"branch": "Roots", "name": "Root Memory", "max": 1, "cost": 2, "needs": "offshoot", "at": Vector2(1220, 850),
+		"desc": "When you die back you keep every root and lose only half as much height."},
 	# --- Canopy --------------------------------------------------------------------------------
 	"broad_leaves": {"branch": "Canopy", "name": "Broad Leaves", "max": 3, "cost": 1, "needs": "", "at": Vector2(620, 545),
 		"desc": "15% more energy from sunlight per level."},
@@ -43,6 +56,14 @@ const DEFS := {
 		"desc": "Bearing fruit costs 30% less per level."},
 	"bloom": {"branch": "Canopy", "name": "Bloom", "max": 1, "cost": 2, "needs": "heavy_boughs", "at": Vector2(315, 345),
 		"desc": "NEW POWER. Press 6 to burst into blossom. Everyone who can see you feels awe: more love, less fear."},
+	"golden_fruit": {"branch": "Canopy", "name": "Golden Fruit", "max": 1, "cost": 2, "needs": "bloom", "at": Vector2(160, 300),
+		"desc": "Everyone who knows you and eats your fruit is cured of sickness and loses some of their fear."},
+	"rain_song": {"branch": "Canopy", "name": "Rain Song", "max": 2, "cost": 1, "needs": "dew_catcher", "at": Vector2(160, 450),
+		"desc": "Rain lasts 25% longer per level."},
+	"waxy_leaves": {"branch": "Canopy", "name": "Waxy Leaves", "max": 2, "cost": 1, "needs": "evergreen", "at": Vector2(160, 590),
+		"desc": "Your leaves lose less water: you need 15% less per level."},
+	"sunreach": {"branch": "Canopy", "name": "Sunreach", "max": 2, "cost": 1, "needs": "evergreen", "at": Vector2(200, 720),
+		"desc": "Store 25% more energy per level."},
 	# --- Spirit --------------------------------------------------------------------------------
 	"soothing_sap": {"branch": "Spirit", "name": "Soothing Sap", "max": 2, "cost": 1, "needs": "", "at": Vector2(980, 545),
 		"desc": "Healing (2) costs 30% less per level. Level 2 also heals everyone near the person."},
@@ -60,6 +81,14 @@ const DEFS := {
 		"desc": "Writhing (3) reaches twice as far per level and drives choppers off for good."},
 	"dread_presence": {"branch": "Spirit", "name": "Dread Presence", "max": 2, "cost": 1, "needs": "strangling_roots", "at": Vector2(1285, 345),
 		"desc": "People who stand near you slowly come to fear you, per level."},
+	"thornbark": {"branch": "Spirit", "name": "Thornbark", "max": 2, "cost": 1, "needs": "dread_presence", "at": Vector2(1440, 300),
+		"desc": "Thorns bite whoever swings an axe at you. Choppers lose their nerve faster, per level."},
+	"lullaby": {"branch": "Spirit", "name": "Lullaby", "max": 1, "cost": 2, "needs": "kindly_shade", "at": Vector2(1440, 450),
+		"desc": "Whoever you whisper to forgets most of their fear of you."},
+	"heartwood": {"branch": "Spirit", "name": "Heartwood", "max": 2, "cost": 1, "needs": "patience", "at": Vector2(1440, 590),
+		"desc": "Your wounds close 50% faster per level."},
+	"old_soul": {"branch": "Spirit", "name": "Old Soul", "max": 1, "cost": 2, "needs": "patience", "at": Vector2(1400, 720),
+		"desc": "Every 3 offerings earn a skill point instead of 4."},
 	# --- Evolutions (choose one) ---------------------------------------------------------------
 	"evo_death": {"branch": "Evolution", "name": "Death Tree", "max": 1, "cost": 2, "needs": "", "at": Vector2(380, 230),
 		"desc": "EVOLVE. Your roots rot the land around them: grass and trees wither, crops fail, and the rot feeds you 50% more nutrients and extra energy. People near the rot grow afraid. Black bark, ashen leaves."},
@@ -69,6 +98,10 @@ const DEFS := {
 		"desc": "The rot spreads twice as wide, and decay feeds you energy as well as nutrients."},
 	"legion": {"branch": "Evolution", "name": "Legion", "max": 1, "cost": 3, "needs": "grave_call", "at": Vector2(465, 140),
 		"desc": "Raise up to 8 dead. They hunt down anyone who brings an axe to you."},
+	"blight_wind": {"branch": "Evolution", "name": "Blight Wind", "max": 1, "cost": 3, "needs": "rot_bloom", "at": Vector2(380, -60),
+		"desc": "The wind carries your rot: it spreads 9 m around every root."},
+	"bone_harvest": {"branch": "Evolution", "name": "Bone Harvest", "max": 1, "cost": 2, "needs": "legion", "at": Vector2(465, 0),
+		"desc": "The dead drag back twice as many nutrients."},
 	"evo_storm": {"branch": "Evolution", "name": "Storm Oak", "max": 1, "cost": 2, "needs": "", "at": Vector2(650, 230),
 		"desc": "EVOLVE. Storms gather around you: rain comes much more often and lasts longer, and your roots drink 30% more. In the rain, lightning strikes on its own, often on you: every strike on your trunk or roots heals your wounds and feeds you energy, nutrients and water."},
 	"lightning": {"branch": "Evolution", "name": "Lightning", "max": 1, "cost": 2, "needs": "evo_storm", "at": Vector2(565, 140),
@@ -77,6 +110,10 @@ const DEFS := {
 		"desc": "Rain comes even more often, lightning falls more often in it, and Call the Rain costs half."},
 	"static_roots": {"branch": "Evolution", "name": "Static Roots", "max": 1, "cost": 2, "needs": "lightning", "at": Vector2(735, 140),
 		"desc": "Your roots drink twice as fast while it rains, and lightning recharges twice as quickly."},
+	"eye_of_storm": {"branch": "Evolution", "name": "Eye of the Storm", "max": 1, "cost": 3, "needs": "thunderhead", "at": Vector2(650, -60),
+		"desc": "Lightning that strikes you heals and feeds you twice as much."},
+	"ball_lightning": {"branch": "Evolution", "name": "Ball Lightning", "max": 1, "cost": 2, "needs": "static_roots", "at": Vector2(735, 0),
+		"desc": "Every strike frightens people twice as far away and leaves the ground three times as rich."},
 	"evo_sun": {"branch": "Evolution", "name": "Sun Tree", "max": 1, "cost": 2, "needs": "", "at": Vector2(950, 230),
 		"desc": "EVOLVE. Your leaves turn gold and glow. 25% more energy from sunlight, and you still drink a little light at night (15%). People who see you slowly come to love you."},
 	"sanctuary": {"branch": "Evolution", "name": "Sanctuary", "max": 1, "cost": 2, "needs": "evo_sun", "at": Vector2(865, 140),
@@ -85,6 +122,10 @@ const DEFS := {
 		"desc": "Your glow feeds you more at night: never less than 30% light."},
 	"pilgrims": {"branch": "Evolution", "name": "Pilgrims", "max": 1, "cost": 2, "needs": "sanctuary", "at": Vector2(1035, 140),
 		"desc": "Offerings are worth twice as much and people bring them far more often."},
+	"solar_crown": {"branch": "Evolution", "name": "Solar Crown", "max": 1, "cost": 3, "needs": "dawnlight", "at": Vector2(950, -60),
+		"desc": "20% more energy from sunlight, and your trunk sees 30% farther."},
+	"radiance": {"branch": "Evolution", "name": "Radiance", "max": 1, "cost": 2, "needs": "pilgrims", "at": Vector2(1035, 0),
+		"desc": "People who see you come to love you twice as fast."},
 	"evo_spore": {"branch": "Evolution", "name": "Spore Mother", "max": 1, "cost": 2, "needs": "", "at": Vector2(1220, 230),
 		"desc": "EVOLVE. Fungus spreads out from every root and keeps creeping wider (up to 14 m). It eats everything it covers: grass and crops wither violet, and the nutrients flow to you. Roots cost 30% less and sense 2 m farther."},
 	"spore_cloud": {"branch": "Evolution", "name": "Spore Cloud", "max": 1, "cost": 2, "needs": "evo_spore", "at": Vector2(1135, 140),
@@ -93,6 +134,10 @@ const DEFS := {
 		"desc": "The fungus spreads up to 20 m from your roots. Sense 4 m farther around every root, and offshoots cost half."},
 	"fruiting_bodies": {"branch": "Evolution", "name": "Fruiting Bodies", "max": 1, "cost": 2, "needs": "spore_cloud", "at": Vector2(1305, 140),
 		"desc": "Mushrooms sprout along your roots. They feed you nutrients, and the village gathers them for food."},
+	"hyphal_net": {"branch": "Evolution", "name": "Hyphal Net", "max": 1, "cost": 3, "needs": "mycelium", "at": Vector2(1220, -60),
+		"desc": "The fungus creeps out twice as fast and eats 50% more of what it covers."},
+	"puffballs": {"branch": "Evolution", "name": "Puffballs", "max": 1, "cost": 2, "needs": "fruiting_bodies", "at": Vector2(1305, 0),
+		"desc": "Your mushrooms feed you twice as much, and the village too."},
 }
 
 var levels := {}
@@ -100,6 +145,7 @@ var points := 0
 var stage := 0  ## The tree's stage, kept here so evolutions can check it.
 var _height_awarded := 0  ## Whole meters of height already turned into points.
 var _offerings_awarded := 0
+var _stage_awarded := 0  ## Highest stage already rewarded.
 
 
 func level(id: String) -> int:
@@ -152,9 +198,13 @@ func award(height: float, offerings: int) -> int:
 	while _height_awarded + 1 <= int(floor(height)):
 		_height_awarded += 1
 		gained += 1
-	while _offerings_awarded + 4 <= offerings:
-		_offerings_awarded += 4
+	var per := 3 if has("old_soul") else 4
+	while _offerings_awarded + per <= offerings:
+		_offerings_awarded += per
 		gained += 1
+	while _stage_awarded < stage:
+		_stage_awarded += 1
+		gained += STAGE_POINTS
 	points += gained
 	if gained > 0:
 		changed.emit()
@@ -163,7 +213,7 @@ func award(height: float, offerings: int) -> int:
 
 func to_dict() -> Dictionary:
 	return {"levels": levels, "points": points, "height_awarded": _height_awarded,
-		"offerings_awarded": _offerings_awarded}
+		"offerings_awarded": _offerings_awarded, "stage_awarded": _stage_awarded}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -175,4 +225,5 @@ func from_dict(d: Dictionary) -> void:
 	points = int(d.get("points", 0))
 	_height_awarded = int(d.get("height_awarded", 0))
 	_offerings_awarded = int(d.get("offerings_awarded", 0))
+	_stage_awarded = int(d.get("stage_awarded", 0))  # Older saves get their stage bonus once, on load.
 	changed.emit()

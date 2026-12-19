@@ -28,6 +28,7 @@ var growth_bank := 0.0
 const GROWTH_SHARE := 0.25
 var stage := 0
 var skills := Skills.new()
+var offshoot_count := 0  ## Set by the game; Grafting turns offshoots into extra light.
 
 
 func leaf_area() -> float:
@@ -52,7 +53,8 @@ const DIE_BACK_HEALTH := 35.0  ## Health the tree recovers with after dying back
 ## Health hit 0: the tree dies back to living wood. Returns the meters of height lost.
 func die_back() -> float:
 	var floor_h: float = STAGES[stage]["height"]
-	var new_h := maxf(height * (1.0 - DIE_BACK_HEIGHT), floor_h)
+	var share := DIE_BACK_HEIGHT * (0.5 if skills.has("root_memory") else 1.0)
+	var new_h := maxf(height * (1.0 - share), floor_h)
 	var lost := maxf(height - new_h, 0.0)
 	height = minf(height, maxf(new_h, floor_h))
 	growth_bank = 0.0
@@ -75,7 +77,7 @@ func heal(amount: float) -> void:
 
 
 func energy_cap() -> float:
-	return 30.0 + leaf_area() * 15.0
+	return (30.0 + leaf_area() * 15.0) * (1.0 + 0.25 * skills.level("sunreach"))
 
 
 func water_cap() -> float:
@@ -83,7 +85,7 @@ func water_cap() -> float:
 
 
 func nutrient_cap() -> float:
-	return 6.0 + height * 5.0
+	return (6.0 + height * 5.0) * (1.0 + 0.4 * skills.level("root_cellar"))
 
 
 func root_reach() -> float:
@@ -97,25 +99,26 @@ func offshoot_reach() -> float:
 
 ## How far the trunk itself can see. Everything else comes from the roots.
 func trunk_sight() -> float:
-	return (6.0 + height * 1.5) * (1.0 + 0.25 * skills.level("watchers_eye"))
+	return (6.0 + height * 1.5) * (1.0 + 0.25 * skills.level("watchers_eye")) * (1.3 if skills.has("solar_crown") else 1.0)
 
 
 ## How far around each root point the tree sees and hears.
 func root_sight() -> float:
-	var sight := 6.0 + 3.0 * skills.level("listening_roots")
+	var sight := 6.0 + 3.0 * skills.level("listening_roots") + 2.0 * skills.level("tremor_sense")
 	if skills.has("evo_spore"):
 		sight += 2.0 + 4.0 * skills.level("mycelium")
 	return sight
 
 
 func water_need_per_sec() -> float:
-	return leaf_area() * 0.15
+	return leaf_area() * 0.15 * (1.0 - 0.15 * skills.level("waxy_leaves"))
 
 
 ## Energy and nutrients to grow one meter taller, as (energy, nutrients).
 func growth_cost_per_meter() -> Vector2:
 	# Gets steeper as the tree grows, so later stages take longer.
-	var steep := (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown"))
+	# Tyler asked for a slightly slower pace again, so the base cost is 25% higher.
+	var steep := 1.25 * (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown"))
 	return Vector2((25.0 + 25.0 * height) * steep, (3.0 + 3.0 * height) * steep)
 
 
@@ -150,14 +153,17 @@ func step(delta: float, light: float) -> void:
 	hydration = used / need if need > 0.0 else 1.0
 	light = effective_light(light)
 	var sun := 1.25 if skills.has("evo_sun") else 1.0
+	if skills.has("solar_crown"):
+		sun *= 1.2
+	sun *= 1.0 + 0.04 * skills.level("grafting") * offshoot_count
 	var income := leaf_area() * 0.6 * (1.0 + 0.15 * skills.level("broad_leaves")) * sun * light * hydration * delta
 	growth_bank = minf(growth_bank + income * GROWTH_SHARE, growth_cost_per_meter().x * 0.5)
 	energy = minf(energy + income * (1.0 - GROWTH_SHARE), energy_cap())
 	grace = maxf(grace - delta, 0.0)
 	if hydration < 0.25:
-		hurt(THIRST_HURT * delta)
+		hurt(THIRST_HURT * (1.0 - 0.4 * skills.level("drought_roots")) * delta)
 	elif hydration > 0.6 and energy > energy_reserve():
-		heal(HEALTH_REGEN * delta)
+		heal(HEALTH_REGEN * (1.0 + 0.5 * skills.level("heartwood")) * delta)
 	if auto_grow:
 		_grow(delta)
 

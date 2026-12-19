@@ -48,6 +48,12 @@ func _process(_delta: float) -> bool:
 			for id in Skills.DEFS:
 				if not base_only and Skills.DEFS[id]["branch"] == "Evolution" and sk.has(Skills.DEFS[id]["needs"]):
 					sk.buy(id)
+			if args.size() > 4 and args[4] == "all":  # Learn every skill, to check the full map.
+				sk.points += 500
+				for pass_i in 4:
+					for id in Skills.DEFS:
+						while sk.buy(id):
+							pass
 			if args.size() > 2 and args[2] == "reveal":
 				_main.perception.add_circle(WorldLayout.VILLAGE_CENTER, 75.0)
 			_main.tree.energy = _main.tree.energy_cap()

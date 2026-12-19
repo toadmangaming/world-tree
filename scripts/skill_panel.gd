@@ -20,7 +20,7 @@ const TRUNK := Vector2(800, 590)
 const CROWN := Vector2(800, 334)
 const BUS_Y := 302.0  ## The evolution wires run along this line, under the evolution names.
 const RADIUS := {"PASSIVE": 21.0, "POWER": 26.0, "EVOLUTION": 32.0}
-const ZOOM_MIN := 0.55
+const ZOOM_MIN := 0.45
 const ZOOM_MAX := 1.8
 const DRAG_START := 6.0  ## Pixels the mouse must move before a press becomes a drag (and never buys).
 const EASE := 20.0  ## How quickly the view glides to where it's going.
@@ -130,7 +130,7 @@ func refresh() -> void:
 
 ## Frames everything you know about (owned, learnable and padlocked skills) on screen.
 func fit_view(instant := false) -> void:
-	var r := _known_bounds().grow(40.0)
+	var r := _known_bounds().grow_individual(40.0, 40.0, 40.0, 70.0)  # Extra room below for the names.
 	# The clear area between the header (top 118) and the footer and minimap (bottom 70).
 	var room := Vector2(DESIGN.x * 0.9, DESIGN.y - 118.0 - 70.0)
 	_zoom_to = clampf(minf(room.x / r.size.x, room.y / r.size.y), ZOOM_MIN, 1.0)
@@ -412,7 +412,7 @@ func _draw_background() -> void:
 		var d := (1.4 if s.z == 0.0 else 2.2) * _scale
 		draw_rect(Rect2(p, Vector2(d, d)), Color(0.7, 0.82, 1.0, (0.18 if s.z == 0.0 else 0.32) * (0.6 + 0.4 * twinkle)))
 	# Soft colour glows behind each branch, and faint rings around the trunk.
-	for g in [[Vector2(380, 520), "Canopy"], [Vector2(1220, 520), "Spirit"], [Vector2(800, 780), "Roots"]]:
+	for g in [[Vector2(330, 520), "Canopy"], [Vector2(1270, 520), "Spirit"], [Vector2(800, 830), "Roots"]]:
 		var p := _to_screen(_at(g[0]))
 		_glow(p, 420.0 * unit, Color(COLORS[g[1]], 0.07))
 	var t := _to_screen(_at(TRUNK))
@@ -658,9 +658,9 @@ func _draw_padlock(id: String) -> void:
 func _draw_overlay() -> void:
 	_ci = _overlay
 	var unit := _scale * _zoom
-	_section(_to_screen(_at(Vector2(170, 495))), "CANOPY", COLORS["Canopy"], unit)
-	_section(_to_screen(_at(Vector2(1430, 495))), "SPIRIT", COLORS["Spirit"], unit)
-	_section(_to_screen(_at(Vector2(800, 885))), "ROOTS", COLORS["Roots"], unit)
+	_section(_to_screen(_at(Vector2(30, 520))), "CANOPY", COLORS["Canopy"], unit)
+	_section(_to_screen(_at(Vector2(1570, 520))), "SPIRIT", COLORS["Spirit"], unit)
+	_section(_to_screen(_at(Vector2(800, 1025))), "ROOTS", COLORS["Roots"], unit)
 	_draw_header()
 	_draw_footer()
 	_draw_minimap()
@@ -716,8 +716,8 @@ func _draw_header() -> void:
 	_ci.draw_style_box(box, pill)
 	_ci.draw_string(_caps, pill.position + Vector2(18 * s, pill_h * 0.5 + fs * 0.36), pill_text, HORIZONTAL_ALIGNMENT_LEFT,
 		-1, fs, GOLD if skills.points > 0 else Color(GOLD, 0.5))
-	_text(Vector2(pill.get_center().x, pill.end.y + 16 * s), "1 PER METER  ·  1 PER 4 OFFERINGS", 8, Color(DIM, 0.8), true,
-		_caps, false, s)
+	var earn := "1 PER METER  ·  %d PER STAGE  ·  1 PER %d OFFERINGS" % [Skills.STAGE_POINTS, 3 if skills.has("old_soul") else 4]
+	_text(Vector2(close_at.x + 18 * s, pill.end.y + 16 * s), earn, 8, Color(DIM, 0.8), false, _caps, true, s)
 
 	# Close button.
 	var r := 18.0 * s

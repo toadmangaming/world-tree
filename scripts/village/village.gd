@@ -467,7 +467,8 @@ func _drift_feelings(v: Villager, delta: float) -> void:
 		if near_tree and sk.has("dread_presence"):
 			v.fear = minf(v.fear + delta / day * 0.4 * sk.level("dread_presence"), 1.0)
 		if v.heard and sk.has("evo_sun"):
-			v.love = minf(v.love + delta / day * 0.25, 1.0)  # The golden glow.
+			var glow := 0.5 if sk.has("radiance") else 0.25
+			v.love = minf(v.love + delta / day * glow, 1.0)  # The golden glow.
 		if v.heard and sk.has("evo_death") and _rot.at(v.pos) > 0.5:
 			v.fear = minf(v.fear + delta / day * 0.5, 1.0)  # Walking on rot.
 	if v.sick:
@@ -508,6 +509,8 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 				and _rng.randf() < 0.01:
 			v.errand = "chop"
 			_go(v, "to_tree", _spot_near_tree(1.2))
+			if _tree.skills.level("tremor_sense") >= 2:
+				message.emit("You feel heavy footsteps: %s is coming for you with an axe." % v.first_name)
 			return 1
 		if ("curious" in v.traits or v.job == Villager.Job.HERBALIST) and _rng.randf() < 0.004:
 			v.errand = "visit"
@@ -731,6 +734,7 @@ func _act(v: Villager, delta: float) -> void:
 			var bark := 1.0 - 0.4 * _tree.skills.level("ironbark")
 			_tree.energy = maxf(_tree.energy - CHOP_DRAIN * bark * delta, 0.0)
 			_tree.hurt(CHOP_HURT * bark * delta)
+			v.fear = minf(v.fear + 0.03 * _tree.skills.level("thornbark") * delta, 1.0)  # Thornbark bites back.
 			if v.fear > 0.4 or v.activity_time <= 0.0:
 				if v.fear > 0.4:
 					v.say("It's alive! Run!")
@@ -955,6 +959,10 @@ func bear_fruit() -> void:
 		if knows_tree:
 			v.love = minf(v.love + (0.14 if v.hunger > 0.5 else 0.07) * sweet, 1.0)
 			v.remember("fruit", _time)
+			if _tree.skills.has("golden_fruit"):
+				v.sick = false
+				v.health = 1.0
+				v.fear = maxf(v.fear - 0.2, 0.0)
 
 
 func heal(index: int) -> bool:
@@ -1025,13 +1033,13 @@ func scare_off(v: Villager) -> void:
 
 
 ## Lightning strikes at `pos`. Returns how many people saw it up close.
-func lightning(pos: Vector3) -> int:
+func lightning(pos: Vector3, radius: float = 10.0) -> int:
 	var n := 0
 	for v in villagers:
 		if v.inside or v.activity in ["away"]:
 			continue
 		var d := WorldLayout.flat_distance(v.pos, pos)
-		if d <= 10.0:
+		if d <= radius:
 			v.fear = minf(v.fear + (0.45 if d < 4.0 else 0.25), 1.0)
 			v.remember("lightning", _time)
 			if v.activity in ["to_tree", "at_tree", "chop"]:
@@ -1100,6 +1108,8 @@ func whisper(index: int) -> void:
 	v.remember("whisper", _time)
 	v.love = minf(v.love + 0.05, 1.0)
 	v.fear = maxf(v.fear - 0.05, 0.0)
+	if _tree.skills.has("lullaby"):
+		v.fear *= 0.25
 	if v.activity in ["away", "caravan", "chop"]:
 		return
 	v.errand = "visit"

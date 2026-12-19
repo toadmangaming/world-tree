@@ -13,6 +13,12 @@ const FOR_SKILL := {
 	"evo_storm": "bolt", "lightning": "bolt", "thunderhead": "cloud", "static_roots": "spark",
 	"evo_sun": "sun", "sanctuary": "sun", "dawnlight": "dawn", "pilgrims": "star",
 	"evo_spore": "mushroom", "spore_cloud": "cloud", "mycelium": "threads", "fruiting_bodies": "mushroom",
+	"mineral_taste": "crystal", "root_cellar": "jar", "drought_roots": "crack", "tremor_sense": "tremor",
+	"grafting": "graft", "root_memory": "loop", "golden_fruit": "golden", "rain_song": "note",
+	"waxy_leaves": "gloss", "sunreach": "vessel", "thornbark": "thorns", "lullaby": "moon",
+	"heartwood": "rings", "old_soul": "candle", "blight_wind": "wind", "bone_harvest": "bone",
+	"eye_of_storm": "cyclone", "ball_lightning": "orb", "solar_crown": "corona", "radiance": "rays",
+	"hyphal_net": "net", "puffballs": "puff",
 }
 
 static var _cache := {}
@@ -177,3 +183,83 @@ static func _build() -> void:
 	cap.append(Vector2(-0.9, 0.05))
 	s["mushroom"] = [cap, [Vector2(-0.25, 0.05), Vector2(-0.3, 0.85), Vector2(0.3, 0.85), Vector2(0.25, 0.05)],
 		_circle(Vector2(-0.35, -0.3), 0.1, 0, TAU, 6), _circle(Vector2(0.25, -0.45), 0.12, 0, TAU, 6)]
+	_build_more(s)
+
+
+## Symbols for the second wave of skills.
+static func _build_more(s: Dictionary) -> void:
+	s["crystal"] = [[Vector2(0, -0.95), Vector2(0.6, -0.35), Vector2(0, 0.95), Vector2(-0.6, -0.35), Vector2(0, -0.95)],
+		[Vector2(-0.6, -0.35), Vector2(0.6, -0.35)], [Vector2(-0.25, -0.35), Vector2(0, 0.95), Vector2(0.25, -0.35)],
+		[Vector2(-0.25, -0.35), Vector2(0, -0.95), Vector2(0.25, -0.35)]]
+	s["jar"] = [[Vector2(-0.35, -0.8), Vector2(-0.35, -0.55), Vector2(-0.7, -0.25), Vector2(-0.7, 0.75), Vector2(-0.5, 0.95),
+		Vector2(0.5, 0.95), Vector2(0.7, 0.75), Vector2(0.7, -0.25), Vector2(0.35, -0.55), Vector2(0.35, -0.8)],
+		[Vector2(-0.5, -0.8), Vector2(0.5, -0.8)], [Vector2(-0.7, 0.1), Vector2(0.7, 0.1)]]
+	s["crack"] = [[Vector2(-0.95, -0.1), Vector2(0.95, -0.1)], [Vector2(-0.4, -0.1), Vector2(-0.2, 0.3), Vector2(-0.5, 0.6),
+		Vector2(-0.3, 0.95)], [Vector2(0.35, -0.1), Vector2(0.55, 0.35), Vector2(0.3, 0.7)],
+		[Vector2(-0.2, 0.3), Vector2(0.1, 0.45)], _circle(Vector2(0.45, -0.6), 0.22, 0, TAU, 10)]
+	var tremor: Array = [[Vector2(-0.95, 0.75), Vector2(0.95, 0.75)]]
+	for k in 3:
+		tremor.append(_circle(Vector2(0, 0.75), 0.3 + 0.3 * k, deg_to_rad(200), deg_to_rad(340), 10))
+	s["tremor"] = tremor
+	s["graft"] = [[Vector2(0, 0.95), Vector2(0, -0.1), Vector2(-0.6, -0.9)], [Vector2(0, -0.1), Vector2(0.6, -0.9)],
+		[Vector2(-0.3, 0.05), Vector2(0.3, 0.25)], [Vector2(-0.3, 0.3), Vector2(0.3, 0.5)]]
+	s["loop"] = [_circle(Vector2.ZERO, 0.7, deg_to_rad(-60), deg_to_rad(240), 20),
+		[Vector2(0.35, -0.6), Vector2(0.55, -0.85)], [Vector2(0.35, -0.6), Vector2(0.75, -0.5)],
+		[Vector2(0, 0.25), Vector2(0, -0.3)], [Vector2(0, 0.0), Vector2(-0.25, -0.2)]]
+	s["golden"] = s["fruit"] + [[Vector2(0.75, 0.0), Vector2(0.75, 0.5)], [Vector2(0.5, 0.25), Vector2(1.0, 0.25)],
+		[Vector2(-0.85, -0.4), Vector2(-0.85, -0.1)], [Vector2(-1.0, -0.25), Vector2(-0.7, -0.25)]]
+	s["note"] = [_circle(Vector2(-0.45, 0.6), 0.28, 0, TAU, 12), _circle(Vector2(0.5, 0.4), 0.28, 0, TAU, 12),
+		[Vector2(-0.17, 0.6), Vector2(-0.17, -0.75), Vector2(0.78, -0.95), Vector2(0.78, 0.4)],
+		[Vector2(-0.17, -0.45), Vector2(0.78, -0.65)]]
+	s["gloss"] = s["leaf"] + [[Vector2(0.75, -0.85), Vector2(0.75, -0.35)], [Vector2(0.5, -0.6), Vector2(1.0, -0.6)]]
+	var vessel: Array = [_circle(Vector2(0, 0.1), 0.75, 0, PI, 14) + [Vector2(0.75, 0.1)]]
+	for i in 3:
+		var x := -0.45 + 0.45 * i
+		vessel.append([Vector2(x, -0.15), Vector2(x, -0.9)])
+	s["vessel"] = vessel
+	var thorns: Array = [[Vector2(0, -0.95), Vector2(0, 0.95)]]
+	for i in 4:
+		var y := -0.7 + 0.45 * i
+		var side := -1.0 if i % 2 == 0 else 1.0
+		thorns.append([Vector2(0, y), Vector2(0.6 * side, y - 0.3), Vector2(0, y + 0.15)])
+	s["thorns"] = thorns
+	s["moon"] = [_circle(Vector2.ZERO, 0.85, deg_to_rad(60), deg_to_rad(300), 18)
+		+ _circle(Vector2(0.35, 0), 0.65, deg_to_rad(260), deg_to_rad(100), 14), [Vector2(0.55, 0.55), Vector2(0.85, 0.85)]]
+	s["rings"] = [_circle(Vector2.ZERO, 0.9, 0, TAU, 22), _circle(Vector2(0.05, 0.03), 0.6, 0, TAU, 18),
+		_circle(Vector2(0.08, 0.05), 0.32, 0, TAU, 12), [Vector2(0.5, -0.6), Vector2(0.15, -0.15)]]
+	s["candle"] = [[Vector2(-0.3, 0.95), Vector2(-0.3, -0.2), Vector2(0.3, -0.2), Vector2(0.3, 0.95)],
+		[Vector2(-0.6, 0.95), Vector2(0.6, 0.95)], [Vector2(0, -0.2), Vector2(0, -0.4)],
+		[Vector2(0, -0.4), Vector2(-0.2, -0.65), Vector2(0, -0.95), Vector2(0.2, -0.65), Vector2(0, -0.4)]]
+	s["wind"] = [[Vector2(-0.95, -0.4), Vector2(0.35, -0.4)] + _circle(Vector2(0.35, -0.65), 0.25, deg_to_rad(90), deg_to_rad(-180), 10),
+		[Vector2(-0.95, 0.05), Vector2(0.6, 0.05)], [Vector2(-0.7, 0.5), Vector2(0.2, 0.5)]
+		+ _circle(Vector2(0.2, 0.72), 0.22, deg_to_rad(-90), deg_to_rad(180), 10)]
+	s["bone"] = [[Vector2(-0.5, 0.5), Vector2(0.5, -0.5)], _circle(Vector2(-0.68, 0.48), 0.2, 0, TAU, 8),
+		_circle(Vector2(-0.48, 0.68), 0.2, 0, TAU, 8), _circle(Vector2(0.68, -0.48), 0.2, 0, TAU, 8),
+		_circle(Vector2(0.48, -0.68), 0.2, 0, TAU, 8)]
+	var cyclone: Array = [_circle(Vector2.ZERO, 0.15, 0, TAU, 8)]
+	for k in 3:
+		var a0 := k * TAU / 3.0
+		cyclone.append(_circle(Vector2.ZERO, 0.55, a0, a0 + 1.6, 10) + _circle(Vector2.ZERO, 0.92, a0 + 1.6, a0 + 2.0, 3))
+	s["cyclone"] = cyclone
+	s["orb"] = [_circle(Vector2.ZERO, 0.85, 0, TAU, 22),
+		[Vector2(-0.15, -0.55), Vector2(-0.35, 0.05), Vector2(0.1, 0.0), Vector2(-0.05, 0.55)]]
+	var corona: Array = [_circle(Vector2.ZERO, 0.35, 0, TAU, 14)]
+	for i in 12:
+		var a := i * TAU / 12.0
+		var r := 0.95 if i % 2 == 0 else 0.75
+		corona.append([Vector2(cos(a), sin(a)) * 0.5, Vector2(cos(a), sin(a)) * r])
+	s["corona"] = corona
+	var rays: Array = [[Vector2(-0.4, 0.95), Vector2(0.4, 0.95)]]
+	for i in 5:
+		var a := PI + (i + 0.5) * PI / 5.0
+		rays.append([Vector2(0, 0.95) + Vector2(cos(a), sin(a)) * 0.35, Vector2(0, 0.95) + Vector2(cos(a), sin(a)) * 1.05])
+	s["rays"] = rays
+	var net: Array = []
+	for i in 3:
+		var t := -0.6 + 0.6 * i
+		net.append([Vector2(-0.9, t - 0.3), Vector2(0.9, t + 0.3)])
+		net.append([Vector2(t - 0.3, 0.9), Vector2(t + 0.3, -0.9)])
+	s["net"] = net
+	s["puff"] = [_circle(Vector2(-0.4, 0.45), 0.42, 0, TAU, 14), _circle(Vector2(0.45, 0.5), 0.35, 0, TAU, 12),
+		_circle(Vector2(0.05, -0.35), 0.5, 0, TAU, 16), _circle(Vector2(0.05, -0.35), 0.08, 0, TAU, 5),
+		_circle(Vector2(-0.4, 0.45), 0.07, 0, TAU, 5)]

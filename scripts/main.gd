@@ -167,6 +167,8 @@ func sim_step(delta: float) -> void:
 	tree.skills.stage = tree.stage
 	var deep := 1.0 + 0.25 * tree.skills.level("deep_roots")
 	var evo := evolution.absorb_mult(raining)
+	evo.y *= 1.0 + 0.3 * tree.skills.level("mineral_taste")
+	tree.offshoot_count = offshoots.size()
 	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y, delta,
 		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
 	tree.water += taken.x
@@ -194,7 +196,7 @@ func sim_step(delta: float) -> void:
 ## Health reached 0: the tree loses some height and its outermost roots, then recovers.
 func _die_back() -> void:
 	var lost_h := tree.die_back()
-	var lost_roots := roots.die_back(DIE_BACK_ROOTS, offshoots)
+	var lost_roots := 0.0 if tree.skills.has("root_memory") else roots.die_back(DIE_BACK_ROOTS, offshoots)
 	_sight_signature = ""
 	rebuild_perception()
 	evolution.refresh()
