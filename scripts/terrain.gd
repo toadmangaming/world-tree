@@ -47,6 +47,7 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 	_root_material.set_shader_parameter("fog_map", FogShading.fog_texture)
 	_root_material.set_shader_parameter("soil_map", soil_texture)
 	_root_material.set_shader_parameter("world_size", world_size)
+	FogShading.register(_root_material)
 	_add_water()
 	_add_road()
 	update_view(Vector3(0, 10, 0))
@@ -338,7 +339,7 @@ func _add_water() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = WATER_SHADER
 	mat.set_shader_parameter("fog_map", FogShading.fog_texture)
-	mat.set_shader_parameter("world_size", world_size)
+	FogShading.register(mat)
 	_water = MeshInstance3D.new()
 	_water.mesh = plane
 	_water.material_override = mat

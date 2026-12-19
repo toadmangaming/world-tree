@@ -630,7 +630,7 @@ func _draw_node(id: String) -> void:
 	var text_unit := maxf(unit, 0.8 * _scale)  # Labels stay readable when zoomed out.
 	var lvl_text := "%d/%d" % [lvl, max_l]
 	_plate(Vector2(p.x, below + 12.0 * text_unit), lvl_text, 11, text_unit)
-	_text(Vector2(p.x, below + 12.0 * unit), lvl_text, 11, (GOLD if maxed else (col.lerp(Color.WHITE, 0.3) if lvl > 0
+	_text(Vector2(p.x, below + 12.0 * text_unit), lvl_text, 11, (GOLD if maxed else (col.lerp(Color.WHITE, 0.3) if lvl > 0
 		else Color(DIM, 0.9))), true, _caps, false, text_unit)
 	var name_col := INK if (lvl > 0 or can_buy) else Color(DIM, 0.4 if closed else 0.85)
 	if hovered:

@@ -4,7 +4,8 @@ shader_type spatial;
 uniform sampler2D fog_map : filter_linear, repeat_disable;
 uniform sampler2D rot_map : filter_linear, repeat_disable, hint_default_black;
 uniform vec3 blight_color = vec3(0.52, 0.43, 0.43);  // Ash for the Death Tree, violet for the Spore Mother.
-uniform float world_size = 400.0;
+uniform vec2 map_origin = vec2(-512.0);  // World x, z of the fog window's corner.
+uniform float map_size = 1024.0;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness_value = 0.95;
 uniform float hidden_brightness = 0.2;
@@ -12,19 +13,26 @@ uniform float blight_strength = 0.85;  // 0 for things the blight grows, like th
 
 varying vec3 world_pos;
 
+// The fog map is a window around the camera; outside it nothing is perceived.
+float seen_at(vec2 xz) {
+	vec2 uv = (xz - map_origin) / map_size;
+	float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+	return texture(fog_map, uv).r * inside;
+}
+
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
-	vec2 uv = (world_pos.xz + world_size * 0.5) / world_size;
-	float seen = texture(fog_map, uv).r;
+	vec2 uv = (world_pos.xz - map_origin) / map_size;
+	float seen = seen_at(world_pos.xz);
 	// Vertex and instance colours are authored in sRGB, like the standard material treats them.
 	vec3 vc = COLOR.rgb;
 	vc = mix(vc / 12.92, pow((vc + 0.055) / 1.055, vec3(2.4)), step(0.04045, vc));
 	vec3 c = vc * tint.rgb;
 	// Blight (Death Tree rot or Spore Mother fungus): life drains toward the blight colour.
-	float rot = texture(rot_map, uv).r;
+	float rot = texture(rot_map, uv).r * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
 	float lum = dot(c, vec3(0.3, 0.59, 0.11));
 	c = mix(c, mix(vec3(lum), blight_color, 0.65) * 0.75, rot * blight_strength);
 	float grey = dot(c, vec3(0.3, 0.59, 0.11));

@@ -18,7 +18,7 @@ func _initialize() -> void:
 	var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 	img.fill(Color.WHITE)
 	FogShading.fog_texture = ImageTexture.create_from_image(img)
-	FogShading.world_size = 400.0
+	FogShading.set_window(Vector2(-512, -512), 1024.0)
 
 	var world := Node3D.new()
 	root.add_child(world)

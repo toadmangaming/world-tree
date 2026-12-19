@@ -1,76 +1,142 @@
 class_name Perception
 extends RefCounted
 ## What the tree can see and hear: circles around every root point, the trunk and any offshoots.
-## Roots never shrink, so anything once perceived stays perceived. Stored on the soil grid
-## (2 m cells) and uploaded as a texture that darkens everything the tree can't sense.
+## Roots never shrink, so anything once perceived stays perceived. Also used for the Death Tree's
+## rot and the Spore Mother's fungus.
+##
+## Stored sparsely in chunks of 64 x 64 cells (2 m each, so 128 m), created only where something is
+## perceived, so it costs nothing for the rest of the planet. The GPU gets a window of WINDOW meters
+## around the camera, rebuilt from the chunks when it moves or something changes.
 
 const CELL_SIZE := 2.0
+const CHUNK := 64  ## Cells along a chunk side.
+const CHUNK_M := CELL_SIZE * CHUNK
+const WINDOW_CHUNKS := 8  ## The GPU window is 8 x 8 chunks: 1,024 m, 512 x 512 pixels.
+const WINDOW := CHUNK_M * WINDOW_CHUNKS
 const EDGE := 3.0  ## Meters over which sight fades out at the edge.
 
-var cells: int
-var world_size: float
-var value: PackedFloat32Array
+var chunks := {}  ## Vector2i chunk coords -> PackedByteArray of CHUNK * CHUNK values (0-255).
 var image: Image
 var texture: ImageTexture
 var extent := 0.0  ## Farthest perceived distance from the trunk.
-var _dirty := true
+var window_origin := Vector2(-WINDOW * 0.5, -WINDOW * 0.5)  ## World x, z of the window's corner.
+var _dirty := {}  ## Chunk coords whose pixels changed since the last flush.
+var _all_dirty := true
 
 
-func _init(p_world_size: float) -> void:
-	world_size = p_world_size
-	cells = int(world_size / CELL_SIZE)
-	value.resize(cells * cells)
-	image = Image.create(cells, cells, false, Image.FORMAT_L8)
+func _init(_unused_world_size: float = 0.0) -> void:
+	var px := CHUNK * WINDOW_CHUNKS
+	image = Image.create(px, px, false, Image.FORMAT_L8)
 	texture = ImageTexture.create_from_image(image)
 
 
 func add_circle(center: Vector3, radius: float) -> void:
-	var half := world_size * 0.5
 	var r := radius + EDGE
-	var x0 := maxi(int(floor((center.x - r + half) / CELL_SIZE)), 0)
-	var x1 := mini(int(floor((center.x + r + half) / CELL_SIZE)), cells - 1)
-	var y0 := maxi(int(floor((center.z - r + half) / CELL_SIZE)), 0)
-	var y1 := mini(int(floor((center.z + r + half) / CELL_SIZE)), cells - 1)
-	for y in range(y0, y1 + 1):
-		var cz := y * CELL_SIZE - half + CELL_SIZE * 0.5
-		for x in range(x0, x1 + 1):
-			var cx := x * CELL_SIZE - half + CELL_SIZE * 0.5
-			var d := Vector2(cx - center.x, cz - center.z).length()
-			var v := clampf((r - d) / EDGE, 0.0, 1.0)
-			var i := y * cells + x
-			if v > value[i]:
-				value[i] = v
-				_dirty = true
+	var x0 := int(floor((center.x - r) / CELL_SIZE))
+	var x1 := int(floor((center.x + r) / CELL_SIZE))
+	var y0 := int(floor((center.z - r) / CELL_SIZE))
+	var y1 := int(floor((center.z + r) / CELL_SIZE))
+	for cy in range(_chunk_of(y0), _chunk_of(y1) + 1):
+		for cx in range(_chunk_of(x0), _chunk_of(x1) + 1):
+			var key := Vector2i(cx, cy)
+			var data: PackedByteArray = chunks.get(key, PackedByteArray())
+			var fresh := data.is_empty()
+			if fresh:
+				data.resize(CHUNK * CHUNK)
+			var changed := false
+			var gx0 := maxi(x0, cx * CHUNK)
+			var gx1 := mini(x1, cx * CHUNK + CHUNK - 1)
+			var gy0 := maxi(y0, cy * CHUNK)
+			var gy1 := mini(y1, cy * CHUNK + CHUNK - 1)
+			for gy in range(gy0, gy1 + 1):
+				var cz := (gy + 0.5) * CELL_SIZE - center.z
+				var row := (gy - cy * CHUNK) * CHUNK - cx * CHUNK
+				for gx in range(gx0, gx1 + 1):
+					var dx := (gx + 0.5) * CELL_SIZE - center.x
+					var v := int(clampf((r - sqrt(dx * dx + cz * cz)) / EDGE, 0.0, 1.0) * 255.0)
+					var i := row + gx
+					if v > data[i]:
+						data[i] = v
+						changed = true
+			if changed:
+				chunks[key] = data
+				_dirty[key] = true
+			elif fresh:
+				pass  # Nothing landed in it; don't keep an empty chunk.
 	extent = maxf(extent, Vector2(center.x, center.z).length() + radius)
 
 
+static func _chunk_of(cell: int) -> int:
+	return floori(float(cell) / CHUNK)
+
+
 func at(pos: Vector3) -> float:
-	var half := world_size * 0.5
-	var x := int(floor((pos.x + half) / CELL_SIZE))
-	var y := int(floor((pos.z + half) / CELL_SIZE))
-	if x < 0 or y < 0 or x >= cells or y >= cells:
+	var gx := int(floor(pos.x / CELL_SIZE))
+	var gy := int(floor(pos.z / CELL_SIZE))
+	var key := Vector2i(_chunk_of(gx), _chunk_of(gy))
+	var data: PackedByteArray = chunks.get(key, PackedByteArray())
+	if data.is_empty():
 		return 0.0
-	return value[y * cells + x]
+	return data[(gy - key.y * CHUNK) * CHUNK + gx - key.x * CHUNK] / 255.0
 
 
 func sees(pos: Vector3) -> bool:
 	return at(pos) > 0.5
 
 
+## Centres of every cell above `threshold`, anywhere.
+func positions_above(threshold: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var t := int(threshold * 255.0)
+	for key: Vector2i in chunks:
+		var data: PackedByteArray = chunks[key]
+		for i in data.size():
+			if data[i] > t:
+				@warning_ignore("integer_division")
+				var gy := key.y * CHUNK + i / CHUNK
+				var gx := key.x * CHUNK + i % CHUNK
+				out.append(Vector3((gx + 0.5) * CELL_SIZE, 0.0, (gy + 0.5) * CELL_SIZE))
+	return out
+
+
 func clear() -> void:
-	value.fill(0.0)
+	chunks.clear()
+	_dirty.clear()
 	extent = 0.0
-	_dirty = true
+	_all_dirty = true
+
+
+## Moves the GPU window if `focus` has wandered near its edge. Returns true if it moved.
+func follow(focus: Vector3) -> bool:
+	var center := window_origin + Vector2(WINDOW, WINDOW) * 0.5
+	if absf(focus.x - center.x) < CHUNK_M * 1.5 and absf(focus.z - center.y) < CHUNK_M * 1.5:
+		return false
+	window_origin = Vector2(round(focus.x / CHUNK_M) * CHUNK_M, round(focus.z / CHUNK_M) * CHUNK_M) \
+		- Vector2(WINDOW, WINDOW) * 0.5
+	_all_dirty = true
+	return true
 
 
 ## Uploads changes to the GPU. Cheap when nothing changed.
 func flush() -> void:
-	if not _dirty:
+	if not _all_dirty and _dirty.is_empty():
 		return
-	_dirty = false
-	var data := PackedByteArray()
-	data.resize(value.size())
-	for i in value.size():
-		data[i] = int(value[i] * 255.0)
-	image.set_data(cells, cells, false, Image.FORMAT_L8, data)
+	var base := Vector2i(int(round(window_origin.x / CHUNK_M)), int(round(window_origin.y / CHUNK_M)))
+	var keys: Array = []
+	if _all_dirty:
+		image.fill(Color.BLACK)
+		keys = chunks.keys()
+	else:
+		keys = _dirty.keys()
+	for key: Vector2i in keys:
+		var local := key - base
+		if local.x < 0 or local.y < 0 or local.x >= WINDOW_CHUNKS or local.y >= WINDOW_CHUNKS:
+			continue
+		var data: PackedByteArray = chunks.get(key, PackedByteArray())
+		if data.is_empty():
+			continue
+		var tile := Image.create_from_data(CHUNK, CHUNK, false, Image.FORMAT_L8, data)
+		image.blit_rect(tile, Rect2i(0, 0, CHUNK, CHUNK), local * CHUNK)
+	_dirty.clear()
+	_all_dirty = false
 	texture.update(image)

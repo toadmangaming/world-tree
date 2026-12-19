@@ -72,7 +72,7 @@ func _ready() -> void:
 	FogShading.fog_texture = perception.texture
 	rot = Perception.new(WORLD_SIZE)
 	FogShading.rot_texture = rot.texture
-	FogShading.world_size = WORLD_SIZE
+	FogShading.set_window(perception.window_origin, Perception.WINDOW)
 	soil = Soil.new(WORLD_SIZE, WORLD_SEED)
 	_soil_texture = ImageTexture.create_from_image(soil.image)
 	tree = TreeState.new()
@@ -384,7 +384,12 @@ func _process(delta: float) -> void:
 	tree_visual.show_height(tree.height, delta)
 	for v in _offshoot_views:
 		v.show_height(minf(1.2 + tree.height * 0.15, 4.0), delta)
+	# The fog and rot windows follow the camera.
+	if perception.follow(rig.target):
+		rot.follow(rig.target)
+		FogShading.set_window(perception.window_origin, Perception.WINDOW)
 	perception.flush()
+	rot.flush()
 	# Thinner haze as the camera pulls back, so far views stay readable.
 	_env.fog_density = 0.0009 * minf(1.0, 150.0 / maxf(rig.distance, 1.0))
 	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)

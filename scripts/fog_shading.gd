@@ -1,13 +1,15 @@
 class_name FogShading
 extends RefCounted
 ## Builds materials that darken outside what the tree perceives. Set `fog_texture` once at startup.
+## The fog and rot maps are windows that follow the camera; set_window() moves them on every material.
 
 const SHADER := preload("res://scripts/fogged.gdshader")
 
 static var fog_texture: Texture2D
 static var rot_texture: Texture2D  ## Where the Death Tree has rotted the land, or fungus has spread.
 static var _made: Array[ShaderMaterial] = []
-static var world_size := 400.0
+static var map_origin := Vector2(-512.0, -512.0)
+static var map_size := 1024.0
 
 
 static func make(tint: Color = Color.WHITE, roughness: float = 0.95) -> ShaderMaterial:
@@ -16,11 +18,25 @@ static func make(tint: Color = Color.WHITE, roughness: float = 0.95) -> ShaderMa
 	m.set_shader_parameter("fog_map", fog_texture)
 	if rot_texture != null:
 		m.set_shader_parameter("rot_map", rot_texture)
-	m.set_shader_parameter("world_size", world_size)
 	m.set_shader_parameter("tint", tint)
 	m.set_shader_parameter("roughness_value", roughness)
-	_made.append(m)
+	register(m)
 	return m
+
+
+## Keeps a material that reads the fog window (water, root view) in step with it.
+static func register(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("map_origin", map_origin)
+	m.set_shader_parameter("map_size", map_size)
+	_made.append(m)
+
+
+static func set_window(origin: Vector2, size: float) -> void:
+	map_origin = origin
+	map_size = size
+	for m in _made:
+		m.set_shader_parameter("map_origin", origin)
+		m.set_shader_parameter("map_size", size)
 
 
 ## Colours the blight on every fogged material.

@@ -151,9 +151,10 @@ func _spread_rot() -> void:
 
 func _collect_fungus_cells() -> void:
 	_fungus_cells.clear()
-	var values := rot.value
-	for i in values.size():
-		if values[i] > 0.5:
+	var soil: Soil = _main.soil
+	for p in rot.positions_above(0.5):
+		var i := soil.index_at(p)
+		if i >= 0:
 			_fungus_cells.append(i)
 
 
