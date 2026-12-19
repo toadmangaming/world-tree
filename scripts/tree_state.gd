@@ -19,6 +19,10 @@ var water := 4.0
 var nutrients := 3.0
 var auto_grow := true
 var hydration := 1.0  ## 0..1, how much of the last tick's water need was met.
+## A share of every bit of sunlight goes straight to growing taller, so spending
+## on roots can slow growth but never stop it.
+var growth_bank := 0.0
+const GROWTH_SHARE := 0.25
 var stage := 0
 
 
@@ -76,21 +80,27 @@ func step(delta: float, light: float) -> void:
 	var used := minf(need, water)
 	water -= used
 	hydration = used / need if need > 0.0 else 1.0
-	energy = minf(energy + leaf_area() * 0.6 * light * hydration * delta, energy_cap())
+	var income := leaf_area() * 0.6 * light * hydration * delta
+	growth_bank = minf(growth_bank + income * GROWTH_SHARE, growth_cost_per_meter().x * 0.5)
+	energy = minf(energy + income * (1.0 - GROWTH_SHARE), energy_cap())
 	if auto_grow:
 		_grow(delta)
 
 
 func _grow(delta: float) -> void:
 	var cost := growth_cost_per_meter()
-	var by_energy := maxf(energy - energy_reserve(), 0.0) / cost.x
+	var spare := maxf(energy - energy_reserve(), 0.0)
+	var by_energy := (growth_bank + spare) / cost.x
 	var by_nutrients := nutrients / cost.y
 	var max_rate := 0.012 + height * 0.005
 	var dh := minf(max_rate * delta, minf(by_energy, by_nutrients))
 	if dh <= 0.0:
 		return
 	height += dh
-	energy -= dh * cost.x
+	var spend := dh * cost.x
+	var from_bank := minf(spend, growth_bank)
+	growth_bank -= from_bank
+	energy -= spend - from_bank
 	nutrients -= dh * cost.y
 	while height >= next_stage_height():
 		stage += 1

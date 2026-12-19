@@ -69,6 +69,7 @@ func _ready() -> void:
 	village.setup(self, soil, tree, roots, height_at, WORLD_SEED)
 	village.discovered_village.connect(_on_village_discovered)
 	village.message.connect(func(text: String): hud.add_message(text))
+	village.announce.connect(func(text: String): hud.show_banner(text))
 
 	rig = CameraRig.new()
 	rig.height_at = height_at

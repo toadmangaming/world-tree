@@ -5,6 +5,7 @@ extends Node3D
 
 signal discovered_village
 signal message(text: String)
+signal announce(text: String)  ## Big on-screen banner.
 
 const WALK_SPEED := 1.4
 const RUN_SPEED := 3.2
@@ -15,6 +16,7 @@ const OFFERING_WATER := 6.0
 const OFFERING_NUTRIENTS := 4.0
 const CHOP_DRAIN := 1.6  ## Energy per second lost while someone chops the tree.
 const MAX_TRIPS := 3  ## Villagers on the way to the tree at once.
+const MAREN_LEAVES_AT := 60.0  ## Maren sets out after this many seconds, or once the tree is 1 m tall.
 
 var villagers: Array[Villager] = []
 var views: Array[VillagerView] = []
@@ -361,9 +363,13 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 
 
 func _think_maren(v: Villager) -> void:
-	if not maren_visited and _tree.stage >= 1 and v.activity == "wander":
+	if not maren_visited and (_tree.stage >= 1 or _time >= MAREN_LEAVES_AT) and v.activity == "wander":
 		v.errand = "wander"
-		_go(v, "to_tree", _spot_near_tree(3.0))
+		# Start her at the edge of the tree's senses so the player sees her walk in.
+		var dir := Vector3(WorldLayout.VILLAGE_CENTER.x, 0, WorldLayout.VILLAGE_CENTER.z).normalized()
+		v.pos = ground(dir * (_tree.sense_radius() + 3.0))
+		_go(v, "to_tree", _spot_near_tree(2.5))
+		announce.emit("A traveler approaches from the east")
 		message.emit("Someone is walking toward you through the grass")
 		return
 	if v.activity == "home" and maren_visited:
@@ -398,6 +404,9 @@ func _act(v: Villager, delta: float) -> void:
 			_arrive_at_tree(v)
 		"at_tree":
 			v.activity_time -= delta
+			if v.job == Villager.Job.WANDERER and v.speak_cooldown <= 0.0:
+				v.say(Dialogue.line(v, "wanderer_at_tree", self, _rng))
+				v.speak_cooldown = 12.0
 			if v.activity_time <= 0.0:
 				_leave_tree(v)
 		"chop":
@@ -434,8 +443,9 @@ func _arrive_at_tree(v: Villager) -> void:
 			broadcast("chop_seen", v.pos, INF, v.first_name)
 		"wander":
 			v.activity = "at_tree"
-			v.activity_time = 40.0
+			v.activity_time = 70.0
 			v.say(Dialogue.line(v, "wanderer_at_tree", self, _rng))
+			message.emit("Old Maren has come to see you. Click her to listen in.")
 			_tree.water = minf(_tree.water + 3.0, _tree.water_cap())
 		_:
 			v.activity = "at_tree"
