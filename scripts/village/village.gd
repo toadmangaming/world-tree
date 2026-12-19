@@ -401,6 +401,10 @@ func _update_caravan(delta: float) -> void:
 				villagers[id].activity = "caravan"
 				villagers[id].inside = false
 			_place_caravan()
+			for id in caravan_members:
+				# They travel with the wagon from the start, not from the village.
+				villagers[id].pos = villagers[id].target
+				villagers[id].waypoints.clear()
 			announce.emit("Wheels creak on the road to the south")
 			message.emit("A merchant caravan is coming along the road")
 		"traveling":
@@ -443,6 +447,7 @@ func _place_caravan() -> void:
 	var side := Vector3(-dir.y, 0, dir.x)
 	for i in caravan_members.size():
 		var v := villagers[caravan_members[i]]
+		v.waypoints.clear()
 		var spot: Vector3 = WorldLayout.road_point(maxf(caravan_s + offsets[i], 0.0)) + side * sides[i]
 		v.target = ground(spot)
 		if caravan_state == "stopped":
