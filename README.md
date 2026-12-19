@@ -32,7 +32,7 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | 1 | Bear fruit: feeds the village, people love you more (needs 2 m height) |
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
 | 3 | Writhe your roots: anyone near you or your roots is terrified, and choppers flee |
-| K (or the Skill Tree button) | Skill tree: a clickable map of 39 skills. Points come from height (1 per meter) and offerings (1 per 4). The game pauses while it's open |
+| K (or the Skill Tree button) | Skill tree: a map of 39 skills under fog of war. Drag to move it, wheel to zoom, Space to fit, click a skill to learn it. Points come from height (1 per meter) and offerings (1 per 4). The game pauses while it is open |
 | 7 | Your evolution's power: raise the dead, lightning (at the mouse), sanctuary, or a spore cloud (at the mouse) |
 | O (root view) | Sprout an offshoot at the root under the mouse (needs the Offshoot skill) |
 | 4 / 5 / 6 | Call the Rain / Whisper to the selected person / Bloom (each needs its skill) |
