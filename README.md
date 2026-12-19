@@ -46,7 +46,7 @@ families and daily routines. Listen in on them, feed them, heal them or frighten
 
 ### The village
 
-- You start in the wild. A dirt road runs past about 38 m south of you.
+- You start in the wild. A dirt road runs past about 38 m away (up and to the right with the starting camera).
 - At 4 m (Sapling) you rise above the grass and your senses stretch about 20 m further. A merchant caravan with
   an ox-drawn wagon comes along the road, stops to stare at you for a while (click them to listen in), then
   carries on to Thornwick and tells everyone about you. After that, villagers may make the long walk to visit.
