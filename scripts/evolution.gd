@@ -16,6 +16,12 @@ const MAX_MUSHROOMS := 500
 var rot: Perception  ## How rotten the land is, 0..1. Only grows for the Death Tree.
 var thralls: Array = []  ## [{pos, target, state, timer, view}]
 var cooldown := 0.0
+var strikes_absorbed := 0  ## Lightning strikes that fed the Storm Oak.
+var spore_age := 0.0  ## Seconds since becoming the Spore Mother; the fungus spreads with time.
+
+const FUNGUS_EAT_RATE := 0.0006  ## Nutrients a fungus cell eats per second.
+const FUNGUS_MAX_GAIN := 1.2  ## Most nutrients per second the fungus can feed you.
+const STRIKE_REWARD := Vector3(25.0, 5.0, 6.0)  ## Energy, nutrients, water from a strike on the tree.
 
 var _main: Node
 var _tree: TreeState
@@ -26,6 +32,12 @@ var _thrall_mesh: Mesh
 var _effects: Array = []  ## [{node, time, total, kind}]
 var _mushrooms := MultiMeshInstance3D.new()
 var _mushroom_count := -1
+var _fungus_radius := 0.0
+var _fungus_cells := PackedInt32Array()
+var _fungus_dirty := false
+var _fungus_timer := 0.0
+var _eat_timer := 0.0
+var _strike_timer := 4.0
 
 
 func setup(main: Node, p_rot: Perception) -> void:
@@ -51,7 +63,12 @@ func chosen() -> String:
 func rain_every(base: float) -> float:
 	if not _tree.skills.has("evo_storm"):
 		return base
-	return 45.0 if _tree.skills.has("thunderhead") else 60.0
+	return 34.0 if _tree.skills.has("thunderhead") else 45.0
+
+
+## How long each rain lasts.
+func rain_duration(base: float) -> float:
+	return base * 1.6 if _tree.skills.has("evo_storm") else base
 
 
 ## Multiplier on water and nutrients drawn by roots: (water, nutrients).
@@ -78,13 +95,26 @@ func rot_radius() -> float:
 	return 6.0 if _tree.skills.has("rot_bloom") else 3.0
 
 
+## How far the Spore Mother's fungus has crept out from each root. It keeps growing.
+func fungus_radius() -> float:
+	var most := 20.0 if _tree.skills.has("mycelium") else 14.0
+	return minf(3.0 + spore_age * 0.025, most)
+
+
+## How much of the land the fungus covers, in cells (2 x 2 m).
+func fungus_cells() -> int:
+	return _fungus_cells.size()
+
+
 ## Called after evolving, buying skills or loading: redo the rot map and the tree's look.
 func refresh() -> void:
 	rot.clear()
 	_rotted_points = 0
+	_fungus_radius = 0.0
 	_spread_rot()
 	rot.flush()
 	var look := chosen()
+	FogShading.set_blight_color(Color(0.62, 0.32, 0.78) if look == "evo_spore" else Color(0.52, 0.43, 0.43))
 	_main.tree_visual.set_look(look)
 	for v in _main.offshoot_views():
 		v.set_look(look)
@@ -92,18 +122,54 @@ func refresh() -> void:
 
 
 func _spread_rot() -> void:
-	if not _tree.skills.has("evo_death"):
-		return
 	var roots: RootNetwork = _main.roots
-	var r := rot_radius()
-	for i in range(_rotted_points, roots.points.size()):
-		rot.add_circle(roots.points[i], r)
-	_rotted_points = roots.points.size()
+	if _tree.skills.has("evo_death"):
+		var r := rot_radius()
+		for i in range(_rotted_points, roots.points.size()):
+			rot.add_circle(roots.points[i], r)
+		_rotted_points = roots.points.size()
+	elif _tree.skills.has("evo_spore"):
+		var r := fungus_radius()
+		if r >= _fungus_radius + 0.5:
+			# The fungus has crept farther: widen it around every root.
+			_fungus_radius = r
+			_rotted_points = 0
+		for i in range(_rotted_points, roots.points.size()):
+			rot.add_circle(roots.points[i], _fungus_radius)
+			_fungus_dirty = true
+		_rotted_points = roots.points.size()
 
 
-func sim_step(delta: float, taken_nutrients: float) -> void:
+func _collect_fungus_cells() -> void:
+	_fungus_cells.clear()
+	var values := rot.value
+	for i in values.size():
+		if values[i] > 0.5:
+			_fungus_cells.append(i)
+
+
+func sim_step(delta: float, taken_nutrients: float, raining: bool = false) -> void:
 	cooldown -= delta
-	_spread_rot()
+	if _tree.skills.has("evo_spore"):
+		spore_age += delta
+		_fungus_timer -= delta
+		if _fungus_timer <= 0.0:
+			_fungus_timer = 4.0
+			_spread_rot()
+			if _fungus_dirty:
+				_fungus_dirty = false
+				_collect_fungus_cells()
+		_eat_timer -= delta
+		if _eat_timer <= 0.0:
+			_eat_timer = 1.0
+			_fungus_eat(1.0)
+	else:
+		_spread_rot()
+	if _tree.skills.has("evo_storm") and raining:
+		_strike_timer -= delta
+		if _strike_timer <= 0.0:
+			_strike_timer = _rng.randf_range(3.0, 7.0) if _tree.skills.has("thunderhead") else _rng.randf_range(5.0, 10.0)
+			_natural_strike()
 	if _tree.skills.has("rot_bloom"):
 		_tree.energy = minf(_tree.energy + taken_nutrients * 3.0, _tree.energy_cap())
 	if _tree.skills.has("fruiting_bodies"):
@@ -113,6 +179,58 @@ func sim_step(delta: float, taken_nutrients: float) -> void:
 		if _main.perception.sees(WorldLayout.VILLAGE_CENTER):
 			village.food += 0.05 * delta
 	_step_thralls(delta)
+
+
+## The fungus eats whatever lies under it and feeds the tree.
+func _fungus_eat(seconds: float) -> void:
+	var soil: Soil = _main.soil
+	var want := FUNGUS_EAT_RATE * seconds
+	var total := 0.0
+	var room := minf(_tree.nutrient_cap() - _tree.nutrients, FUNGUS_MAX_GAIN * seconds)
+	if room <= 0.0:
+		return
+	for c in _fungus_cells:
+		var t := minf(soil.nutrients[c], want)
+		soil.nutrients[c] -= t
+		total += t
+		if total >= room:
+			break
+	_tree.nutrients = minf(_tree.nutrients + total, _tree.nutrient_cap())
+
+
+## Storm Oak: lightning falls on its own during rain, often on the tree itself, which drinks it in.
+func _natural_strike() -> void:
+	var roll := _rng.randf()
+	var at: Vector3
+	if roll < 0.4:
+		at = Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1))
+	elif roll < 0.75:
+		at = _random_root_point()
+	else:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(8.0, _tree.trunk_sight() + 25.0)
+		at = Vector3(cos(a) * r, 0, sin(a) * r)
+	strike(at)
+
+
+## A lightning strike at `at`. Feeds and heals the Storm Oak when it hits the tree or its roots.
+## Returns how many people saw it up close.
+func strike(at: Vector3) -> int:
+	var n: int = _main.village.lightning(at)
+	_enrich_soil(at, 3.0, 3.0)
+	_flash_bolt(at)
+	var gain := 0.0
+	for o in _main.origins():
+		if WorldLayout.flat_distance(at, o[0]) < 6.0:
+			gain = 1.0
+	if gain == 0.0 and _main.roots.nearest_point(at, 3.0) >= 0:
+		gain = 0.35
+	if gain > 0.0:
+		_tree.energy = minf(_tree.energy + STRIKE_REWARD.x * gain, _tree.energy_cap())
+		_tree.nutrients = minf(_tree.nutrients + STRIKE_REWARD.y * gain, _tree.nutrient_cap())
+		_tree.water = minf(_tree.water + STRIKE_REWARD.z * gain, _tree.water_cap())
+		strikes_absorbed += 1
+	return n
 
 
 # --- Powers ------------------------------------------------------------------------------------
@@ -161,9 +279,7 @@ func use_power(target) -> String:
 				return "Lightning needs %d energy" % LIGHTNING_COST
 			_tree.energy -= LIGHTNING_COST
 			var hit: Vector3 = target
-			var n := village.lightning(hit)
-			_enrich_soil(hit, 3.0, 3.0)
-			_flash_bolt(hit)
+			var n := strike(hit)
 			msg = "Lightning splits the sky! %d people saw it strike." % n if n > 0 else "Lightning splits the sky."
 		"sanctuary":
 			if _tree.energy < SANCTUARY_COST:
@@ -400,7 +516,8 @@ func _build_mushroom_mesh() -> Mesh:
 
 
 func to_dict() -> Dictionary:
-	return {"thralls": thralls.map(func(t): return [t["pos"].x, t["pos"].z]), "cooldown": cooldown}
+	return {"thralls": thralls.map(func(t): return [t["pos"].x, t["pos"].z]), "cooldown": cooldown,
+		"spore_age": spore_age}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -410,3 +527,4 @@ func from_dict(d: Dictionary) -> void:
 	for p in d.get("thralls", []):
 		_add_thrall(Vector3(float(p[0]), 0, float(p[1])))
 	cooldown = float(d.get("cooldown", 0.0))
+	spore_age = float(d.get("spore_age", 0.0))

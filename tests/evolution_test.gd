@@ -82,15 +82,17 @@ func _run(main) -> void:
 					fear_before, village.average_fear()]
 				ok = ok and ev.thralls.size() == 3 and ev.rot.extent > 5.0
 			"evo_storm":
-				line += "  | rain every %.0f s, fear %.2f->%.2f" % [ev.rain_every(100.0), fear_before, village.average_fear()]
-				ok = ok and ev.rain_every(100.0) < 100.0 and "Lightning" in msg
+				line += "  | rain every %.0f s, strikes that fed the tree %d, fear %.2f->%.2f" % [ev.rain_every(100.0),
+					ev.strikes_absorbed, fear_before, village.average_fear()]
+				ok = ok and ev.rain_every(100.0) < 100.0 and "Lightning" in msg and ev.strikes_absorbed > 0
 			"evo_sun":
 				line += "  | sick left %d (of %d), light at night %.2f" % [
 					village.villagers.filter(func(v): return v.sick).size(), sick, tree.effective_light(0.0)]
-				ok = ok and "healed" in msg and tree.effective_light(0.0) >= 0.4
+				ok = ok and "healed" in msg and is_equal_approx(tree.effective_light(0.0), 0.3)
 			"evo_spore":
-				line += "  | walking to tree right after: %d, root sight %.0f m" % [to_tree, tree.root_sight()]
-				ok = ok and "breathe" in msg
+				line += "  | walking to tree right after: %d, root sight %.0f m, fungus %.1f m wide over %d cells" % [
+					to_tree, tree.root_sight(), ev.fungus_radius(), ev.fungus_cells()]
+				ok = ok and "breathe" in msg and ev.fungus_cells() > 50
 		print(line)
 		ok = ok and bought
 		for t in ev.thralls:

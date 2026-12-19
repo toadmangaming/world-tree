@@ -396,7 +396,7 @@ func _check_discovery() -> void:
 
 
 func _grow_crops(delta: float) -> void:
-	var rotting := _tree.skills.has("evo_death")
+	var rotting := _tree.skills.has("evo_death") or _tree.skills.has("evo_spore")
 	for f in fields:
 		var taken := 0.0
 		var want := 0.0

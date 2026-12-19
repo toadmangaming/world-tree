@@ -107,7 +107,8 @@ func _process(_delta: float) -> bool:
 			elif shot.size() > 5 and shot[5]:
 				_main.skill_panel.visible = true
 				_main.skill_panel.refresh()
-				_main.skill_panel._hover = "grave_call"
+				var evo: String = _main.tree.skills.evolution()
+				_main.skill_panel._hover = evo if evo != "" else "grave_call"
 		elif phase == 29:
 			var args := OS.get_cmdline_user_args()
 			var out := args[1] if args.size() > 1 else "user://"

@@ -161,7 +161,7 @@ func sim_step(delta: float) -> void:
 	var every := evolution.rain_every(RAIN_EVERY)
 	var cycle := fmod(sim_time, every)
 	_rain_left = maxf(_rain_left - delta, 0.0)
-	raining = cycle > every - RAIN_DURATION or _rain_left > 0.0
+	raining = cycle > every - evolution.rain_duration(RAIN_DURATION) or _rain_left > 0.0
 	tree.skills.stage = tree.stage
 	var deep := 1.0 + 0.25 * tree.skills.level("deep_roots")
 	var evo := evolution.absorb_mult(raining)
@@ -172,7 +172,7 @@ func sim_step(delta: float) -> void:
 	if raining and tree.skills.has("dew_catcher"):
 		tree.water = minf(tree.water + 0.25 * tree.skills.level("dew_catcher") * sqrt(tree.leaf_area()) * delta,
 			tree.water_cap())
-	evolution.sim_step(delta, taken.y)
+	evolution.sim_step(delta, taken.y, raining)
 	_soil_refill_time += delta
 	if _soil_refill_time >= SOIL_REFILL_EVERY:
 		soil.regen(_soil_refill_time, raining)
@@ -369,6 +369,8 @@ func _process(delta: float) -> void:
 	var elevation := clampf(sin(phase * TAU), 0.0, 1.0)
 	_sun.rotation = Vector3(-0.5 - elevation * 0.75, phase * TAU * 0.5 + 0.6, 0)
 	var light := daylight()
+	if raining and tree.skills.has("evo_storm"):
+		light *= 0.55  # Storm clouds gather over the Storm Oak.
 	_sun.light_energy = 0.12 + light * 1.1
 	_sun.light_color = Color(0.55, 0.65, 1.0).lerp(Color(1.0, 0.95, 0.85), clampf(light * 2.0, 0.0, 1.0))
 	_env.background_energy_multiplier = 0.25 + light * 0.75
