@@ -16,6 +16,7 @@ const HEAL_COST := 20.0
 const WRITHE_COST := 15.0
 const POWER_COOLDOWN := 6.0
 const OFFSHOOT_COST := Vector2(50.0, 8.0)  ## Energy, nutrients.
+const DIE_BACK_ROOTS := 0.2  ## Share of root length that withers when the tree dies back.
 const OFFSHOOT_SPACING := 12.0  ## Meters an offshoot must be from the trunk and other offshoots.
 const OFFSHOOT_SIGHT := 9.0
 const RAIN_CALL_COST := 30.0
@@ -39,6 +40,7 @@ var evolution: Evolution
 var _last_evolution := ""
 var _sight_signature := ""
 var _speed_before_panel := 1
+var dieback_count := 0  ## Times the tree has died back this game.
 var offshoots: Array[Vector3] = []  ## Extra trunks sprouted from roots. Each sees and grows roots.
 var _offshoot_views: Array[Node3D] = []
 var _perceived_points := 0  ## Root points already added to perception.
@@ -179,12 +181,27 @@ func sim_step(delta: float) -> void:
 		_soil_refill_time = 0.0
 	village.sim_step(delta, sim_time, hour(), raining)
 	tree.step(delta, daylight())
+	if tree.broken:
+		_die_back()
 	_power_cooldown -= delta
 	if tree.trunk_sight() > _trunk_sight + 0.5:
 		_trunk_sight = tree.trunk_sight()
 		perception.add_circle(Vector3.ZERO, _trunk_sight)
 	if tree.skills.award(tree.height, village.offerings_made) > 0 and hud != null:
 		hud.add_message("You earned a skill point. Press K to open the skill tree.")
+
+
+## Health reached 0: the tree loses some height and its outermost roots, then recovers.
+func _die_back() -> void:
+	var lost_h := tree.die_back()
+	var lost_roots := roots.die_back(DIE_BACK_ROOTS, offshoots)
+	_sight_signature = ""
+	rebuild_perception()
+	evolution.refresh()
+	dieback_count += 1
+	if hud != null:
+		hud.show_banner("Your wounds were too deep. You die back.\n%.1f m of height and %.0f m of roots wither away." % [
+			lost_h, lost_roots])
 
 
 ## Everything the tree can see and hear: its trunk, offshoots and a circle around every root point.

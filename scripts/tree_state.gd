@@ -17,6 +17,7 @@ var height := 0.3
 var energy := 12.0
 var water := 4.0
 var nutrients := 3.0
+var broken := false  ## Health hit 0 this step; the game makes the tree die back.
 var health := 100.0  ## Axes and thirst wear it down; rest, lightning (Storm Oak) and Sanctuary heal it.
 var auto_grow := true
 var hydration := 1.0  ## 0..1, how much of the last tick's water need was met.
@@ -42,8 +43,26 @@ func health_factor() -> float:
 	return clampf(health / (HEALTH_CAP * 0.8), 0.0, 1.0)
 
 
+const DIE_BACK_HEIGHT := 0.15  ## Share of height lost when health reaches 0 (never below the current stage).
+const DIE_BACK_HEALTH := 35.0  ## Health the tree recovers with after dying back.
+
+
+## Health hit 0: the tree dies back to living wood. Returns the meters of height lost.
+func die_back() -> float:
+	var floor_h: float = STAGES[stage]["height"]
+	var new_h := maxf(height * (1.0 - DIE_BACK_HEIGHT), floor_h)
+	var lost := maxf(height - new_h, 0.0)
+	height = minf(height, maxf(new_h, floor_h))
+	growth_bank = 0.0
+	health = DIE_BACK_HEALTH
+	broken = false
+	return lost
+
+
 func hurt(amount: float) -> void:
 	health = maxf(health - amount, 0.0)
+	if health <= 0.0:
+		broken = true
 
 
 func heal(amount: float) -> void:

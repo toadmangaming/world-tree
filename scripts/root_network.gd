@@ -79,6 +79,56 @@ func add_stroke(from_index: int, target: Vector3, max_length: float) -> float:
 	return length
 
 
+## Dying back: trims the tips of every root, one segment at a time, until about `fraction` of the
+## total length is gone. Points within `keep_radius` of anything in `keep` (offshoots) survive.
+## Returns the meters lost.
+func die_back(fraction: float, keep: Array, keep_radius: float = 1.5) -> float:
+	var target := total_length * fraction
+	var removed := {}
+	var lost := 0.0
+	while lost < target:
+		var has_child := {}
+		for i in range(1, points.size()):
+			if not removed.has(i):
+				has_child[parents[i]] = true
+		var tips: Array[int] = []
+		for i in range(1, points.size()):
+			if removed.has(i) or has_child.has(i):
+				continue
+			var protected := false
+			for k in keep:
+				if Vector2(points[i].x - k.x, points[i].z - k.z).length() < keep_radius:
+					protected = true
+					break
+			if not protected:
+				tips.append(i)
+		if tips.is_empty():
+			break
+		# Farthest tips first, so the last round stops close to the target.
+		tips.sort_custom(func(a: int, b: int) -> bool:
+			return Vector2(points[a].x, points[a].z).length() > Vector2(points[b].x, points[b].z).length())
+		for i in tips:
+			removed[i] = true
+			lost += points[parents[i]].distance_to(points[i])
+			if lost >= target:
+				break
+	if removed.is_empty():
+		return 0.0
+	var remap := PackedInt32Array()
+	remap.resize(points.size())
+	var new_points := PackedVector3Array()
+	var new_parents := PackedInt32Array()
+	for i in points.size():  # Parents always come before children, so one pass keeps order.
+		if removed.has(i):
+			remap[i] = -1
+			continue
+		remap[i] = new_points.size()
+		new_points.append(points[i])
+		new_parents.append(-1 if parents[i] < 0 else remap[parents[i]])
+	load_points(new_points, new_parents)
+	return lost
+
+
 ## Replaces the whole network, for loading a save.
 func load_points(new_points: PackedVector3Array, new_parents: PackedInt32Array) -> void:
 	points = new_points
