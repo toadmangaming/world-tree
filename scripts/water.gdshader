@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled;
 // Lake surface; darkens like everything else where the tree can't perceive.
-uniform sampler2D fog_map : filter_linear;
+uniform sampler2D fog_map : filter_linear, repeat_disable;
 uniform float world_size = 400.0;
 
 varying vec3 world_pos;

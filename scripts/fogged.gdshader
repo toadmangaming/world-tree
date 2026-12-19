@@ -1,8 +1,8 @@
 shader_type spatial;
 // Lit material that fades to a dim, cold silhouette where the tree can't perceive.
 // Uses vertex or MultiMesh instance colors times `tint`.
-uniform sampler2D fog_map : filter_linear;
-uniform sampler2D rot_map : filter_linear, hint_default_black;
+uniform sampler2D fog_map : filter_linear, repeat_disable;
+uniform sampler2D rot_map : filter_linear, repeat_disable, hint_default_black;
 uniform vec3 blight_color = vec3(0.52, 0.43, 0.43);  // Ash for the Death Tree, violet for the Spore Mother.
 uniform float world_size = 400.0;
 uniform vec4 tint : source_color = vec4(1.0);

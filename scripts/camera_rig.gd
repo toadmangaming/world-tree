@@ -114,6 +114,9 @@ func _apply() -> void:
 	position = target
 	rotation = Vector3(pitch, yaw, 0.0)
 	camera.position = Vector3(0, 0, distance)
+	# Keep the far/near ratio small (about 40,000) so depth stays precise however far out we zoom.
+	camera.far = maxf(2000.0, distance * 30.0)
+	camera.near = maxf(0.05, camera.far / 40000.0)
 	_attributes.dof_blur_near_distance = distance * 0.35
 	_attributes.dof_blur_near_transition = distance * 0.3
 	_attributes.dof_blur_far_distance = distance * 1.4

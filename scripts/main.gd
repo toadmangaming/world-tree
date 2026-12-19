@@ -385,6 +385,8 @@ func _process(delta: float) -> void:
 	for v in _offshoot_views:
 		v.show_height(minf(1.2 + tree.height * 0.15, 4.0), delta)
 	perception.flush()
+	# Thinner haze as the camera pulls back, so far views stay readable.
+	_env.fog_density = 0.0009 * minf(1.0, 150.0 / maxf(rig.distance, 1.0))
 	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)
 	# The sun arcs across the sky by day; at night the same light acts as a dim, high moon.
 	var elevation := clampf(sin(phase * TAU), 0.0, 1.0)

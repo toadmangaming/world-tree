@@ -2,9 +2,9 @@ shader_type spatial;
 render_mode unshaded;
 
 // Root view: the ground seen as soil. Blue = water, gold = nutrients.
-uniform sampler2D soil_map : filter_linear;
+uniform sampler2D soil_map : filter_linear, repeat_disable;
 uniform float world_size = 400.0;
-uniform sampler2D fog_map : filter_linear;
+uniform sampler2D fog_map : filter_linear, repeat_disable;
 
 varying vec3 world_pos;
 

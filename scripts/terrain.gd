@@ -1,122 +1,277 @@
 class_name Terrain
 extends Node3D
-## Heightmap valley around the tree, with a surface look and a root-view look.
+## The ground, streamed in square chunks around the camera. Chunks near the camera are small and
+## detailed; each step out doubles their size and halves their detail (a quadtree), so the cost stays
+## about the same whether the camera hugs the tree or flies 100 km away. Heights come from
+## WorldHeight. Chunk meshes are built on worker threads; the main thread only uploads them, within a
+## small time budget each frame. A chunk is swapped out only once everything replacing it is ready,
+## so the ground never shows holes.
 
 const ROOT_VIEW_SHADER := preload("res://scripts/root_view.gdshader")
 const WATER_SHADER := preload("res://scripts/water.gdshader")
 
+const BASE_SIZE := 64.0  ## Meters across the smallest chunk.
+const QUADS := 32  ## Quads along each chunk side (2 m apart in the smallest chunks).
+const LEVELS := 12  ## Chunk sizes from 64 m up to 131 km.
+const SPLIT := 1.6  ## Split a chunk while the camera is closer than 0.8 chunk widths to it.
+const UPLOAD_BUDGET_MS := 3.0
+const MAX_JOBS := 6  ## Chunk builds running on worker threads at once.
+
 var world_size := 400.0
-var step := 1.6
 var water_level := -0.6
-var _noise := FastNoiseLite.new()
-var _detail := FastNoiseLite.new()
-var _mesh_instance := MeshInstance3D.new()
+var heights := WorldHeight.new()
+var view_range := 6000.0  ## Meters of ground kept around the camera.
+
 var _surface_material: ShaderMaterial
 var _root_material := ShaderMaterial.new()
+var _root_view := false
 var _water: MeshInstance3D
-var _plateau := NAN
 var _road := MeshInstance3D.new()
+
+## key (Vector3i: x index, z index, level) -> MeshInstance3D, for every chunk in the scene.
+var _chunks := {}
+var _wanted := {}  ## Keys of the chunks the camera wants right now.
+var _jobs := {}  ## key -> WorkerThreadPool task id.
+var _results := {}  ## key -> mesh arrays, built and waiting to upload.
+var _mutex := Mutex.new()
+var _last_focus := Vector3(INF, INF, INF)
+var stats := {"chunks": 0, "uploads": 0, "built": 0}
 
 
 func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> void:
 	world_size = p_world_size
-	_noise.seed = world_seed
-	_noise.frequency = 0.018
-	_noise.fractal_octaves = 4
-	_detail.seed = world_seed + 5
-	_detail.frequency = 0.12
-
+	heights.setup(world_seed)
+	water_level = heights.water_level
 	_surface_material = FogShading.make()
 	_root_material.shader = ROOT_VIEW_SHADER
 	_root_material.set_shader_parameter("fog_map", FogShading.fog_texture)
 	_root_material.set_shader_parameter("soil_map", soil_texture)
 	_root_material.set_shader_parameter("world_size", world_size)
-
-	_mesh_instance.mesh = _build_mesh()
-	_mesh_instance.material_override = _surface_material
-	add_child(_mesh_instance)
 	_add_water()
 	_add_road()
+	update_view(Vector3(0, 10, 0))
+	finish_now()
 
 
 func height_at(x: float, z: float) -> float:
-	var h := _raw_height(x, z)
-	var dv := Vector2(x - WorldLayout.VILLAGE_CENTER.x, z - WorldLayout.VILLAGE_CENTER.z).length()
-	if dv < WorldLayout.VILLAGE_RADIUS + 14.0:
-		# Flatten a plateau for the village so houses sit level.
-		if is_nan(_plateau):
-			_plateau = maxf(_raw_height(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
-		h = lerpf(_plateau, h, smoothstep(WorldLayout.VILLAGE_RADIUS, WorldLayout.VILLAGE_RADIUS + 14.0, dv))
-	if z > -105.0 and z < -10.0 and h < water_level + 0.5:
-		# Raise a causeway so the road never runs underwater.
-		var dr := WorldLayout.road_distance(Vector3(x, 0, z))
-		if dr < 6.0:
-			h = lerpf(water_level + 0.5, h, smoothstep(2.0, 6.0, dr))
-	return h
-
-
-func _raw_height(x: float, z: float) -> float:
-	var d := Vector2(x, z).length()
-	var base := _noise.get_noise_2d(x, z) * 3.2 + _detail.get_noise_2d(x, z) * 0.35
-	var flat := smoothstep(4.0, 18.0, d)  # a gentle clearing where the seed lands
-	var rim := smoothstep(150.0, 198.0, d) * 18.0
-	return lerpf(0.4, base + 0.4, flat) + rim
+	return heights.height_at(x, z)
 
 
 func set_root_view(enabled: bool) -> void:
-	_mesh_instance.material_override = _root_material if enabled else _surface_material
+	_root_view = enabled
+	for key in _chunks:
+		_chunks[key].material_override = _root_material if enabled else _surface_material
 	_water.visible = not enabled
 	_road.visible = not enabled
 
 
-func _build_mesh() -> ArrayMesh:
-	var n := int(round(world_size / step)) + 1
-	var half := world_size * 0.5
-	var heights := PackedFloat32Array()
-	heights.resize(n * n)
-	for zi in n:
-		for xi in n:
-			heights[zi * n + xi] = height_at(xi * step - half, zi * step - half)
+func _process(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		update_view(cam.global_position)
+	_upload(UPLOAD_BUDGET_MS)
 
+
+## Works out which chunks the camera at `focus` wants and starts building any that are missing.
+func update_view(focus: Vector3) -> void:
+	if focus.distance_to(_last_focus) > BASE_SIZE * 0.25:
+		_last_focus = focus
+		view_range = maxf(6000.0, (focus.y - water_level) * 40.0)
+		_wanted.clear()
+		var top := BASE_SIZE * pow(2.0, LEVELS - 1)
+		var reach := int(ceil(view_range / top))
+		var cx := int(floor(focus.x / top))
+		var cz := int(floor(focus.z / top))
+		for ix in range(cx - reach, cx + reach + 1):
+			for iz in range(cz - reach, cz + reach + 1):
+				_select(Vector3i(ix, iz, LEVELS - 1), focus)
+		_retire()
+		water_follow(focus)
+	_start_jobs()
+
+
+func _select(key: Vector3i, focus: Vector3) -> void:
+	var size := chunk_size(key.z)
+	var center := Vector3((key.x + 0.5) * size, 0.0, (key.y + 0.5) * size)
+	var flat := Vector2(focus.x - center.x, focus.z - center.z)
+	# Distance from the camera to the nearest part of the chunk, counting the camera's height.
+	var dx := maxf(absf(flat.x) - size * 0.5, 0.0)
+	var dz := maxf(absf(flat.y) - size * 0.5, 0.0)
+	var gap := Vector3(dx, maxf(focus.y - water_level, 0.0) * 0.7, dz).length()
+	if gap > view_range:
+		return
+	if key.z > 0 and gap < size * SPLIT * 0.5:
+		for sx in 2:
+			for sz in 2:
+				_select(Vector3i(key.x * 2 + sx, key.y * 2 + sz, key.z - 1), focus)
+		return
+	_wanted[key] = true
+
+
+static func chunk_size(level: int) -> float:
+	return BASE_SIZE * pow(2.0, level)
+
+
+## Drops chunks the camera no longer wants, once whatever covers their ground is ready.
+func _retire() -> void:
+	for key in _chunks.keys():
+		if _wanted.has(key):
+			continue
+		if _covered(key):
+			_chunks[key].queue_free()
+			_chunks.erase(key)
+
+
+## True when every wanted chunk over this chunk's ground has been built.
+func _covered(key: Vector3i) -> bool:
+	# A wanted ancestor (the camera moved away and chunks merged)?
+	var k := key
+	while k.z < LEVELS - 1:
+		k = Vector3i(k.x >> 1, k.y >> 1, k.z + 1)
+		if _wanted.has(k):
+			return _chunks.has(k)
+	# Otherwise wanted descendants (the camera came closer and the chunk split).
+	for w in _wanted:
+		if w.z < key.z and (w.x >> (key.z - w.z)) == key.x and (w.y >> (key.z - w.z)) == key.y:
+			if not _chunks.has(w):
+				return false
+	return true
+
+
+func _start_jobs() -> void:
+	if _jobs.size() >= MAX_JOBS:
+		return
+	# Nearest and smallest first.
+	var todo: Array = []
+	for key in _wanted:
+		if not _chunks.has(key) and not _jobs.has(key) and not _results.has(key):
+			todo.append(key)
+	if todo.is_empty():
+		return
+	var focus := _last_focus
+	todo.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
+		return _chunk_gap(a, focus) < _chunk_gap(b, focus))
+	for key in todo:
+		if _jobs.size() >= MAX_JOBS:
+			break
+		_jobs[key] = WorkerThreadPool.add_task(_build_job.bind(key))
+
+
+func _chunk_gap(key: Vector3i, focus: Vector3) -> float:
+	var size := chunk_size(key.z)
+	return Vector2((key.x + 0.5) * size - focus.x, (key.y + 0.5) * size - focus.z).length() - size * 0.5
+
+
+func _build_job(key: Vector3i) -> void:
+	var arrays := build_arrays(key)
+	_mutex.lock()
+	_results[key] = arrays
+	_mutex.unlock()
+
+
+## Uploads finished chunks until `budget_ms` is spent.
+func _upload(budget_ms: float) -> void:
+	var start := Time.get_ticks_usec()
+	for key in _jobs.keys():
+		if WorkerThreadPool.is_task_completed(_jobs[key]):
+			WorkerThreadPool.wait_for_task_completion(_jobs[key])
+			_jobs.erase(key)
+	var done: Array = []
+	_mutex.lock()
+	done = _results.keys()
+	_mutex.unlock()
+	var added := false
+	for key in done:
+		if (Time.get_ticks_usec() - start) * 0.001 > budget_ms:
+			break
+		_mutex.lock()
+		var arrays: Array = _results[key]
+		_results.erase(key)
+		_mutex.unlock()
+		if not _wanted.has(key) or _chunks.has(key):
+			continue
+		_add_chunk(key, arrays)
+		added = true
+	if added:
+		_retire()
+	stats["chunks"] = _chunks.size()
+
+
+## Builds everything the camera wants right now, waiting for the threads. For startup and tests.
+func finish_now() -> void:
+	for i in 200:
+		_start_jobs()
+		for key in _jobs.keys():
+			WorkerThreadPool.wait_for_task_completion(_jobs[key])
+			_jobs.erase(key)
+		_upload(1.0e9)
+		var missing := false
+		for key in _wanted:
+			if not _chunks.has(key):
+				missing = true
+				break
+		if not missing:
+			break
+
+
+func is_settled() -> bool:
+	for key in _wanted:
+		if not _chunks.has(key):
+			return false
+	return true
+
+
+func _add_chunk(key: Vector3i, arrays: Array) -> void:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _root_material if _root_view else _surface_material
+	mi.position = Vector3(key.x * chunk_size(key.z), 0.0, key.y * chunk_size(key.z))
+	if key.z > 3:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_chunks[key] = mi
+	stats["uploads"] += 1
+
+
+## The mesh arrays for one chunk, with vertices relative to its corner. Runs on worker threads.
+func build_arrays(key: Vector3i) -> Array:
+	var size := chunk_size(key.z)
+	var step := size / QUADS
+	var ox := key.x * size
+	var oz := key.y * size
+	var n := QUADS + 1
+	var g := n + 2  # One extra ring of heights for the normals.
+	var hs := PackedFloat32Array()
+	hs.resize(g * g)
+	for zi in g:
+		for xi in g:
+			hs[zi * g + xi] = heights.height_at(ox + (xi - 1) * step, oz + (zi - 1) * step)
+	var skirt := 1.5 + size * 0.02
+	var count := n * n + 4 * n
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
-	verts.resize(n * n)
-	normals.resize(n * n)
-	colors.resize(n * n)
-	var grass_a := Color(0.32, 0.45, 0.20)
-	var grass_b := Color(0.46, 0.52, 0.24)
-	var dirt := Color(0.42, 0.33, 0.22)
-	var rock := Color(0.48, 0.46, 0.43)
-	var sand := Color(0.62, 0.56, 0.40)
+	verts.resize(count)
+	normals.resize(count)
+	colors.resize(count)
 	for zi in n:
 		for xi in n:
+			var gi := (zi + 1) * g + xi + 1
+			var h := hs[gi]
+			var normal := Vector3(hs[gi - 1] - hs[gi + 1], 2.0 * step, hs[gi - g] - hs[gi + g]).normalized()
 			var i := zi * n + xi
-			var h := heights[i]
-			var hl := heights[zi * n + maxi(xi - 1, 0)]
-			var hr := heights[zi * n + mini(xi + 1, n - 1)]
-			var hd := heights[maxi(zi - 1, 0) * n + xi]
-			var hu := heights[mini(zi + 1, n - 1) * n + xi]
-			var normal := Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
-			var x := xi * step - half
-			var z := zi * step - half
-			verts[i] = Vector3(x, h, z)
+			verts[i] = Vector3(xi * step, h, zi * step)
 			normals[i] = normal
-			var slope := 1.0 - normal.y
-			var c := grass_a.lerp(grass_b, clampf(_detail.get_noise_2d(x * 0.7, z * 0.7) * 0.5 + 0.5, 0.0, 1.0))
-			c = c.lerp(dirt, smoothstep(0.08, 0.25, slope))
-			c = c.lerp(rock, smoothstep(0.25, 0.45, slope))
-			c = c.lerp(sand, 1.0 - smoothstep(water_level, water_level + 0.5, h))
-			# Thornwick's green: short, grazed, brighter grass.
-			var green := WorldLayout.flat_distance(Vector3(x, 0, z), WorldLayout.village_point(0.0, 11.0))
-			c = c.lerp(Color(0.44, 0.56, 0.26), (1.0 - smoothstep(4.0, 8.0, green)) * 0.7)
-			colors[i] = c
-
+			colors[i] = heights.color_at(ox + xi * step, oz + zi * step, h, normal.y)
+	# Skirts: a strip hanging down from each edge hides cracks between chunks of different detail.
+	var edges := _edge_indices(n)
 	var indices := PackedInt32Array()
-	indices.resize((n - 1) * (n - 1) * 6)
+	indices.resize(QUADS * QUADS * 6 + 4 * QUADS * 12)
 	var k := 0
-	for zi in n - 1:
-		for xi in n - 1:
+	for zi in QUADS:
+		for xi in QUADS:
 			var a := zi * n + xi
 			var b := a + 1
 			var c := a + n
@@ -128,16 +283,53 @@ func _build_mesh() -> ArrayMesh:
 			indices[k + 4] = d
 			indices[k + 5] = c
 			k += 6
-
+	for e in 4:
+		var edge: Array = edges[e]
+		var base := n * n + e * n
+		for j in n:
+			var src: int = edge[j]
+			verts[base + j] = verts[src] - Vector3(0, skirt, 0)
+			normals[base + j] = normals[src]
+			colors[base + j] = colors[src]
+		for j in QUADS:
+			var a: int = edge[j]
+			var b: int = edge[j + 1]
+			# Both windings, so the skirt shows from either side.
+			for t in [a, base + j, b, b, base + j, base + j + 1, a, b, base + j, b, base + j + 1, base + j]:
+				indices[k] = t
+				k += 1
+	indices.resize(k)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
+	return arrays
+
+
+## Vertex indices along the four edges, each running so its skirt faces outward.
+static func _edge_indices(n: int) -> Array:
+	var north: Array = []
+	var south: Array = []
+	var west: Array = []
+	var east: Array = []
+	for j in n:
+		north.append(j)  # z = 0
+		south.append((n - 1) * n + (n - 1 - j))  # z = max
+		west.append((n - 1 - j) * n)  # x = 0
+		east.append(j * n + n - 1)  # x = max
+	return [north, east, south, west]
+
+
+## The water is one big plane that follows the camera, snapped so its waves don't slide.
+func water_follow(focus: Vector3) -> void:
+	if _water == null:
+		return
+	var span := maxf(view_range * 2.2, 2000.0)
+	(_water.mesh as PlaneMesh).size = Vector2(span, span)
+	var snap := 64.0
+	_water.position = Vector3(floor(focus.x / snap) * snap, water_level, floor(focus.z / snap) * snap)
 
 
 func _add_water() -> void:
