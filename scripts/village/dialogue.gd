@@ -143,6 +143,143 @@ const LINES := {
 		"Something is calling me to {tree}. I have to go and see.",
 		"{tree} spoke to me. Not in words, but I understood.",
 	],
+	# What people say about the chore they're doing. {crop} is the field's crop, {subject} the chore's subject.
+	"task_water_crops": [
+		"The {crop} is gasping. Two buckets now and two more after dinner.",
+		"Ground's cracked like an old pot out here.",
+		"Hand me that bucket. The {crop} won't water itself.",
+		"I pour and the soil drinks it gone. Where's it all going?",
+	],
+	"task_hoe": [
+		"Stones. Every spring this field grows a fresh crop of stones.",
+		"Break the clods now or curse them at harvest.",
+		"Mind my feet, I've only got the two.",
+	],
+	"task_weed": [
+		"Thistles again. They come up faster than the {crop}.",
+		"Pull it by the root or it's back in a week.",
+		"My knees are older than this field.",
+	],
+	"task_sow": [
+		"One for the rook, one for the crow, one to rot and one to grow.",
+		"Seed's thin this year. We'll sow it thin and hope.",
+	],
+	"task_harvest": [
+		"Good heavy ears on this {crop}. We'll eat this winter.",
+		"Get the sheaves in the barn before the reeve comes counting.",
+		"This sickle tears more than it cuts. I'll have the smith look at it.",
+	],
+	"task_scare_birds": [
+		"Off with you! Go and rob the manor's field!",
+		"Crows. Fat, thieving crows, every one of them.",
+	],
+	"task_fell": [
+		"Timber!",
+		"This one's been standing since my grandfather was a boy.",
+		"Watch where it falls. I'm not carrying you home.",
+	],
+	"task_split": [
+		"Split it now and it's dry by first frost.",
+		"Mind the chips, they fly.",
+		"Wood warms you twice. Once when you cut it, once when you burn it.",
+	],
+	"task_charcoal": [
+		"The smith wants wood again. That forge eats more than my children do.",
+	],
+	"task_gather_herbs": [
+		"Yarrow for cuts, feverfew for headaches. The verge is full of it this year.",
+		"Never take the whole patch, or there's none next spring.",
+		"Willow bark for fevers. Remember that, {listener}.",
+	],
+	"task_tend_sick": [
+		"Drink this, {subject}. It tastes foul on purpose.",
+		"Keep the fire low and the shutters closed.",
+		"Rest, {subject}. The cows can wait a day.",
+	],
+	"tend_better": [
+		"There. Your fever's broken, {listener}.",
+		"You'll be up by Sunday, {listener}. Don't overdo it.",
+	],
+	"tended": [
+		"{other} sat with me through the worst of it. Bitter stuff, but it worked.",
+		"I'd be in the churchyard if {other} hadn't come by with that basket of herbs.",
+	],
+	"task_dry_herbs": [
+		"Hang them stalk up and out of the sun.",
+		"The whole house smells of sage now. Better than smoke.",
+	],
+	"task_hammer": [
+		"Hot iron won't wait for anyone.",
+		"Stand back, {listener}. Sparks.",
+		"Three more plowshares, then supper.",
+	],
+	"task_bellows": [
+		"Breathe, you old bag. Breathe.",
+		"I want those coals white, not orange.",
+	],
+	"task_quench": [
+		"Fresh water for the tub. The last lot was more scale than water.",
+	],
+	"task_mend_tools": [
+		"Whoever bent this hoe, it wasn't on a stone.",
+		"Bring it back before it's snapped next time, not after.",
+	],
+	"task_sit": [
+		"Sit with me a while. My knees have done their day's work.",
+		"I watched them dig this well. Nobody believes me.",
+	],
+	"task_stories": [
+		"Sit down and I'll tell you about the winter the wolves came to the church door.",
+		"Before there was a road, this whole valley was one forest. Hush and listen.",
+		"Have I told you how old Wat lost his boot in the bog? He went in after it.",
+	],
+	"task_pray": [
+		"Lord, keep the rain gentle and the reeve kinder.",
+		"I light a candle for my wife every day. She'd laugh at me for it.",
+	],
+	"task_stroll": [
+		"To the end of the street and back. That's my pilgrimage these days.",
+	],
+	"task_play": ["You're it!", "Can't catch me!", "Bet I can throw farther than you."],
+	"task_help_water": [
+		"I can carry it! Look, I'm hardly spilling any.",
+		"Mum said a full bucket, not half.",
+	],
+	"task_chase_sheep": [
+		"Come back, sheep! I only want to ride you!",
+		"That one's called Grumble. He bit me.",
+	],
+	"task_draw_water": [
+		"First bucket of the day is always the coldest.",
+		"This rope's fraying again. Someone tell the reeve.",
+	],
+	"task_tend_garden": [
+		"The cabbages are coming on nicely. The slugs think so too.",
+		"Leeks and onions, mostly. Enough for the pot.",
+	],
+	"task_sweep": [
+		"Mud, mud and more mud. The pig walks it all in.",
+	],
+	"task_sell": [
+		"Needles and good knives! Come and look, looking's free.",
+		"Salt from the coast, cheaper than the lord's man sells it.",
+	],
+	"task_shelter_child": [
+		"Mum says come in before we catch our deaths.",
+		"I wanted to jump in the puddles but they won't let me.",
+	],
+	"task_patrol": [
+		"Quiet street. I'll take it.",
+		"That dog's been watching me all morning.",
+	],
+	"task_mass": [
+		"Hurry, the bell's stopped. Father Aldric hates latecomers.",
+		"Wash your face, it's Sunday.",
+	],
+	"task_shelter": [
+		"Nobody can work in this. Wait under the eaves till it eases.",
+		"Rain on the field is good. Rain down my neck is not.",
+	],
 }
 
 const REPLIES := {
@@ -150,6 +287,7 @@ const REPLIES := {
 	"disagree": ["I don't see it that way.", "You've been in the sun too long.", "Hmph. If you say so."],
 	"fear": ["Hush! It might hear you.", "Don't talk about it."],
 	"love": ["Bless that tree.", "It's been good to us."],
+	"work": ["Back to it, then.", "Don't let me hold you up.", "Better you than me.", "Save some for tomorrow."],
 }
 
 
@@ -180,6 +318,8 @@ static func pick_topic(v: Villager, village, now: float, rng: RandomNumberGenera
 		return m["type"]
 	if v.hunger > 0.6:
 		return "hungry"
+	if v.task != "" and LINES.has("task_" + v.task) and rng.randf() < 0.5:
+		return task_topic(v)
 	if village.knows_tree and rng.randf() < 0.5:
 		if v.love > 0.6:
 			return "adore"
@@ -188,11 +328,21 @@ static func pick_topic(v: Villager, village, now: float, rng: RandomNumberGenera
 		if v.love < 0.18:
 			return "resent"
 	var r := rng.randf()
+	if v.job == Villager.Job.CHILD and r >= 0.45:
+		r = 0.0  # Children talk about their games, not the reeve.
 	if r < 0.45:
 		return "job_" + v.job_name()
 	if r < 0.7 and (v.spouse >= 0 or not v.children.is_empty()):
 		return "family"
 	return "gossip"
+
+
+## The line set for what `v` is doing. Children get their own where adults' lines wouldn't fit.
+static func task_topic(v: Villager) -> String:
+	var topic := "task_" + v.task
+	if v.job == Villager.Job.CHILD and LINES.has(topic + "_child"):
+		return topic + "_child"
+	return topic
 
 
 static func line(v: Villager, topic: String, village, rng: RandomNumberGenerator, listener: Villager = null) -> String:
@@ -214,12 +364,15 @@ static func line(v: Villager, topic: String, village, rng: RandomNumberGenerator
 		"tree": tree_name(v), "village": WorldLayout.VILLAGE_NAME, "other": other,
 		"spouse": spouse_name, "child": child_name,
 		"listener": listener.first_name if listener else "friend",
+		"crop": v.task_subject if v.task_subject != "" else "barley", "subject": v.task_subject,
 	})
 	return out.left(1).to_upper() + out.substr(1)
 
 
 static func reply(listener: Villager, topic: String, rng: RandomNumberGenerator) -> String:
 	var kind := "agree" if rng.randf() < 0.6 else "disagree"
+	if topic.begins_with("task_") and rng.randf() < 0.6:
+		kind = "work"
 	if topic in ["adore", "fruit", "healed", "healed_other"] and listener.fear > listener.love:
 		kind = "fear"
 	elif topic in ["resent", "chop", "afraid", "writhe"] and listener.love > 0.6:

@@ -223,6 +223,8 @@ func _activity_words(v: Villager) -> String:
 		"home":
 			return "at home" if v.inside else "heading home"
 		"work":
+			if v.task != "":
+				return Chores.describe(v)
 			return "playing" if v.job == Villager.Job.CHILD else "working"
 		"gather":
 			return "chatting by the well"

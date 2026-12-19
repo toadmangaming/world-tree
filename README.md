@@ -93,6 +93,13 @@ At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It
 - Love or fear high enough, and people bring offerings: buckets of water and compost.
 - Love low and fear low, and a woodcutter may come with an axe. Writhe to drive them off.
 - What people say comes from their real state: their job, family, hunger, sickness and what they've seen.
+- Villagers work through real chores and act them out. Farmers haul buckets from the well to whichever field is
+  driest, and the water really goes into the soil. They also hoe, weed, sow, cut sheaves for the barn and chase
+  crows. Woodcutters fell trees, split firewood and carry logs to the forge. The smith hammers, works the bellows
+  and mends hoes. Herbalists pick herbs along the road and visit the sick, which helps them get better. Elders sit
+  by the well, tell the children stories and pray. Children play tag, chase the sheep and help fetch water. Most
+  adults start the day drawing water, sweeping or weeding the croft garden, farmers shelter in the barn when it
+  rains, and on Sunday morning the bell rings and the village goes to mass. People talk about the job in hand.
 
 ## Tests
 
@@ -117,6 +124,14 @@ that the caravan comes after the tree reaches 4 m, that Thornwick is discovered 
 long one simulation step takes, since 10x speed runs ten of them per frame.
 
 ```
+godot --headless --path . --script res://tests/chores_test.gd
+```
+
+Plays a week of village life and prints which chores each trade did and a sample of what they said. Fails if
+farmers never water or hoe, woodcutters never fell, the smith never hammers, children never play, fewer than 60%
+go to Sunday mass, anyone gets stuck for half a day, or anyone walks into water.
+
+```
 godot --path . --rendering-driver opengl3 --script res://tests/model_gallery.gd -- <out_dir>
 ```
 
@@ -139,6 +154,7 @@ and draw-call count. Needs a window (or `xvfb-run` on Linux).
 | `scripts/world_layout.gd` | Where things are: map size, the road, the village position and discovery distance |
 | `scripts/village/village.gd` | Village layout, villager routines, food, feelings and tree powers |
 | `scripts/village/villager.gd`, `villager_view.gd` | One person's data, and their body and speech bubble |
+| `scripts/village/chores.gd` | Picks each villager's next chore from their trade, the hour, the weather and what needs doing |
 | `scripts/village/dialogue.gd`, `names.gd` | What people say, built from their state and memories |
 | `scripts/village/village_builder.gd` | Houses, well, forge, fields and paths |
 | `scripts/save_game.gd` | Save and load to `user://save.json` |
