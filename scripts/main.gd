@@ -1,6 +1,6 @@
 extends Node3D
-## Phase 0 seed prototype: a seed in a valley that grows by steering its roots
-## toward water and nutrients. Builds the whole scene in code.
+## World Tree, Phase 1: a seed in the wild grows by steering its roots toward water and
+## nutrients, then discovers the village of Thornwick. Builds the whole scene in code.
 
 const WORLD_SIZE := 200.0
 const WORLD_SEED := 1337
@@ -11,6 +11,10 @@ const ROOT_COST_PER_M := 1.2  ## Energy per meter of new root.
 const MAX_STROKE := 10.0  ## Longest root you can grow in one drag, in meters.
 const WATER_RATE := 0.06  ## Water per meter of root per second.
 const NUTRIENT_RATE := 0.03
+const FRUIT_COST := Vector2(25.0, 4.0)  ## Energy, water.
+const HEAL_COST := 20.0
+const WRITHE_COST := 15.0
+const POWER_COOLDOWN := 6.0
 
 var soil: Soil
 var tree: TreeState
@@ -19,6 +23,7 @@ var roots: RootNetwork
 var tree_visual: TreeVisual
 var rig: CameraRig
 var hud: Hud
+var village: Village
 var root_view := false
 var sim_time := 0.0
 var raining := false
@@ -32,6 +37,8 @@ var _drag_from := -1
 var _overlay := MeshInstance3D.new()
 var _overlay_mesh := ImmediateMesh.new()
 var _overlay_material := StandardMaterial3D.new()
+var _power_cooldown := 0.0
+var _follow := false
 
 
 func _ready() -> void:
@@ -56,6 +63,12 @@ func _ready() -> void:
 	roots = RootNetwork.new()
 	add_child(roots)
 	roots.setup(soil, height_at)
+
+	village = Village.new()
+	add_child(village)
+	village.setup(self, soil, tree, roots, height_at, WORLD_SEED)
+	village.discovered_village.connect(_on_village_discovered)
+	village.message.connect(func(text: String): hud.add_message(text))
 
 	rig = CameraRig.new()
 	rig.height_at = height_at
@@ -91,7 +104,15 @@ func sim_step(delta: float) -> void:
 	tree.water += taken.x
 	tree.nutrients += taken.y
 	soil.regen(delta, raining)
+	village.sim_step(delta, sim_time, hour(), raining)
 	tree.step(delta, daylight())
+	_power_cooldown -= delta
+
+
+## Time of day, 0 to 24. The game starts at dawn.
+func hour() -> float:
+	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)
+	return fmod(phase * 24.0 + 6.0, 24.0)
 
 
 ## 0 at night, 1 at noon. Rain dims it.
@@ -141,6 +162,13 @@ func _process(delta: float) -> void:
 	_rain.emitting = raining and not root_view
 	_rain.position = rig.target + Vector3(0, 18, 0)
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
+	hud.refresh_village(village, hour())
+	hud.show_villager(village, village.selected)
+	village.refresh_views(delta)
+	rig.bounds = 80.0 if village.discovered else maxf(18.0, tree.sense_radius() + 8.0)
+	if _follow and village.selected >= 0:
+		var v := village.villagers[village.selected]
+		rig.target = rig.target.lerp(v.pos, clampf(delta * 4.0, 0.0, 1.0))
 	if root_view:
 		_soil_refresh -= delta
 		if _soil_refresh <= 0.0:
@@ -160,6 +188,28 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			KEY_G:
 				tree.auto_grow = not tree.auto_grow
+			KEY_1:
+				use_power("fruit")
+			KEY_2:
+				use_power("heal")
+			KEY_3:
+				use_power("writhe")
+			KEY_F:
+				_follow = not _follow and village.selected >= 0
+			KEY_ESCAPE:
+				village.selected = -1
+				_follow = false
+			KEY_S:
+				if event.ctrl_pressed:
+					hud.add_message("Game saved" if SaveGame.save(self) else "Could not save")
+			KEY_L:
+				if event.ctrl_pressed:
+					if SaveGame.load_into(self):
+						hud.add_message("Game loaded")
+						if village.discovered:
+							_on_village_discovered(false)
+					else:
+						hud.add_message("No save found")
 	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var p = rig.screen_to_ground(event.position)
 		if event.pressed:
@@ -170,8 +220,62 @@ func _unhandled_input(event: InputEvent) -> void:
 				if added <= 0.0 and tree.energy < ROOT_COST_PER_M:
 					hud.show_banner("Not enough energy for roots")
 			_drag_from = -1
+	elif not root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var p = rig.screen_to_ground(event.position)
+		if p != null:
+			village.selected = village.pick(p, 1.0 + rig.distance * 0.03)
+			if village.selected < 0:
+				_follow = false
 	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_drag_from = -1
+
+
+## Tree powers. Returns true if the power was used.
+func use_power(power: String) -> bool:
+	if _power_cooldown > 0.0:
+		hud.add_message("Your strength is gathering...")
+		return false
+	match power:
+		"fruit":
+			if not village.discovered:
+				hud.add_message("No one is near enough to eat your fruit yet")
+				return false
+			if tree.height < 2.0:
+				hud.add_message("You are too small to bear fruit (2 m)")
+				return false
+			if tree.energy < FRUIT_COST.x or tree.water < FRUIT_COST.y:
+				hud.add_message("Bearing fruit needs %d energy and %d water" % [FRUIT_COST.x, FRUIT_COST.y])
+				return false
+			tree.energy -= FRUIT_COST.x
+			tree.water -= FRUIT_COST.y
+			village.bear_fruit()
+			hud.add_message("Your branches hang heavy with fruit. Thornwick eats well.")
+		"heal":
+			if village.selected < 0:
+				hud.add_message("Click a person first, then press 2 to heal them")
+				return false
+			if tree.energy < HEAL_COST:
+				hud.add_message("Healing needs %d energy" % HEAL_COST)
+				return false
+			tree.energy -= HEAL_COST
+			var v := village.villagers[village.selected]
+			var cured := village.heal(village.selected)
+			hud.add_message("You drew the sickness out of %s" % v.first_name if cured else "You soothed %s" % v.first_name)
+		"writhe":
+			if tree.energy < WRITHE_COST:
+				hud.add_message("Writhing needs %d energy" % WRITHE_COST)
+				return false
+			tree.energy -= WRITHE_COST
+			var n := village.writhe()
+			hud.add_message("Your roots heave the earth. %d people saw it." % n if n > 0 else "Your roots heave the earth. No one saw.")
+	_power_cooldown = POWER_COOLDOWN
+	return true
+
+
+func _on_village_discovered(announce: bool = true) -> void:
+	if announce:
+		hud.show_banner("You sense voices beyond the trees\nThe village of %s" % WorldLayout.VILLAGE_NAME)
+		hud.add_message("Pan east to see Thornwick. Click a villager to listen in.")
 
 
 func _clamp_to_reach(target: Vector3) -> Vector3:
@@ -224,8 +328,8 @@ func _draw_overlay() -> void:
 
 func _on_stage_changed(stage_index: int) -> void:
 	var text := "You are now a %s" % tree.stage_name(stage_index)
-	if stage_index == TreeState.GOAL_STAGE:
-		text += "\nPhase 0 goal reached!"
+	if stage_index == 2:
+		text += "\nYou can now bear fruit (1)"
 	hud.show_banner(text)
 	rig.zoom_to(maxf(rig.distance, tree.height * 3.0 + 6.0))
 

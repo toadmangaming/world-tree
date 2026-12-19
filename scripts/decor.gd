@@ -4,6 +4,7 @@ extends Node3D
 ## The forest trees are much taller than the seed, which gives the player a sense of scale.
 
 var _rng := RandomNumberGenerator.new()
+var _village_clearance := 0.0  ## No decor this close to the village center.
 
 
 func build(height_at: Callable, world_seed: int, water_level: float) -> void:
@@ -37,7 +38,8 @@ func _scatter(height_at: Callable, water_level: float, min_r: float, max_r: floa
 		var x := cos(a) * r
 		var z := sin(a) * r
 		var y: float = height_at.call(x, z)
-		if y > water_level + 0.15:
+		var keep_out := _village_clearance
+		if y > water_level + 0.15 and WorldLayout.village_distance(Vector3(x, 0, z)) > keep_out:
 			return Vector3(x, y, z)
 	return Vector3(0, -1000, 0)
 
@@ -51,6 +53,7 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 	blade.rings = 1
 	blade.material = _material(Color.WHITE, 1.0)
 	var count := 24000
+	_village_clearance = 12.0
 	var mm := _make_multimesh(blade, count)
 	for i in count:
 		# Denser near the clearing, where the camera spends the early game.
@@ -73,6 +76,7 @@ func _add_rocks(height_at: Callable, water_level: float) -> void:
 	rock.rings = 4
 	rock.material = _material(Color.WHITE, 1.0)
 	var count := 220
+	_village_clearance = WorldLayout.VILLAGE_RADIUS
 	var mm := _make_multimesh(rock, count)
 	for i in count:
 		var p := _scatter(height_at, water_level, 3.0, 95.0)
@@ -100,6 +104,7 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 	trunk.radial_segments = 6
 	trunk.material = _material(Color(0.33, 0.24, 0.17), 1.0)
 	var count := 260
+	_village_clearance = WorldLayout.VILLAGE_RADIUS + 3.0
 	var crowns := _make_multimesh(crown, count)
 	var trunks := _make_multimesh(trunk, count)
 	for i in count:

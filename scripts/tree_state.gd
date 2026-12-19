@@ -11,7 +11,7 @@ const STAGES := [
 	{"name": "Young Tree", "height": 12.0},
 	{"name": "Elder Tree", "height": 30.0},
 ]
-const GOAL_STAGE := 2  ## Phase 0 goal: reach Sapling.
+const GOAL_STAGE := 2  ## First goal shown to the player: reach Sapling.
 
 var height := 0.3
 var energy := 12.0
@@ -40,6 +40,11 @@ func nutrient_cap() -> float:
 
 func root_reach() -> float:
 	return 4.0 + height * 4.0
+
+
+## How far the tree can sense the world around it. Grows with roots and height.
+func sense_radius() -> float:
+	return root_reach() * 1.3 + height * 1.5
 
 
 func water_need_per_sec() -> float:

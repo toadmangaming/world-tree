@@ -13,6 +13,7 @@ var _mesh_instance := MeshInstance3D.new()
 var _surface_material := StandardMaterial3D.new()
 var _root_material := ShaderMaterial.new()
 var _water: MeshInstance3D
+var _plateau := NAN
 
 
 func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> void:
@@ -36,6 +37,17 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 
 
 func height_at(x: float, z: float) -> float:
+	var h := _raw_height(x, z)
+	var dv := Vector2(x - WorldLayout.VILLAGE_CENTER.x, z - WorldLayout.VILLAGE_CENTER.z).length()
+	if dv < WorldLayout.VILLAGE_RADIUS + 10.0:
+		# Flatten a plateau for the village so houses sit level.
+		if is_nan(_plateau):
+			_plateau = maxf(_raw_height(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
+		h = lerpf(_plateau, h, smoothstep(WorldLayout.VILLAGE_RADIUS, WorldLayout.VILLAGE_RADIUS + 10.0, dv))
+	return h
+
+
+func _raw_height(x: float, z: float) -> float:
 	var d := Vector2(x, z).length()
 	var base := _noise.get_noise_2d(x, z) * 3.2 + _detail.get_noise_2d(x, z) * 0.35
 	var flat := smoothstep(4.0, 18.0, d)  # a gentle clearing where the seed lands
@@ -86,6 +98,8 @@ func _build_mesh() -> ArrayMesh:
 			c = c.lerp(dirt, smoothstep(0.08, 0.25, slope))
 			c = c.lerp(rock, smoothstep(0.25, 0.45, slope))
 			c = c.lerp(sand, 1.0 - smoothstep(water_level, water_level + 0.5, h))
+			var dv := WorldLayout.village_distance(Vector3(x, 0, z))
+			c = c.lerp(Color(0.47, 0.43, 0.29), (1.0 - smoothstep(7.0, 17.0, dv)) * 0.55)
 			colors[i] = c
 
 	var indices := PackedInt32Array()

@@ -27,13 +27,24 @@ func _process(_delta: float) -> bool:
 			if t >= next_root:
 				next_root = t + 4.0
 				Bot.maybe_grow_root(_main, _main.tree, _main.soil, _main.roots)
+			if int(t * 10) % 300 == 0 and _main.village.discovered:
+				_main.use_power("fruit")
 		_main.process_mode = Node.PROCESS_MODE_DISABLED
 		_main.process_mode = Node.PROCESS_MODE_INHERIT
 		var h: float = _main.tree.height
+		var vil: Village = _main.village
+		var pick := -1
+		for v in vil.villagers:
+			if not v.inside and WorldLayout.village_distance(v.pos) < 12.0 and not v.transcript.is_empty():
+				pick = v.id
+				break
+		vil.selected = pick
 		_shots = [
-			["surface_close", false, h * 2.2 + 5.0, -40.0],
-			["surface_wide", false, h * 6.0 + 30.0, -55.0],
-			["roots", true, h * 3.5 + 14.0, -70.0],
+			["village", false, 30.0, -50.0, WorldLayout.VILLAGE_CENTER],
+			["village_close", false, 14.0, -40.0, vil.villagers[maxi(pick, 0)].pos],
+			["surface_close", false, h * 2.2 + 5.0, -40.0, Vector3.ZERO],
+			["surface_wide", false, h * 6.0 + 30.0, -55.0, Vector3.ZERO],
+			["roots", true, h * 3.5 + 14.0, -70.0, Vector3.ZERO],
 		]
 	if _frame >= 4 and not _shots.is_empty():
 		var phase := (_frame - 4) % 30
@@ -43,6 +54,7 @@ func _process(_delta: float) -> bool:
 			_main.rig.zoom_to(shot[2])
 			_main.rig.distance = shot[2]
 			_main.rig.pitch = deg_to_rad(shot[3])
+			_main.rig.target = shot[4]
 		elif phase == 29:
 			var args := OS.get_cmdline_user_args()
 			var out := args[1] if args.size() > 1 else "user://"

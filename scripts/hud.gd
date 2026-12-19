@@ -12,6 +12,11 @@ var _help := Label.new()
 var _banner := Label.new()
 var _hint := Label.new()
 var _banner_time := 0.0
+var _village := Label.new()
+var _inspector := PanelContainer.new()
+var _inspector_text := RichTextLabel.new()
+var _log := Label.new()
+var _log_lines: Array = []  ## [[text, seconds_left]]
 
 
 func _ready() -> void:
@@ -50,9 +55,37 @@ func _ready() -> void:
 		box.add_child(bar)
 	_status.add_theme_font_size_override("font_size", 13)
 	box.add_child(_status)
+	_village.add_theme_font_size_override("font_size", 13)
+	_village.add_theme_color_override("font_color", Color(0.95, 0.85, 0.65))
+	box.add_child(_village)
 
-	_help.text = "Tab  surface / root view     Root view: drag from a root to grow it\n" \
-		+ "WASD pan   Wheel zoom   Q/E or right-drag rotate   G toggle auto-grow"
+	var inspector_style := style.duplicate()
+	_inspector.add_theme_stylebox_override("panel", inspector_style)
+	_inspector.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_inspector.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_inspector.position = Vector2(-16, 16)
+	_inspector.custom_minimum_size = Vector2(380, 0)
+	_inspector.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspector_text.bbcode_enabled = true
+	_inspector_text.fit_content = true
+	_inspector_text.scroll_active = false
+	_inspector_text.custom_minimum_size = Vector2(360, 0)
+	_inspector_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspector_text.add_theme_font_size_override("normal_font_size", 14)
+	_inspector.add_child(_inspector_text)
+	_inspector.visible = false
+	add_child(_inspector)
+
+	_log.add_theme_font_size_override("font_size", 15)
+	_log.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_log.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_log.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_log.position = Vector2(18, -110)
+	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_log)
+
+	_help.text = "Tab  surface / root view     Root view: drag from a root to grow it     Click a person to listen in (F follow)\n" \
+		+ "1 Bear fruit   2 Heal selected   3 Writhe roots     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -102,6 +135,76 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	_status.text = "\n".join(lines)
 
 
+func refresh_village(village: Village, hour: float) -> void:
+	var clock := "%02d:%02d" % [int(hour), int(fmod(hour, 1.0) * 60.0)]
+	if not village.discovered:
+		_village.text = "%s   ·   The wild. Something lies beyond your senses." % clock
+		return
+	_village.text = "%s   ·   %s: %d people, food for %.1f days\nTheir love %d%%   ·   their fear %d%%" % [
+		clock, WorldLayout.VILLAGE_NAME, village.villagers.size(), village.days_of_food(),
+		int(village.average_love() * 100.0), int(village.average_fear() * 100.0)]
+
+
+func show_villager(village: Village, index: int) -> void:
+	_inspector.visible = index >= 0
+	if index < 0:
+		return
+	var v := village.villagers[index]
+	var lines := PackedStringArray()
+	lines.append("[b][font_size=20]%s[/font_size][/b]" % v.full_name())
+	var family := PackedStringArray()
+	if v.spouse >= 0:
+		family.append("married to %s" % village.villagers[v.spouse].first_name)
+	if not v.children.is_empty():
+		var names := PackedStringArray()
+		for c in v.children:
+			names.append(village.villagers[c].first_name)
+		family.append("parent of %s" % ", ".join(names))
+	lines.append("%s, age %d, %s%s" % [v.job_name().capitalize(), v.age, ", ".join(v.traits),
+		("" if family.is_empty() else ". " + "; ".join(family))])
+	lines.append("Doing: %s%s" % [_activity_words(v), "  [color=#ff8866](sick)[/color]" if v.sick else ""])
+	lines.append("Love [color=#9be37a]%d%%[/color]   Fear [color=#e38a7a]%d%%[/color]   Hunger %d%%   Health %d%%" % [
+		int(v.love * 100), int(v.fear * 100), int(v.hunger * 100), int(v.health * 100)])
+	lines.append("Calls you: [i]%s[/i]" % Dialogue.tree_name(v))
+	lines.append("")
+	lines.append("[b]Overheard[/b]")
+	if v.transcript.is_empty():
+		lines.append("[color=#aaaaaa]Nothing yet. Keep listening.[/color]")
+	for t in v.transcript:
+		lines.append("[color=#e8e2cc]%s[/color]" % t)
+	_inspector_text.text = "\n".join(lines)
+
+
+func _activity_words(v: Villager) -> String:
+	match v.activity:
+		"home":
+			return "at home" if v.inside else "heading home"
+		"work":
+			return "playing" if v.job == Villager.Job.CHILD else "working"
+		"gather":
+			return "chatting by the well"
+		"to_tree":
+			return {"offering": "bringing you %s" % v.carrying, "chop": "coming to chop you down",
+				"wander": "walking toward you", "visit": "coming to look at you"}.get(v.errand, "walking to you")
+		"at_tree":
+			return "standing beneath you"
+		"chop":
+			return "chopping your trunk!"
+		"return":
+			return "walking home"
+		"flee":
+			return "running away"
+		"wander", "wander_village":
+			return "wandering"
+	return v.activity
+
+
+func add_message(text: String) -> void:
+	_log_lines.append([text, 8.0])
+	if _log_lines.size() > 5:
+		_log_lines.pop_front()
+
+
 func show_banner(text: String) -> void:
 	_banner.text = text
 	_banner.modulate.a = 1.0
@@ -116,6 +219,13 @@ func show_hint(text: String, screen_pos: Vector2, color: Color) -> void:
 
 
 func _process(delta: float) -> void:
+	for entry in _log_lines:
+		entry[1] -= delta
+	_log_lines = _log_lines.filter(func(e): return e[1] > 0.0)
+	var texts := PackedStringArray()
+	for entry in _log_lines:
+		texts.append(entry[0])
+	_log.text = "\n".join(texts)
 	if _banner_time > 0.0:
 		_banner_time -= delta
 		_banner.modulate.a = clampf(_banner_time, 0.0, 1.0)

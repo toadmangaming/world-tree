@@ -79,6 +79,23 @@ func add_stroke(from_index: int, target: Vector3, max_length: float) -> float:
 	return length
 
 
+## Replaces the whole network, for loading a save.
+func load_points(new_points: PackedVector3Array, new_parents: PackedInt32Array) -> void:
+	points = new_points
+	parents = new_parents
+	cell_lengths.clear()
+	total_length = 0.0
+	for i in range(1, points.size()):
+		var a := points[parents[i]]
+		var b := points[i]
+		var seg_len := a.distance_to(b)
+		var cell := _soil.index_at((a + b) * 0.5)
+		if cell >= 0:
+			cell_lengths[cell] = cell_lengths.get(cell, 0.0) + seg_len
+		total_length += seg_len
+	_rebuild_mesh()
+
+
 func _depth_at(x: float, z: float) -> float:
 	return _height_at.call(x, z) - DEPTH
 
