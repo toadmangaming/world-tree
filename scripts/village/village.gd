@@ -21,7 +21,8 @@ const MAX_TRIPS := 3  ## Villagers on the way to the tree at once.
 const WATER_LEVEL := -0.6  ## Matches Terrain.water_level; people keep their feet above it.
 const CARAVAN_SPEED := 1.3
 const CARAVAN_STOP := 45.0  ## Seconds the caravan stops to look at the tree.
-const CARAVAN_STAGE := 2  ## Tree stage (Sapling, 4 m) that brings the caravan.
+const CARAVAN_STAGE := 2
+const BUCKET_WATER := 6.0  ## Soil water one bucket adds around where it's poured.  ## Tree stage (Sapling, 4 m) that brings the caravan.
 
 var villagers: Array[Villager] = []
 var views: Array[VillagerView] = []
@@ -33,6 +34,9 @@ var alehouse_pos := Vector3.ZERO
 var pond_pos := Vector3(INF, 0, INF)
 var church_pos := Vector3.ZERO
 var manor_pos := Vector3.ZERO
+var barn_door := Vector3.ZERO
+var woods_pos := Vector3.ZERO  ## Where the woodcutters fell timber.
+var sheep_spots: Array = []
 var structures: Array = []  ## [{node, points}] shown once any point is perceived.
 var offerings_made := 0
 var food := 0.0
@@ -58,6 +62,8 @@ var _view_refresh := 0.0
 var _time := 0.0
 var _was_raining := false
 var _fields_hurt_reported := -1000.0
+var _raining := false
+var _bell_day := -1
 
 
 func setup(main: Node, soil: Soil, tree: TreeState, roots: RootNetwork, height_at: Callable, world_seed: int,
@@ -140,8 +146,9 @@ func _build_layout() -> void:
 		var e := WorldLayout.village_point(u + 4.2, side * 5.0)
 		fence_segments.append_array([[a, b], [b, c], [c, e]])
 		var garden := VillageBuilder.garden(Vector2(6.0, 5.0), _rng)
-		_place(garden, ground(WorldLayout.village_point(u, (near + back) * 0.5 - side * 3.0)),
-			Basis(d, Vector3.UP, -north), 3.0)
+		var garden_at := ground(WorldLayout.village_point(u, (near + back) * 0.5 - side * 3.0))
+		_place(garden, garden_at, Basis(d, Vector3.UP, -north), 3.0)
+		houses[houses.size() - 1]["garden"] = garden_at
 
 	# The smithy, on the south side of the street.
 	var smithy := VillageBuilder.smithy(_rng)
@@ -159,7 +166,10 @@ func _build_layout() -> void:
 	var manor_at := ground(WorldLayout.village_point(6.0, -27.0))
 	manor_pos = ground(manor_at + north * 4.6)
 	_place(VillageBuilder.manor(), manor_at, Basis(-d, Vector3.UP, north), 8.0)
-	_place(VillageBuilder.barn(_rng), ground(WorldLayout.village_point(-14.0, -30.0)), Basis(-d, Vector3.UP, north), 7.0)
+	var barn_at := ground(WorldLayout.village_point(-14.0, -30.0))
+	_place(VillageBuilder.barn(_rng), barn_at, Basis(-d, Vector3.UP, north), 7.0)
+	barn_door = ground(barn_at + north * 4.8)
+	woods_pos = ground(WorldLayout.village_point(-10.0, 66.0))
 	_place(_lane([WorldLayout.village_point(0.0, 0.0), WorldLayout.village_point(1.5, -22.0)]), Vector3.ZERO,
 		Basis.IDENTITY, 0.0, [WorldLayout.village_point(0.5, -11.0)])
 	_place(_lane([WorldLayout.village_point(0.0, 0.0), WorldLayout.village_point(-2.0, 23.0)]), Vector3.ZERO,
@@ -217,6 +227,7 @@ func _add_field(u0: float, v0: float, size: Vector2, side: float, fallow: bool) 
 		for i in 9:
 			flock.append(ground(origin + u * _rng.randf_range(2.0, size.x - 2.0) + v * _rng.randf_range(2.0, size.y - 2.0)))
 		_place(VillageBuilder.sheep(flock, _rng), Vector3.ZERO, Basis.IDENTITY, 0.0, flock)
+		sheep_spots = flock
 		return
 	fields.append({"center": center, "origin": origin, "u": u, "v": v, "size": size, "cells": cells.keys(),
 		"node": built["node"], "material": built["material"], "health": 1.0})
@@ -356,6 +367,7 @@ func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void
 	if raining and not _was_raining:
 		broadcast("rain", Vector3.ZERO, INF, "")
 	_was_raining = raining
+	_raining = raining
 	var sk := _tree.skills
 	_feeling_skills = sk.has("kindly_shade") or sk.has("dread_presence") or sk.has("evo_sun") or sk.has("evo_death")
 	var trips := 0
@@ -507,12 +519,101 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 			_go(v, "gather", _around(spot, 1.5, 5.0))
 		_maybe_talk(v)
 		return 0
-	if v.activity != "work" or (v.pos.distance_to(v.target) < 0.3 and _rng.randf() < 0.25):
-		_go(v, "work", _work_spot(v))
-	elif _rng.randf() < 0.05 and v.speak_cooldown <= 0.0:
-		v.say(Dialogue.line(v, Dialogue.pick_topic(v, self, _time, _rng), self, _rng))
-		v.speak_cooldown = 20.0
+	if v.activity == "work" and not v.plan.is_empty():
+		# Busy. Now and then they say something about it, or about whatever is on their mind.
+		if v.doing and v.speak_cooldown <= 0.0 and _rng.randf() < 0.06:
+			v.say(Dialogue.line(v, Dialogue.pick_topic(v, self, _time, _rng), self, _rng))
+			v.speak_cooldown = 18.0
+		elif _rng.randf() < 0.15:
+			_maybe_talk(v)
+		return 0
+	_start_chore(v, hour)
 	return 0
+
+
+func day_number() -> int:
+	return int(_time / _main.DAY_LENGTH + 0.02)
+
+
+func _start_chore(v: Villager, hour: float) -> void:
+	var day := day_number()
+	var chore := Chores.plan(v, self, hour, day, _raining, _rng)
+	var steps: Array = chore["steps"]
+	if steps.is_empty():
+		return
+	if chore["task"] == "mass" and _bell_day != day:
+		_bell_day = day
+		if discovered:
+			message.emit("The church bell is ringing in Thornwick. It's Sunday, and the village is going to mass.")
+	_go(v, "work", steps[0]["at"])
+	v.task = chore["task"]
+	v.task_subject = chore["subject"]
+	v.plan = steps
+	v.prop = steps[0]["prop"]
+	v.doing = false
+	# Say what they're off to do, some of the time.
+	if v.speak_cooldown <= 0.0 and _rng.randf() < 0.3:
+		v.say(Dialogue.line(v, Dialogue.task_topic(v), self, _rng))
+		v.speak_cooldown = 14.0
+
+
+## Works through the current step of a chore once they've walked to it.
+func _work_step(v: Villager, delta: float) -> void:
+	if v.plan.is_empty():
+		v.task = ""
+		v.pose = ""
+		v.prop = ""
+		return
+	var step: Dictionary = v.plan[0]
+	if not v.doing:
+		v.doing = true
+		v.pose = step["pose"]
+		v.activity_time = step["time"]
+		return
+	v.activity_time -= delta
+	if v.activity_time > 0.0:
+		return
+	v.doing = false
+	v.pose = ""
+	_chore_effect(v, step["effect"])
+	v.plan.pop_front()
+	if v.plan.is_empty():
+		v.task = ""
+		v.prop = ""
+		return
+	var next: Dictionary = v.plan[0]
+	v.prop = next["prop"]
+	v.waypoints = _route(v.pos, next["at"])
+	v.target = v.waypoints.pop_front()
+
+
+## What a finished step changes in the world.
+func _chore_effect(v: Villager, effect: String) -> void:
+	if effect == "":
+		return
+	var parts := effect.split(":")
+	match parts[0]:
+		"water":
+			# A bucket soaks the ground around where it's poured.
+			var c := _soil.index_at(v.pos)
+			if c < 0:
+				return
+			var n := _soil.cells
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var i := c + dy * n + dx
+					if i >= 0 and i < _soil.water.size():
+						_soil.water[i] = minf(_soil.water[i] + BUCKET_WATER / 9.0, _soil.water_cap[i])
+		"tend":
+			var p := villagers[int(parts[1])]
+			if p.sick:
+				p.health = minf(p.health + 0.2, 1.0)
+				if _rng.randf() < 0.3:
+					p.sick = false
+					v.say(Dialogue.line(v, "tend_better", self, _rng, p))
+			p.remember("tended", _time, v.first_name)
+		"herbs":
+			v.remember("herbs", _time)
 
 
 func _update_caravan(delta: float) -> void:
@@ -600,6 +701,10 @@ func _act(v: Villager, delta: float) -> void:
 	var speed := RUN_SPEED if v.activity == "flee" else WALK_SPEED * (0.7 if v.job == Villager.Job.ELDER else 1.0)
 	if v.activity == "caravan":
 		speed = CARAVAN_SPEED * 2.5  # Keep up with the wagon.
+	elif v.task in ["play", "chase_sheep"]:
+		speed = RUN_SPEED * 0.8
+	elif v.prop in ["bucket", "logs", "sheaf"] and not v.plan.is_empty() and v.plan[0]["pose"] != "draw":
+		speed *= 0.8  # Laden.
 	var to := v.target - v.pos
 	var flat := Vector2(to.x, to.z)
 	if flat.length() > 0.05:
@@ -613,6 +718,8 @@ func _act(v: Villager, delta: float) -> void:
 	match v.activity:
 		"home":
 			v.inside = true
+		"work":
+			_work_step(v, delta)
 		"to_tree":
 			_arrive_at_tree(v)
 		"at_tree":
@@ -686,6 +793,12 @@ func _route(from: Vector3, to: Vector3) -> Array:
 
 
 func _go(v: Villager, activity: String, dest: Vector3) -> void:
+	if activity != "work":
+		v.task = ""
+		v.plan.clear()
+		v.doing = false
+		v.pose = ""
+		v.prop = ""
 	v.activity = activity
 	v.waypoints = _route(v.pos, dest)
 	v.target = v.waypoints.pop_front()
@@ -719,26 +832,93 @@ func _maybe_talk(v: Villager) -> void:
 			return
 
 
-func _work_spot(v: Villager) -> Vector3:
-	match v.job:
-		Villager.Job.FARMER:
-			var f: Dictionary = fields[v.id % fields.size()]
-			var size: Vector2 = f["size"]
-			return ground(f["origin"] + f["u"] * _rng.randf_range(1.0, size.x - 1.0) + f["v"] * _rng.randf_range(1.0, size.y - 1.0))
-		Villager.Job.WOODCUTTER:
-			return _around(WorldLayout.village_point(-10.0, 66.0), 0.0, 12.0)
-		Villager.Job.HERBALIST:
-			# Herbalists gather along the road west of the village.
-			var length := WorldLayout.road_length()
-			return _around(WorldLayout.road_point(_rng.randf_range(length * 0.75, length * 0.93)), 2.0, 8.0)
-		Villager.Job.SMITH:
-			return _around(forge_pos, 1.2, 2.0)
-		Villager.Job.ELDER, Villager.Job.MERCHANT:
-			return _around(well_pos, 1.5, 3.0)
-		Villager.Job.GUARD:
-			return _around(WorldLayout.village_point(_rng.randf_range(-40.0, 30.0), 0.0), 0.0, 2.5)
-		_:
-			return _around(well_pos, 2.0, 9.0)
+# --- Places for chores ------------------------------------------------------------------------
+
+func around(center: Vector3, min_r: float, max_r: float) -> Vector3:
+	return _around(center, min_r, max_r)
+
+
+func street_point(u: float) -> Vector3:
+	return _around(WorldLayout.village_point(u, 0.0), 0.0, 2.0)
+
+
+func field_point(fi: int, rng: RandomNumberGenerator) -> Vector3:
+	var f: Dictionary = fields[fi]
+	var size: Vector2 = f["size"]
+	return ground(f["origin"] + f["u"] * rng.randf_range(1.0, size.x - 1.0) + f["v"] * rng.randf_range(1.0, size.y - 1.0))
+
+
+## The driest of a few spots in the field: where a farmer would pour their bucket.
+func dry_point_in_field(fi: int, rng: RandomNumberGenerator) -> Vector3:
+	var best := field_point(fi, rng)
+	var best_w := INF
+	for i in 6:
+		var p := field_point(fi, rng)
+		var c := _soil.index_at(p)
+		if c >= 0 and _soil.water[c] < best_w:
+			best_w = _soil.water[c]
+			best = p
+	return best
+
+
+## 0 when the field's soil is full of water, 1 when it's bone dry.
+func field_dryness(fi: int) -> float:
+	var f: Dictionary = fields[fi]
+	var w := 0.0
+	var cap := 0.0
+	for cell: int in f["cells"]:
+		w += _soil.water[cell]
+		cap += _soil.water_cap[cell]
+	return 1.0 - w / cap if cap > 0.0 else 0.0
+
+
+func driest_field() -> int:
+	var best := 0
+	for i in fields.size():
+		if field_dryness(i) > field_dryness(best):
+			best = i
+	return best
+
+
+## Where to stand to fill a bucket: at the well, or the pond's edge if that's closer.
+func water_spot(p: Vector3) -> Vector3:
+	if WorldLayout.flat_distance(p, pond_pos) + 3.0 < WorldLayout.flat_distance(p, well_pos):
+		return _around(pond_pos, 3.0, 3.4)
+	return _around(well_pos, 1.1, 1.5)
+
+
+## Herbs grow along the verges of the road west of the village.
+func herb_point(rng: RandomNumberGenerator) -> Vector3:
+	var length := WorldLayout.road_length()
+	return _around(WorldLayout.road_point(rng.randf_range(length * 0.8, length * 0.93)), 2.5, 7.0)
+
+
+func sheep_point(rng: RandomNumberGenerator) -> Vector3:
+	if sheep_spots.is_empty():
+		return _around(well_pos, 2.0, 9.0)
+	return _around(sheep_spots[rng.randi() % sheep_spots.size()], 0.5, 2.5)
+
+
+## The sickest person no other herbalist is already seeing to.
+func sick_needing_care(healer: Villager) -> Villager:
+	var taken := {}
+	for o in villagers:
+		if o != healer and o.task == "tend_sick":
+			taken[o.task_subject] = true
+	var best: Villager = null
+	for o in villagers:
+		if o.sick and o != healer and not taken.has(o.first_name) and o.activity not in ["away", "caravan"]:
+			if best == null or o.health < best.health:
+				best = o
+	return best
+
+
+func children_on_green() -> int:
+	var n := 0
+	for o in villagers:
+		if o.job == Villager.Job.CHILD and o.task == "play":
+			n += 1
+	return n
 
 
 func _around(center: Vector3, min_r: float, max_r: float) -> Vector3:

@@ -31,6 +31,14 @@ var heard := false  ## Near enough to the tree's roots to be overheard.
 var bubble := ""  ## Text shown above their head.
 var bubble_time := 0.0
 var speak_cooldown := 0.0
+var task := ""  ## The chore they're on, from Chores: water_crops, fell, tend_sick...
+var task_subject := ""  ## What the chore is about: a crop, or the sick person's name.
+var plan: Array = []  ## Steps left in the chore: [{at, pose, time, prop, effect}].
+var doing := false  ## At the current step's spot and working on it.
+var pose := ""  ## What the body acts out: hoe, chop, kneel, draw, pour, hammer, sit, pray...
+var prop := ""  ## What they hold: bucket, logs, basket, hoe, sickle, sheaf, sack, broom.
+var last_mass_day := -1
+var chores_day := -1
 
 var love := 0.3
 var fear := 0.08
@@ -99,6 +107,11 @@ func from_dict(d: Dictionary) -> void:
 	pos = Vector3(p[0], p[1], p[2])
 	target = pos
 	waypoints.clear()
+	task = ""
+	plan.clear()
+	doing = false
+	pose = ""
+	prop = ""
 	activity = d.get("activity", "home")
 	errand = d.get("errand", "")
 	inside = d.get("inside", true)
