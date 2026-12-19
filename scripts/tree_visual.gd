@@ -10,8 +10,8 @@ var _shown_height := 0.3
 var _bloom := 0.0  ## Seconds of blossom left.
 var _leaf_tint := Color.WHITE
 const LOOKS := {
-	"": [Color.WHITE, Color.WHITE, Color.BLACK],
-	# Evolved trees drop the natural vertex colours for one strong colour each: [bark, leaves, glow].
+	# [bark, leaves, glow]. The mesh's vertex colours carry only shading, so these give the hues.
+	"": [Color(0.52, 0.39, 0.27), Color(0.33, 0.52, 0.19), Color.BLACK],
 	"evo_death": [Color(0.09, 0.08, 0.08), Color(0.30, 0.25, 0.29), Color(0.05, 0.0, 0.06)],  # Black bark, ashen leaves.
 	"evo_storm": [Color(0.36, 0.38, 0.42), Color(0.34, 0.47, 0.6), Color(0.02, 0.06, 0.14)],
 	"evo_sun": [Color(0.72, 0.6, 0.42), Color(0.95, 0.72, 0.18), Color(0.6, 0.38, 0.04)],  # Glowing gold.
@@ -22,15 +22,18 @@ const LOOKS := {
 func _ready() -> void:
 	var bark := StandardMaterial3D.new()
 	bark.vertex_color_use_as_albedo = true
+	bark.vertex_color_is_srgb = true
 	bark.roughness = 1.0
 	var leaves := StandardMaterial3D.new()
 	leaves.vertex_color_use_as_albedo = true
+	leaves.vertex_color_is_srgb = true
 	leaves.roughness = 0.85
 	leaves.backlight_enabled = true
 	leaves.backlight = Color(0.25, 0.35, 0.1)
 	_mesh_instance.set_meta("bark", bark)
 	_mesh_instance.set_meta("leaves", leaves)
 	add_child(_mesh_instance)
+	set_look("")
 
 
 ## Changes bark and leaf colours for an evolution ("" for the plain tree).
@@ -39,8 +42,6 @@ func set_look(evolution: String) -> void:
 	var bark: StandardMaterial3D = _mesh_instance.get_meta("bark")
 	var leaves: StandardMaterial3D = _mesh_instance.get_meta("leaves")
 	bark.albedo_color = look[0]
-	bark.vertex_color_use_as_albedo = evolution == ""
-	leaves.vertex_color_use_as_albedo = evolution == ""
 	_leaf_tint = look[1]
 	leaves.albedo_color = _leaf_tint
 	var glow: Color = look[2]

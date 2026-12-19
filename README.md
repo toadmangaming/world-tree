@@ -115,6 +115,14 @@ Plays 40 minutes with a bot that also buys skills, uses tree powers and pushes r
 that the caravan comes after the tree reaches 4 m, that Thornwick is discovered between 12 and 38 minutes, and that villagers bring offerings. It also prints how
 long one simulation step takes, since 10x speed runs ten of them per frame.
 
+```
+godot --path . --rendering-driver opengl3 --script res://tests/model_gallery.gd -- <out_dir>
+```
+
+Lays every model (the world tree at five heights, forest trees, rocks, buildings, the wagon, sheep and one
+villager of each job) out in daylight, saves close-up shots to `<out_dir>` and prints each model's triangle
+and draw-call count. Needs a window (or `xvfb-run` on Linux).
+
 ## Layout
 
 | Path | What it does |
