@@ -47,6 +47,11 @@ func _process(_delta: float) -> bool:
 			print("FAIL: broken root parent at %d" % i)
 			ok = false
 			break
+	var before := tree.health
+	tree.hurt(50.0)
+	if tree.health != before:
+		print("FAIL: hurt during the grace after dying back")
+		ok = false
 	# It keeps living and growing afterwards.
 	var h := tree.height
 	for i in 3000:

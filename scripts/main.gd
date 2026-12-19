@@ -198,6 +198,7 @@ func _die_back() -> void:
 	_sight_signature = ""
 	rebuild_perception()
 	evolution.refresh()
+	village.tree_died_back()
 	dieback_count += 1
 	if hud != null:
 		hud.show_banner("Your wounds were too deep. You die back.\n%.1f m of height and %.0f m of roots wither away." % [

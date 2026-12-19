@@ -1003,6 +1003,18 @@ func scare_near(pos: Vector3, radius: float, amount: float, memory: String = "")
 
 
 ## Sends someone running home in terror (the risen dead caught them).
+## The tree died back: the sound of it splitting sends everyone at the trunk running. Returns how many.
+func tree_died_back() -> int:
+	var n := 0
+	for v in villagers:
+		if v.activity in ["to_tree", "at_tree", "chop"]:
+			v.fear = minf(v.fear + 0.5, 1.0)
+			v.say("It's splitting! It's coming down! Run!")
+			_leave_tree(v, true)
+			n += 1
+	return n
+
+
 func scare_off(v: Villager) -> void:
 	if v == null or v.activity in ["flee", "away", "caravan"]:
 		return
