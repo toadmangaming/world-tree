@@ -405,7 +405,7 @@ func _update_caravan(delta: float) -> void:
 				# They travel with the wagon from the start, not from the village.
 				villagers[id].pos = villagers[id].target
 				villagers[id].waypoints.clear()
-			announce.emit("Wheels creak on the road to the south")
+			announce.emit("Wheels creak on the nearby road\nA caravan is coming")
 			message.emit("A merchant caravan is coming along the road")
 		"traveling":
 			caravan_s += CARAVAN_SPEED * delta
