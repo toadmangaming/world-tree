@@ -68,51 +68,135 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 
 
 func _add_rocks(height_at: Callable, water_level: float) -> void:
-	var rock := SphereMesh.new()
-	rock.radial_segments = 7
-	rock.rings = 4
-	rock.material = _material(Color.WHITE, 1.0)
 	var count := 600
 	_village_clearance = WorldLayout.VILLAGE_RADIUS + 14.0
-	var mm := _make_multimesh(rock, count)
+	var mm := _make_multimesh(rock_mesh(), count)
 	for i in count:
 		var p := _scatter(height_at, water_level, 3.0, 195.0)
 		var s := _rng.randf_range(0.15, 1.4)
-		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * 0.55, s * _rng.randf_range(0.7, 1.3)))
-		mm.set_instance_transform(i, Transform3D(basis, p))
-		var g := _rng.randf_range(0.38, 0.55)
-		mm.set_instance_color(i, Color(g, g * 0.97, g * 0.92))
+		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.45, 0.75), s * _rng.randf_range(0.7, 1.3)))
+		mm.set_instance_transform(i, Transform3D(basis, p - Vector3(0, 0.12 * s, 0)))
+		var g := _rng.randf_range(0.8, 1.05)
+		mm.set_instance_color(i, Color(g, g * 0.98, g * 0.94))
 	var inst := MultiMeshInstance3D.new()
+	inst.name = "Rocks"
 	inst.multimesh = mm
+	inst.material_override = _material(Color.WHITE, 1.0)
 	add_child(inst)
 
 
 func _add_forest(height_at: Callable, water_level: float) -> void:
-	var crown := CylinderMesh.new()
-	crown.top_radius = 0.0
-	crown.bottom_radius = 1.3
-	crown.height = 4.0
-	crown.radial_segments = 8
-	crown.material = _material(Color.WHITE, 0.9)
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.12
-	trunk.bottom_radius = 0.18
-	trunk.height = 1.6
-	trunk.radial_segments = 6
-	trunk.material = _material(Color(0.33, 0.24, 0.17), 1.0)
+	# Three kinds of tree, each one MultiMesh (one draw call) of a flat-shaded, vertex-coloured mesh.
+	# Instance colours tint each tree a little so no two look quite the same.
+	var kinds := [["Pines", pine_mesh(false), 0.45], ["Firs", pine_mesh(true), 0.2], ["Oaks", oak_mesh(), 0.35]]
 	var count := 1100
 	_village_clearance = WorldLayout.VILLAGE_RADIUS + 18.0
-	var crowns := _make_multimesh(crown, count)
-	var trunks := _make_multimesh(trunk, count)
+	var placed := [[], [], []]
 	for i in count:
 		var p := _scatter(height_at, water_level, 22.0, 196.0)
+		var roll := _rng.randf()
+		var k := 0 if roll < kinds[0][2] else (1 if roll < kinds[0][2] + kinds[1][2] else 2)
 		var s := _rng.randf_range(0.9, 2.2)
-		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
-		trunks.set_instance_transform(i, Transform3D(basis, p + Vector3(0, 0.8 * s, 0)))
-		trunks.set_instance_color(i, Color.WHITE)
-		crowns.set_instance_transform(i, Transform3D(basis, p + Vector3(0, (1.6 + 2.0) * s, 0)))
-		crowns.set_instance_color(i, Color(0.16, 0.30, 0.16).lerp(Color(0.24, 0.40, 0.18), _rng.randf()))
-	for mm in [crowns, trunks]:
+		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.1), s))
+		var tint := Color(0.9, 0.94, 0.88).lerp(Color(1.0, 1.0, 0.92), _rng.randf())
+		placed[k].append([Transform3D(basis, p - Vector3(0, 0.1, 0)), tint])
+	for k in kinds.size():
+		var mm := _make_multimesh(kinds[k][1], placed[k].size())
+		for i in placed[k].size():
+			mm.set_instance_transform(i, placed[k][i][0])
+			mm.set_instance_color(i, placed[k][i][1])
 		var inst := MultiMeshInstance3D.new()
+		inst.name = kinds[k][0]
 		inst.multimesh = mm
+		inst.material_override = _material(Color.WHITE, 0.9)
 		add_child(inst)
+
+
+## A conifer: a short trunk under stacked, faceted cones of needles, dark green and a little lighter
+## at each tier's tip. `tall` gives a narrower fir with one more tier. About 5.6 m tall at scale 1.
+static func pine_mesh(tall: bool) -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.jitter = 0.06
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31 if tall else 17
+	kit.tube(Vector3.ZERO, Vector3(0, 1.4, 0), 0.2, 0.13, Color(0.36, 0.25, 0.17), 5, false)
+	var tiers := 4 if tall else 3
+	var green := Color(0.17, 0.33, 0.18) if tall else Color(0.2, 0.37, 0.19)
+	for t in tiers:
+		var f := float(t) / tiers
+		var base_y := 1.0 + f * (4.6 if tall else 3.6)
+		var radius := lerpf(1.25 if tall else 1.55, 0.55, f)
+		var h := lerpf(2.0, 1.5, f) if not tall else lerpf(1.9, 1.4, f)
+		var c := green.lightened(f * 0.12)
+		var sides := 7
+		var a0 := rng.randf() * TAU
+		var tip := Vector3(rng.randf_range(-0.05, 0.05), base_y + h, rng.randf_range(-0.05, 0.05))
+		var ring: Array[Vector3] = []
+		for i in sides:
+			var a := a0 + TAU * i / sides
+			var r := radius * rng.randf_range(0.85, 1.1)
+			ring.append(Vector3(cos(a) * r, base_y + rng.randf_range(-0.15, 0.1), sin(a) * r))
+		for i in sides:
+			var p0 := ring[i]
+			var p1 := ring[(i + 1) % sides]
+			kit.tri(p1, p0, tip, c)
+			kit.tri(p0, p1, Vector3(0, base_y + 0.35, 0), c.darkened(0.35))  # Shaded underside.
+	return kit.commit()
+
+
+## A broadleaf tree: a stout trunk with two limbs and a crown of chunky, faceted leaf clumps.
+static func oak_mesh() -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.jitter = 0.05
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	var wood := Color(0.36, 0.26, 0.18)
+	kit.tube(Vector3(0, -0.1, 0), Vector3(0.05, 2.0, 0), 0.24, 0.16, wood, 6, false)
+	kit.tube(Vector3(0.05, 1.8, 0), Vector3(0.8, 2.9, 0.3), 0.12, 0.06, wood, 4)
+	kit.tube(Vector3(0.05, 1.9, 0), Vector3(-0.6, 3.0, -0.4), 0.11, 0.06, wood, 4)
+	var leaf := Color(0.29, 0.47, 0.19)
+	kit.ico(Vector3(0, 3.4, 0), Vector3(1.55, 1.25, 1.55), leaf, rng, 0.12, 0, 0.35, 0.1)
+	kit.ico(Vector3(0.85, 3.0, 0.35), Vector3(1.0, 0.85, 1.0), leaf.lightened(0.06), rng, 0.15, 0, 0.35, 0.1)
+	kit.ico(Vector3(-0.75, 3.1, -0.45), Vector3(1.05, 0.9, 1.05), leaf.darkened(0.05), rng, 0.15, 0, 0.35, 0.1)
+	kit.ico(Vector3(0.1, 4.2, -0.1), Vector3(0.9, 0.75, 0.9), leaf.lightened(0.1), rng, 0.15, 0, 0.35, 0.1)
+	return kit.commit()
+
+
+## A lumpy faceted boulder, grey with a mossy top. About 1 m across at scale 1.
+static func rock_mesh() -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.jitter = 0.06
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	kit.ico(Vector3(0, 0.1, 0), Vector3(0.55, 0.5, 0.5), Color(0.5, 0.49, 0.46), rng, 0.22, 0, 0.3, 0.0)
+	var mesh := kit.commit()
+	# Tint the upward-facing faces mossy green.
+	var arrays := mesh.surface_get_arrays(0)
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for i in colors.size():
+		if normals[i].y > 0.75:
+			colors[i] = colors[i].lerp(Color(0.36, 0.44, 0.24), 0.6)
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return out
+
+
+## For tests/model_gallery.gd: a few of each decor model on flat ground near `at`.
+func gallery(at: Vector3) -> void:
+	var flat := func(_x: float, _z: float) -> float: return at.y
+	_rng.seed = 11
+	_add_forest(flat, -10.0)
+	_add_rocks(flat, -10.0)
+	var row := 0
+	for c in get_children():
+		if c is MultiMeshInstance3D:
+			var mm: MultiMesh = c.multimesh
+			var n := mini(mm.instance_count, 4)
+			for i in n:
+				var t := mm.get_instance_transform(i)
+				t.origin = at + Vector3(i * 6.0 - 9.0, t.origin.y - at.y, row * 6.0 - 6.0)
+				mm.set_instance_transform(i, t)
+			mm.visible_instance_count = n
+			row += 1

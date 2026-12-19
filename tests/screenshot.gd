@@ -112,6 +112,7 @@ func _process(_delta: float) -> bool:
 		elif phase == 29:
 			var args := OS.get_cmdline_user_args()
 			var out := args[1] if args.size() > 1 else "user://"
+			print("PERF %s draws %d prims %d objects %d" % [shot[0], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
 			var img := root.get_texture().get_image()
 			img.save_png("%s/%s.png" % [out, shot[0]])
 			print("saved ", shot[0], " target ", _main.rig.target, " cam ", _main.rig.camera.global_position, " dist ", _main.rig.distance, " bounds ", _main.rig.bounds, " ground_under_cam ", _main.terrain.height_at(_main.rig.camera.global_position.x, _main.rig.camera.global_position.z), " raining ", _main.raining, " pitch ", _main.rig.pitch, " yaw ", _main.rig.yaw)

@@ -27,6 +27,13 @@ static func shared() -> ShaderMaterial:
 	return _shared
 
 
+## A kit whose faces vary a little in shade, so walls and roofs look hand-made rather than flat.
+static func _kit() -> MeshKit:
+	var kit := MeshKit.new()
+	kit.jitter = 0.035
+	return kit
+
+
 static func _finish(kit: MeshKit) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = kit.commit()
@@ -67,16 +74,19 @@ static func _walls(kit: MeshKit, w: float, d: float, h: float, daub: Color, rng:
 ## A peasant house: a three-bay longhouse (people at one end, beasts at the other) or a small cot.
 ## Long side along x, door on +z. Meta "door_offset" is how far in front of the centre the door is.
 static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	var w := rng.randf_range(7.2, 8.4) if longhouse else rng.randf_range(4.6, 5.4)
 	var d := rng.randf_range(4.2, 4.8) if longhouse else rng.randf_range(3.4, 3.9)
 	var h := rng.randf_range(1.7, 2.0)  # Low eaves: the thatch comes down close to the ground.
 	var daub: Color = DAUB[rng.randi() % DAUB.size()].lerp(Color(0.6, 0.55, 0.45), rng.randf() * 0.2)
 	_walls(kit, w, d, h, daub, rng)
+	kit.box(Vector3(0, 0.12, 0), Vector3(w + 0.16, 0.24, d + 0.16), STONE_DARK)  # Rubble footing.
 	var thatch: Color = THATCH[rng.randi() % THATCH.size()]
 	thatch = thatch.darkened(rng.randf() * 0.15)  # Older thatch weathers grey-brown.
 	var roof_h := rng.randf_range(2.6, 3.2) if longhouse else rng.randf_range(2.1, 2.5)
-	kit.hip_roof(Vector3.ZERO, Vector2(w + 1.1, d + 1.2), h - 0.15, roof_h, thatch, 0.85)
+	var eaves := Vector2(w + 1.1, d + 1.2)
+	kit.hip_roof(Vector3.ZERO, eaves, h - 0.15, roof_h, thatch, 0.85, 3)
+	kit.eave_band(Vector3.ZERO, eaves, h - 0.15, 0.22, thatch.darkened(0.18))  # Thick thatch edge.
 	# Ridge binding and a smoke-blackened patch where the hearth smoke seeps out.
 	kit.box(Vector3(0, h - 0.15 + roof_h, 0), Vector3(maxf(w - d * 0.85, 0.3) + 0.3, 0.16, 0.3), thatch.darkened(0.25))
 	kit.box(Vector3(-w * 0.15, h - 0.1 + roof_h * 0.82, d * 0.16), Vector3(0.7, 0.05, 0.5), Color(0.2, 0.18, 0.16))
@@ -86,9 +96,29 @@ static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
 	if longhouse:
 		kit.box(Vector3(w * 0.33, 0.8, d / 2 + 0.05), Vector3(1.5, 1.6, 0.08), DOOR.lightened(0.08))
 		kit.box(Vector3(door_x, 0.85, -d / 2 - 0.05), Vector3(0.95, 1.7, 0.08), DOOR)
-	# A small shuttered window or two.
+	kit.box(Vector3(door_x, 1.75, d / 2 + 0.08), Vector3(1.25, 0.12, 0.1), TIMBER)  # Lintel.
+	kit.box(Vector3(door_x, 0.06, d / 2 + 0.35), Vector3(1.0, 0.12, 0.45), STONE)  # Doorstep.
+	# A small window or two, with an open shutter hanging beside it.
 	for x: float in ([-w * 0.32] if longhouse else [w * 0.25]):
 		kit.box(Vector3(x, 1.25, d / 2 + 0.05), Vector3(0.5, 0.45, 0.06), Color(0.12, 0.1, 0.08))
+		kit.box(Vector3(x + 0.42, 1.25, d / 2 + 0.09), Vector3(0.3, 0.48, 0.04), TIMBER.lightened(0.12))
+	# Life around the house: a log pile, a water butt or a bench, by chance.
+	var extra := rng.randi() % 3
+	if extra == 0:
+		for i in 5:
+			var lx := -w / 2 - 0.45
+			var ly := 0.14 + (i / 3) * 0.24
+			var lz := -0.6 + (i % 3) * 0.26 + (0.13 if i >= 3 else 0.0)
+			kit.xf = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(lx, ly, lz))
+			kit.cylinder(Vector3(0, -0.7, 0), 0.12, 1.4, Color(0.48, 0.36, 0.22), 6)
+		kit.xf = Transform3D.IDENTITY
+	elif extra == 1:
+		kit.cylinder(Vector3(w / 2 - 0.6, 0, d / 2 + 0.5), 0.32, 0.75, Color(0.42, 0.3, 0.18), 8)
+		kit.cylinder(Vector3(w / 2 - 0.6, 0.62, d / 2 + 0.5), 0.33, 0.05, Color(0.25, 0.25, 0.27), 8)
+	else:
+		kit.box(Vector3(door_x + 1.3, 0.25, d / 2 + 0.45), Vector3(1.2, 0.07, 0.32), TIMBER.lightened(0.1))
+		for bx: float in [-0.45, 0.45]:
+			kit.box(Vector3(door_x + 1.3 + bx, 0.11, d / 2 + 0.45), Vector3(0.08, 0.22, 0.28), TIMBER)
 	var mi := _finish(kit)
 	var root := Node3D.new()
 	root.add_child(mi)
@@ -100,7 +130,7 @@ static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
 ## The alehouse: a longhouse with an ale-stake (a pole with a bush on it) over the door.
 static func alehouse(rng: RandomNumberGenerator) -> Node3D:
 	var root := house(rng, true)
-	var kit := MeshKit.new()
+	var kit := _kit()
 	var d: float = root.get_meta("size").y
 	kit.xf = Transform3D(Basis(Vector3.RIGHT, -0.5), Vector3(-1.5, 2.0, d / 2 + 0.2))
 	kit.box(Vector3(0, 0, 1.0), Vector3(0.09, 0.09, 2.2), TIMBER)
@@ -116,9 +146,22 @@ static func alehouse(rng: RandomNumberGenerator) -> Node3D:
 
 ## Stone parish church: nave and chancel with a square west tower. Nave along x, tower at -x.
 static func church() -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	kit.box(Vector3(0, 2.4, 0), Vector3(12.0, 4.8, 6.2), STONE)
+	kit.box(Vector3(0, 0.25, 0), Vector3(12.3, 0.5, 6.5), STONE_DARK)  # Plinth.
 	kit.gable_roof(Vector3(0, 0, 0), Vector2(12.4, 7.0), 4.7, 3.4, SLATE, STONE)
+	kit.box(Vector3(0, 8.12, 0), Vector3(12.4, 0.12, 0.22), SLATE.darkened(0.2))  # Ridge.
+	# Buttresses between the windows, stepping in as they rise.
+	for x: float in [-5.25, -1.75, 1.75, 5.25]:
+		for z: float in [3.35, -3.35]:
+			kit.box(Vector3(x, 1.3, z), Vector3(0.6, 2.6, 0.6), STONE_DARK)
+			kit.box(Vector3(x, 3.2, z - signf(z) * 0.1), Vector3(0.5, 1.4, 0.4), STONE_DARK)
+	# South porch with its own little gable.
+	kit.box(Vector3(-2.0, 1.3, 4.1), Vector3(2.4, 2.6, 2.0), STONE)
+	kit.xf = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-2.0, 0, 4.1))
+	kit.gable_roof(Vector3.ZERO, Vector2(2.4, 2.9), 2.55, 1.3, SLATE, STONE)
+	kit.xf = Transform3D.IDENTITY
+	kit.box(Vector3(-2.0, 1.0, 5.11), Vector3(1.0, 2.0, 0.06), DOOR)
 	kit.box(Vector3(8.2, 1.9, 0), Vector3(4.6, 3.8, 4.6), STONE)  # Chancel.
 	kit.gable_roof(Vector3(8.4, 0, 0), Vector2(4.9, 5.2), 3.7, 2.6, SLATE, STONE)
 	kit.box(Vector3(-7.6, 5.5, 0), Vector3(3.6, 11.0, 3.6), STONE_DARK)  # Tower.
@@ -132,8 +175,18 @@ static func church() -> Node3D:
 	for x: float in [-3.5, 0.0, 3.5]:
 		for z: float in [3.13, -3.13]:
 			kit.box(Vector3(x, 2.8, z), Vector3(0.5, 1.6, 0.05), Color(0.16, 0.17, 0.2))
-	kit.box(Vector3(-2.0, 1.2, 3.14), Vector3(1.2, 2.4, 0.06), DOOR)
-	kit.box(Vector3(-7.6, 8.5, 1.83), Vector3(0.6, 1.0, 0.05), Color(0.1, 0.1, 0.12))
+	# Belfry openings on every face of the tower, and a stone cross on the chancel gable.
+	for i in 4:
+		var a := TAU * i / 4.0
+		var out := Vector3(cos(a), 0, sin(a))
+		kit.xf = Transform3D(Basis(Vector3.UP, -a + PI * 0.5), Vector3(-7.6, 0, 0) + out * 1.81)
+		kit.box(Vector3(0, 9.2, 0), Vector3(0.7, 1.3, 0.05), Color(0.1, 0.1, 0.12))
+		kit.box(Vector3(0, 9.95, 0), Vector3(0.9, 0.12, 0.1), STONE)
+	kit.xf = Transform3D.IDENTITY
+	kit.box(Vector3(-7.6, 0.4, 0), Vector3(4.0, 0.8, 4.0), STONE_DARK)  # Tower plinth.
+	kit.box(Vector3(-7.6, 10.9, 0), Vector3(3.9, 0.2, 3.9), STONE)  # String course under the battlements.
+	kit.box(Vector3(10.85, 6.65, 0), Vector3(0.15, 0.9, 0.15), STONE)
+	kit.box(Vector3(10.85, 6.8, 0), Vector3(0.15, 0.15, 0.6), STONE)
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
 	return root
@@ -141,7 +194,7 @@ static func church() -> Node3D:
 
 ## A low drystone wall around a rectangle, with a gap for a gate on the +z side. Plus gravestones.
 static func churchyard(size: Vector2, rng: RandomNumberGenerator) -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	var hx := size.x / 2
 	var hz := size.y / 2
 	kit.box(Vector3(0, 0.45, -hz), Vector3(size.x, 0.9, 0.5), STONE_DARK)
@@ -163,15 +216,25 @@ static func churchyard(size: Vector2, rng: RandomNumberGenerator) -> Node3D:
 
 ## The lord's manor: a stone hall with a tiled roof and a stone chimney stack.
 static func manor() -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	kit.box(Vector3(0, 2.1, 0), Vector3(11.0, 4.2, 6.5), STONE)
+	kit.box(Vector3(0, 0.25, 0), Vector3(11.3, 0.5, 6.8), STONE_DARK)  # Plinth.
+	kit.box(Vector3(0, 2.3, 0), Vector3(11.1, 0.14, 6.6), STONE.lightened(0.1))  # String course.
 	kit.hip_roof(Vector3.ZERO, Vector2(11.8, 7.3), 4.1, 3.2, TILE, 0.6)
+	kit.box(Vector3(0, 7.32, 0), Vector3(6.6, 0.14, 0.24), TILE.darkened(0.25))  # Ridge tiles.
 	kit.box(Vector3(6.6, 1.6, 0.5), Vector3(3.0, 3.2, 4.5), STONE)  # Solar wing.
 	kit.hip_roof(Vector3(6.8, 0, 0.5), Vector2(3.6, 5.1), 3.1, 2.2, TILE, 0.7)
 	kit.box(Vector3(-3.0, 6.3, -1.2), Vector3(0.9, 3.2, 0.9), STONE_DARK)  # Chimney.
+	kit.box(Vector3(-3.0, 7.95, -1.2), Vector3(1.1, 0.18, 1.1), STONE)  # Chimney cap.
 	for x: float in [-3.6, -1.2, 1.2, 3.6]:
-		kit.box(Vector3(x, 2.6, 3.26), Vector3(0.7, 1.2, 0.05), Color(0.14, 0.14, 0.16))
+		for y: float in [1.3, 3.1]:
+			if y < 2.0 and absf(x) < 1.5:
+				continue
+			kit.box(Vector3(x, y, 3.26), Vector3(0.7, 1.0, 0.05), Color(0.14, 0.14, 0.16))
+			kit.box(Vector3(x, y - 0.55, 3.29), Vector3(0.85, 0.1, 0.12), STONE.lightened(0.1))  # Sill.
 	kit.box(Vector3(0.0, 1.2, 3.27), Vector3(1.3, 2.4, 0.06), DOOR)
+	kit.box(Vector3(0.0, 2.5, 3.3), Vector3(1.7, 0.2, 0.14), STONE.lightened(0.1))
+	kit.box(Vector3(0.0, 0.12, 3.7), Vector3(2.2, 0.24, 0.8), STONE)  # Steps.
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
 	return root
@@ -179,10 +242,20 @@ static func manor() -> Node3D:
 
 ## A great timber tithe barn with a tall thatched roof and big double doors.
 static func barn(rng: RandomNumberGenerator) -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	_walls(kit, 13.0, 6.0, 3.0, Color(0.46, 0.36, 0.25), rng)
+	kit.box(Vector3(0, 0.15, 0), Vector3(13.2, 0.3, 6.2), STONE_DARK)
 	kit.gable_roof(Vector3.ZERO, Vector2(13.6, 7.2), 2.9, 4.4, THATCH[1].darkened(0.1), Color(0.42, 0.32, 0.22))
-	kit.box(Vector3(0, 1.4, 3.06), Vector3(2.6, 2.8, 0.08), DOOR)
+	kit.eave_band(Vector3.ZERO, Vector2(13.6, 7.2), 2.9, 0.22, THATCH[1].darkened(0.28))
+	# Big double doors in a projecting porch, with a cart track worn to them.
+	kit.box(Vector3(0, 1.5, 3.4), Vector3(3.4, 3.0, 0.8), Color(0.46, 0.36, 0.25))
+	kit.xf = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0, 3.5))
+	kit.gable_roof(Vector3.ZERO, Vector2(1.6, 4.2), 2.9, 1.6, THATCH[1].darkened(0.1), Color(0.42, 0.32, 0.22))
+	kit.xf = Transform3D.IDENTITY
+	kit.box(Vector3(-0.65, 1.3, 3.82), Vector3(1.2, 2.6, 0.06), DOOR)
+	kit.box(Vector3(0.65, 1.3, 3.82), Vector3(1.2, 2.6, 0.06), DOOR.lightened(0.05))
+	for x: float in [-4.5, -2.4, 2.4, 4.5]:
+		kit.box(Vector3(x, 1.8, 3.04), Vector3(0.14, 0.7, 0.04), Color(0.1, 0.08, 0.06))  # Slit vents.
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
 	return root
@@ -190,7 +263,7 @@ static func barn(rng: RandomNumberGenerator) -> Node3D:
 
 ## The smithy: an open-fronted timber shed with a stone forge that glows.
 static func smithy(rng: RandomNumberGenerator) -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	var w := 5.0
 	var d := 3.8
 	var h := 2.2
@@ -203,7 +276,14 @@ static func smithy(rng: RandomNumberGenerator) -> Node3D:
 	kit.hip_roof(Vector3.ZERO, Vector2(w + 0.9, d + 0.9), h - 0.1, 1.8, Color(0.42, 0.38, 0.34), 0.8)
 	kit.box(Vector3(-1.2, 0.5, -0.9), Vector3(1.6, 1.0, 1.4), STONE_DARK)  # Hearth.
 	kit.box(Vector3(-1.2, 2.6, -0.9), Vector3(0.6, 2.6, 0.6), STONE_DARK)  # Flue.
-	kit.box(Vector3(0.8, 0.4, 0.6), Vector3(0.6, 0.8, 0.4), Color(0.2, 0.2, 0.22))  # Anvil.
+	kit.cylinder(Vector3(0.8, 0, 0.6), 0.22, 0.45, Color(0.4, 0.3, 0.2), 7)  # Anvil block.
+	kit.box(Vector3(0.8, 0.55, 0.6), Vector3(0.55, 0.2, 0.22), Color(0.2, 0.2, 0.22))  # Anvil.
+	kit.xf = Transform3D(Basis(Vector3.FORWARD, -PI * 0.5), Vector3(1.075, 0.6, 0.6))
+	kit.cylinder(Vector3.ZERO, 0.09, 0.22, Color(0.2, 0.2, 0.22), 5, 0.0)  # Horn.
+	kit.xf = Transform3D.IDENTITY
+	kit.cylinder(Vector3(1.8, 0, -0.9), 0.32, 0.7, Color(0.42, 0.3, 0.18), 8)  # Quench tub.
+	kit.cylinder(Vector3(1.8, 0.62, -0.9), 0.28, 0.04, Color(0.12, 0.16, 0.2), 8)
+	kit.cylinder(Vector3(-1.2, 0.98, -0.9), 0.45, 0.04, Color(0.85, 0.35, 0.1), 6)  # Coals.
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
 	var glow := OmniLight3D.new()
@@ -217,13 +297,17 @@ static func smithy(rng: RandomNumberGenerator) -> Node3D:
 
 
 static func well() -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	kit.cylinder(Vector3.ZERO, 0.95, 0.8, Color(0.52, 0.50, 0.47), 10)
 	kit.cylinder(Vector3(0, 0.79, 0), 0.75, 0.02, Color(0.1, 0.12, 0.14), 10)
 	for x: float in [-0.85, 0.85]:
 		kit.box(Vector3(x, 1.0, 0), Vector3(0.12, 2.0, 0.12), TIMBER)
 	kit.box(Vector3(0, 1.75, 0), Vector3(1.8, 0.1, 0.1), TIMBER)
 	kit.gable_roof(Vector3(0, 0, 0), Vector2(2.1, 1.5), 1.95, 0.6, THATCH[2], TIMBER)
+	kit.cylinder(Vector3(0, 0.78, 0), 0.98, 0.1, Color(0.58, 0.56, 0.52), 10)  # Coping.
+	kit.box(Vector3(0.95, 1.6, 0.0), Vector3(0.06, 0.06, 0.3), TIMBER)  # Crank.
+	kit.box(Vector3(0, 1.25, 0), Vector3(0.02, 0.9, 0.02), Color(0.6, 0.5, 0.35))  # Rope.
+	kit.cylinder(Vector3(0, 0.62, 0), 0.14, 0.2, Color(0.42, 0.3, 0.18), 7, 0.16)  # Bucket.
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
 	return root
@@ -231,7 +315,7 @@ static func well() -> Node3D:
 
 ## The village pond on the green.
 static func pond(radius: float) -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	kit.cylinder(Vector3(0, -0.05, 0), radius + 0.5, 0.12, Color(0.38, 0.33, 0.22), 14)
 	kit.cylinder(Vector3(0, -0.03, 0), radius, 0.12, Color(0.20, 0.30, 0.34), 14)
 	var root := Node3D.new()
@@ -244,7 +328,7 @@ static func pond(radius: float) -> Node3D:
 ## Wattle fences (woven hazel) along a list of [a, b] segments in world space, as one mesh.
 ## `height_at` keeps each panel on the ground.
 static func fences(segments: Array, height_at: Callable) -> MeshInstance3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	for seg in segments:
 		var a: Vector3 = seg[0]
 		var b: Vector3 = seg[1]
@@ -267,7 +351,7 @@ static func fences(segments: Array, height_at: Callable) -> MeshInstance3D:
 
 ## Vegetable rows in a croft: a few short dark beds.
 static func garden(size: Vector2, rng: RandomNumberGenerator) -> MeshInstance3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	var rows := int(size.x / 1.1)
 	for r in rows:
 		var x := -size.x / 2 + 0.6 + r * 1.1
@@ -284,7 +368,7 @@ static func garden(size: Vector2, rng: RandomNumberGenerator) -> MeshInstance3D:
 ## Returns {node, material}.
 static func open_field(origin: Vector3, u: Vector3, v: Vector3, size: Vector2, fallow: bool,
 		height_at: Callable, water_level: float, rng: RandomNumberGenerator) -> Dictionary:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	var crops := [Color(0.78, 0.66, 0.34), Color(0.70, 0.64, 0.38), Color(0.48, 0.58, 0.26),
 		Color(0.36, 0.48, 0.22), Color(0.62, 0.56, 0.30)]
 	var furlongs := 3
@@ -327,21 +411,28 @@ static func open_field(origin: Vector3, u: Vector3, v: Vector3, size: Vector2, f
 
 ## Haystacks or sheep, scattered in a field. `points` are ground positions.
 static func haystacks(points: Array) -> MeshInstance3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
+	kit.jitter = 0.06
 	for p: Vector3 in points:
-		kit.cylinder(p, 1.0, 1.3, THATCH[0], 8)
-		kit.cylinder(p + Vector3(0, 1.3, 0), 1.0, 1.1, THATCH[0].darkened(0.05), 8, 0.0)
+		kit.cylinder(p, 1.05, 0.9, THATCH[0], 10, 1.1)
+		kit.cylinder(p + Vector3(0, 0.9, 0), 1.1, 0.6, THATCH[0].lightened(0.03), 10, 0.85)
+		kit.cylinder(p + Vector3(0, 1.5, 0), 0.85, 0.9, THATCH[0].darkened(0.04), 10, 0.0)
+		kit.cylinder(p + Vector3(0, 2.25, 0), 0.06, 0.35, TIMBER, 4)  # Stack pole.
 	return _finish(kit)
 
 
 static func sheep(points: Array, rng: RandomNumberGenerator) -> MeshInstance3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
 	for p: Vector3 in points:
 		kit.xf = Transform3D(Basis(Vector3.UP, rng.randf() * TAU), p)
-		kit.box(Vector3(0, 0.55, 0), Vector3(0.55, 0.45, 0.95), Color(0.88, 0.86, 0.80))
-		kit.box(Vector3(0, 0.62, 0.6), Vector3(0.25, 0.25, 0.3), Color(0.2, 0.18, 0.16))
-		for lx: float in [-0.18, 0.18]:
-			for lz: float in [-0.3, 0.3]:
+		var wool := Color(0.9, 0.88, 0.82).darkened(rng.randf() * 0.12)
+		kit.ico(Vector3(0, 0.58, -0.05), Vector3(0.34, 0.3, 0.52), wool, rng, 0.12, 0, 0.25, 0.05)  # Fleece.
+		kit.ico(Vector3(0, 0.7, 0.32), Vector3(0.22, 0.2, 0.18), wool.lightened(0.05), rng, 0.1)  # Topknot.
+		kit.ico(Vector3(0, 0.62, 0.52), Vector3(0.12, 0.13, 0.2), Color(0.2, 0.18, 0.16), rng, 0.05)  # Face.
+		for ex: float in [-0.13, 0.13]:
+			kit.box(Vector3(ex, 0.68, 0.43), Vector3(0.12, 0.05, 0.07), Color(0.2, 0.18, 0.16))  # Ears.
+		for lx: float in [-0.15, 0.15]:
+			for lz: float in [-0.28, 0.28]:
 				kit.box(Vector3(lx, 0.17, lz), Vector3(0.08, 0.34, 0.08), Color(0.2, 0.18, 0.16))
 	kit.xf = Transform3D.IDENTITY
 	return _finish(kit)
@@ -349,26 +440,74 @@ static func sheep(points: Array, rng: RandomNumberGenerator) -> MeshInstance3D:
 
 ## A covered merchant wagon pulled by an ox. Faces +Z.
 static func wagon() -> Node3D:
-	var kit := MeshKit.new()
+	var kit := _kit()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
 	var wood := Color(0.40, 0.28, 0.17)
-	kit.box(Vector3(0, 0.85, 0), Vector3(1.5, 0.5, 2.8), wood)
-	kit.xf = Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3(1.0, 1.0, 0.9)), Vector3(0, 1.1, -1.3))
-	kit.cylinder(Vector3.ZERO, 0.8, 2.6, Color(0.88, 0.84, 0.72), 12)
-	for x: float in [-0.82, 0.82]:
-		for z: float in [-0.9, 0.9]:
-			kit.xf = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(x - 0.06, 0.45, z))
-			kit.cylinder(Vector3.ZERO, 0.45, 0.12, Color(0.30, 0.21, 0.13), 12)
+	var plank := wood.lightened(0.12)
+	kit.box(Vector3(0, 0.75, 0), Vector3(1.5, 0.2, 2.8), wood)  # Bed.
+	for x: float in [-0.72, 0.72]:
+		kit.box(Vector3(x, 1.0, 0), Vector3(0.08, 0.36, 2.8), plank)  # Side boards.
+	kit.box(Vector3(0, 1.0, 1.38), Vector3(1.5, 0.36, 0.08), plank)
+	kit.box(Vector3(0, 1.0, -1.38), Vector3(1.5, 0.36, 0.08), plank)
+	# Canvas tilt over three hoops.
+	var canvas := Color(0.88, 0.84, 0.72)
+	kit.xf = Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3(1.0, 1.0, 0.9)), Vector3(0, 1.15, -1.25))
+	kit.cylinder(Vector3.ZERO, 0.76, 2.5, canvas, 12)
+	for z: float in [0.12, 1.25, 2.38]:
+		kit.cylinder(Vector3(0, z, 0), 0.79, 0.08, canvas.darkened(0.25), 12)
 	kit.xf = Transform3D.IDENTITY
-	kit.box(Vector3(0, 0.7, 2.1), Vector3(0.1, 0.1, 1.6), wood)
-	var hide := Color(0.45, 0.33, 0.22)
-	kit.box(Vector3(0, 0.95, 3.4), Vector3(0.8, 0.75, 1.8), hide)
-	kit.box(Vector3(0, 1.15, 4.45), Vector3(0.4, 0.42, 0.55), hide)
-	for x: float in [-0.25, 0.25]:
-		for z: float in [2.9, 3.9]:
-			kit.box(Vector3(x, 0.35, z), Vector3(0.14, 0.7, 0.14), hide)
+	kit.box(Vector3(0, 0.95, -1.26), Vector3(1.0, 0.55, 0.05), Color(0.35, 0.28, 0.2))  # Opening at the back.
+	# Spoked wheels.
+	for x: float in [-0.84, 0.84]:
+		for z: float in [-0.9, 0.9]:
+			_wheel(kit, Vector3(x, 0.45, z), 0.45, signf(x), Color(0.30, 0.21, 0.13))
+	kit.box(Vector3(0, 0.5, 0.9), Vector3(1.75, 0.08, 0.08), wood.darkened(0.2))  # Axles.
+	kit.box(Vector3(0, 0.5, -0.9), Vector3(1.75, 0.08, 0.08), wood.darkened(0.2))
+	kit.box(Vector3(0, 0.75, 2.2), Vector3(0.1, 0.1, 1.8), wood)  # Pole.
+	kit.box(Vector3(0, 1.0, 1.25), Vector3(1.2, 0.08, 0.35), plank)  # Driver's bench.
+	# Crates and a barrel tucked in the back.
+	kit.box(Vector3(-0.35, 1.05, -0.8), Vector3(0.5, 0.4, 0.5), Color(0.55, 0.42, 0.26))
+	kit.cylinder(Vector3(0.35, 0.85, -0.75), 0.22, 0.55, Color(0.45, 0.32, 0.2), 8)
+
+	# The ox.
+	var hide := Color(0.50, 0.37, 0.24)
+	var dark := hide.darkened(0.45)
+	kit.ico(Vector3(0, 1.05, 3.4), Vector3(0.45, 0.45, 0.9), hide, rng, 0.06, 0, 0.3, 0.05)
+	kit.ico(Vector3(0, 1.2, 3.0), Vector3(0.42, 0.4, 0.35), hide.darkened(0.05), rng, 0.05)  # Hump.
+	kit.ico(Vector3(0, 1.08, 4.42), Vector3(0.22, 0.24, 0.32), hide, rng, 0.05)  # Head.
+	kit.box(Vector3(0, 0.98, 4.72), Vector3(0.24, 0.18, 0.12), dark.lightened(0.2))  # Muzzle.
+	for side: float in [-1.0, 1.0]:
+		kit.tube(Vector3(side * 0.12, 1.26, 4.38), Vector3(side * 0.34, 1.38, 4.5), 0.04, 0.025, Color(0.88, 0.84, 0.74), 4)
+		kit.tube(Vector3(side * 0.34, 1.38, 4.5), Vector3(side * 0.36, 1.55, 4.42), 0.025, 0.008, Color(0.88, 0.84, 0.74), 4)
+		kit.box(Vector3(side * 0.24, 1.18, 4.3), Vector3(0.14, 0.06, 0.08), hide)  # Ears.
+		for z: float in [2.85, 3.95]:
+			kit.tube(Vector3(side * 0.22, 0.85, z), Vector3(side * 0.22, 0.05, z + 0.04), 0.09, 0.07, hide.darkened(0.08), 5)
+			kit.box(Vector3(side * 0.22, 0.04, z + 0.05), Vector3(0.14, 0.08, 0.16), dark)  # Hooves.
+	kit.tube(Vector3(0, 1.2, 2.55), Vector3(0, 0.6, 2.4), 0.03, 0.02, hide, 4)  # Tail.
+	kit.box(Vector3(0, 1.32, 4.1), Vector3(0.9, 0.1, 0.12), wood)  # Yoke.
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
 	return root
+
+
+## A spoked cart wheel standing on edge, facing along x (`side` is which way is outward).
+static func _wheel(kit: MeshKit, c: Vector3, r: float, side: float, color: Color) -> void:
+	var n := 10
+	var rim := []
+	for i in n:
+		var a := TAU * i / n
+		rim.append(c + Vector3(0, sin(a) * r, cos(a) * r))
+	for i in n:
+		var a: Vector3 = rim[i]
+		var b: Vector3 = rim[(i + 1) % n]
+		kit.tube(a, b, 0.05, 0.05, color, 4, false)
+	for i in 6:
+		var a := TAU * i / 6.0
+		kit.tube(c, c + Vector3(0, sin(a), cos(a)) * r * 0.95, 0.025, 0.025, color.lightened(0.1), 4, false)
+	kit.xf = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), c + Vector3(side * 0.06, 0, 0))
+	kit.cylinder(Vector3(0, -0.08, 0), 0.08, 0.16, color.darkened(0.2), 6)  # Hub.
+	kit.xf = Transform3D.IDENTITY
 
 
 static func material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
