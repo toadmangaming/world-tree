@@ -15,7 +15,7 @@ static func save(main) -> bool:
 	var data := {
 		"version": 2,
 		"sim_time": main.sim_time,
-		"tree": {"height": tree.height, "energy": tree.energy, "water": tree.water,
+		"tree": {"height": tree.height, "health": tree.health, "energy": tree.energy, "water": tree.water,
 			"nutrients": tree.nutrients, "stage": tree.stage, "auto_grow": tree.auto_grow},
 		"roots": {"points": pts, "parents": Array(roots.parents)},
 		"soil": {"water": Array(soil.water), "nutrients": Array(soil.nutrients)},
@@ -42,6 +42,7 @@ static func load_into(main) -> bool:
 	var t: Dictionary = data.get("tree", {})
 	var tree: TreeState = main.tree
 	tree.height = float(t.get("height", tree.height))
+	tree.health = float(t.get("health", TreeState.HEALTH_CAP))
 	tree.energy = float(t.get("energy", tree.energy))
 	tree.water = float(t.get("water", tree.water))
 	tree.nutrients = float(t.get("nutrients", tree.nutrients))

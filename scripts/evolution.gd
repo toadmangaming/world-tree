@@ -8,6 +8,7 @@ const POWER_COOLDOWN := 20.0
 const RAISE_COST := 40.0
 const LIGHTNING_COST := 40.0
 const SANCTUARY_COST := 45.0
+const SANCTUARY_HEAL := 40.0  ## Health Sanctuary restores to the Sun Tree itself.
 const SPORE_COST := 35.0
 const THRALL_SPEED := 0.9
 const THRALL_CARRY := Vector2(2.5, 1.5)  ## Nutrients, energy each delivery.
@@ -22,6 +23,7 @@ var spore_age := 0.0  ## Seconds since becoming the Spore Mother; the fungus spr
 const FUNGUS_EAT_RATE := 0.0006  ## Nutrients a fungus cell eats per second.
 const FUNGUS_MAX_GAIN := 1.2  ## Most nutrients per second the fungus can feed you.
 const FUNGUS_DIGEST := 4.0  ## Energy the fungus gives for each nutrient it eats.
+const STRIKE_HEAL := 10.0  ## Health a strike on the Storm Oak restores.
 const STRIKE_REWARD := Vector3(15.0, 4.0, 4.0)  ## Energy, nutrients, water from a strike on the tree.
 
 var _main: Node
@@ -231,6 +233,7 @@ func strike(at: Vector3) -> int:
 		_tree.energy = minf(_tree.energy + STRIKE_REWARD.x * gain, _tree.energy_cap())
 		_tree.nutrients = minf(_tree.nutrients + STRIKE_REWARD.y * gain, _tree.nutrient_cap())
 		_tree.water = minf(_tree.water + STRIKE_REWARD.z * gain, _tree.water_cap())
+		_tree.heal(STRIKE_HEAL * gain)
 		strikes_absorbed += 1
 	return n
 
@@ -288,6 +291,7 @@ func use_power(target) -> String:
 				return "Sanctuary needs %d energy" % SANCTUARY_COST
 			_tree.energy -= SANCTUARY_COST
 			var n := village.sanctuary()
+			_tree.heal(SANCTUARY_HEAL)
 			_flash_light(Vector3(0, 2.0 + _tree.height * 0.7, 0), Color(1.0, 0.85, 0.4), 6.0, 40.0, 2.5)
 			msg = "You blaze with golden light. %d people are healed and blessed." % n
 		"spore_cloud":
@@ -490,7 +494,7 @@ func _rebuild_mushrooms() -> void:
 	var roots: RootNetwork = _main.roots
 	_mushroom_count = _mushroom_key()
 	var fruiting := _tree.skills.has("fruiting_bodies")
-	var step := 2 if fruiting else 5
+	var step := 2 if fruiting else 3
 	var spread := 0.8 if fruiting else minf(fungus_radius() * 0.6, 6.0)
 	var mm := _mushrooms.multimesh
 	var n := mini(roots.points.size() / step, MAX_MUSHROOMS)
@@ -501,7 +505,7 @@ func _rebuild_mushrooms() -> void:
 		var p := roots.points[i * step]
 		var off := Vector3(rng.randf_range(-spread, spread), 0, rng.randf_range(-spread, spread))
 		var g: Vector3 = _main.village.ground(p + off)
-		var s := rng.randf_range(0.6, 1.4) if fruiting else rng.randf_range(0.35, 0.8)
+		var s := rng.randf_range(0.8, 1.6) if fruiting else rng.randf_range(0.8, 1.4)
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), g))
 
 
@@ -523,7 +527,7 @@ func _build_thrall_mesh() -> Mesh:
 func _build_mushroom_mesh() -> Mesh:
 	var kit := MeshKit.new()
 	kit.cylinder(Vector3.ZERO, 0.05, 0.22, Color(0.9, 0.88, 0.8), 6)
-	kit.cylinder(Vector3(0, 0.2, 0), 0.2, 0.12, Color(0.72, 0.5, 0.86), 7, 0.0)
+	kit.cylinder(Vector3(0, 0.2, 0), 0.24, 0.14, Color(0.95, 0.3, 0.7), 7, 0.0)  # Bright magenta, to stand out on violet.
 	return kit.commit()
 
 

@@ -17,6 +17,7 @@ var height := 0.3
 var energy := 12.0
 var water := 4.0
 var nutrients := 3.0
+var health := 100.0  ## Axes and thirst wear it down; rest, lightning (Storm Oak) and Sanctuary heal it.
 var auto_grow := true
 var hydration := 1.0  ## 0..1, how much of the last tick's water need was met.
 ## A share of every bit of sunlight goes straight to growing taller, so spending
@@ -29,6 +30,24 @@ var skills := Skills.new()
 
 func leaf_area() -> float:
 	return 0.45 + height * height * 0.55
+
+
+const HEALTH_CAP := 100.0
+const HEALTH_REGEN := 0.12  ## Health per second while watered and fed.
+const THIRST_HURT := 0.08  ## Health per second lost while badly thirsty.
+
+
+## 0..1: how well the tree can grow at its current health. Full speed above 80%, none at 0.
+func health_factor() -> float:
+	return clampf(health / (HEALTH_CAP * 0.8), 0.0, 1.0)
+
+
+func hurt(amount: float) -> void:
+	health = maxf(health - amount, 0.0)
+
+
+func heal(amount: float) -> void:
+	health = minf(health + amount, HEALTH_CAP)
 
 
 func energy_cap() -> float:
@@ -110,6 +129,10 @@ func step(delta: float, light: float) -> void:
 	var income := leaf_area() * 0.6 * (1.0 + 0.15 * skills.level("broad_leaves")) * sun * light * hydration * delta
 	growth_bank = minf(growth_bank + income * GROWTH_SHARE, growth_cost_per_meter().x * 0.5)
 	energy = minf(energy + income * (1.0 - GROWTH_SHARE), energy_cap())
+	if hydration < 0.25:
+		hurt(THIRST_HURT * delta)
+	elif hydration > 0.6 and energy > energy_reserve():
+		heal(HEALTH_REGEN * delta)
 	if auto_grow:
 		_grow(delta)
 
@@ -119,7 +142,7 @@ func _grow(delta: float) -> void:
 	var spare := maxf(energy - energy_reserve(), 0.0)
 	var by_energy := (growth_bank + spare) / cost.x
 	var by_nutrients := nutrients / cost.y
-	var max_rate := 0.012 + height * 0.0028
+	var max_rate := (0.012 + height * 0.0028) * health_factor()
 	var dh := minf(max_rate * delta, minf(by_energy, by_nutrients))
 	if dh <= 0.0:
 		return

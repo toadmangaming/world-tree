@@ -41,11 +41,12 @@ func _process(_delta: float) -> bool:
 			var sk: Skills = _main.tree.skills
 			sk.points += 12
 			sk.buy(evo)
+			var base_only := args.size() > 4 and args[4] == "base"  # Just the evolution, none of its skills.
 			for id in Skills.DEFS:
-				if Skills.DEFS[id]["needs"] == evo:
+				if not base_only and Skills.DEFS[id]["needs"] == evo:
 					sk.buy(id)
 			for id in Skills.DEFS:
-				if Skills.DEFS[id]["branch"] == "Evolution" and sk.has(Skills.DEFS[id]["needs"]):
+				if not base_only and Skills.DEFS[id]["branch"] == "Evolution" and sk.has(Skills.DEFS[id]["needs"]):
 					sk.buy(id)
 			if args.size() > 2 and args[2] == "reveal":
 				_main.perception.add_circle(WorldLayout.VILLAGE_CENTER, 75.0)
