@@ -59,7 +59,7 @@ func trunk_sight() -> float:
 
 ## How far around each root point the tree sees and hears.
 func root_sight() -> float:
-	return 5.0 + 3.0 * skills.level("listening_roots")
+	return 6.0 + 3.0 * skills.level("listening_roots")
 
 
 func water_need_per_sec() -> float:

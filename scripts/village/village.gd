@@ -29,6 +29,7 @@ var fields: Array = []  ## [{center, size, cells, node, health}]
 var well_pos := Vector3.ZERO
 var forge_pos := Vector3.ZERO
 var alehouse_pos := Vector3.ZERO
+var pond_pos := Vector3(INF, 0, INF)
 var church_pos := Vector3.ZERO
 var manor_pos := Vector3.ZERO
 var structures: Array = []  ## [{node, points}] shown once any point is perceived.
@@ -95,10 +96,10 @@ func _build_layout() -> void:
 	var fence_segments := []
 
 	# The green, its well and pond.
-	well_pos = ground(WorldLayout.village_point(-1.5, 8.0))
+	well_pos = ground(WorldLayout.village_point(-3.0, 8.0))
 	_place(VillageBuilder.well(), well_pos, Basis.IDENTITY, 1.5)
-	var pond_pos := ground(WorldLayout.village_point(1.5, 15.0))
-	_place(VillageBuilder.pond(2.4), pond_pos, Basis.IDENTITY, 3.0)
+	pond_pos = ground(WorldLayout.village_point(2.5, 15.0))
+	_place(VillageBuilder.pond(1.9), pond_pos, Basis.IDENTITY, 2.5)
 
 	# Homes along the street. North doors face south onto the street, south doors face north.
 	var slots := []
@@ -724,7 +725,7 @@ func _around(center: Vector3, min_r: float, max_r: float) -> Vector3:
 		var a := _rng.randf() * TAU
 		var r := _rng.randf_range(min_r, max_r)
 		p = ground(center + Vector3(cos(a) * r, 0, sin(a) * r))
-		if p.y > WATER_LEVEL + 0.2:
+		if p.y > WATER_LEVEL + 0.2 and WorldLayout.flat_distance(p, pond_pos) > 2.9:
 			return p
 	return ground(center)
 
