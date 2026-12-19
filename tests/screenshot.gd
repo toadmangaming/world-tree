@@ -35,6 +35,24 @@ func _process(_delta: float) -> bool:
 		if args.size() > 2 and args[2] == "reveal":
 			# Preview only: let the tree perceive the whole village, to check how it looks.
 			_main.perception.add_circle(WorldLayout.VILLAGE_CENTER, 75.0)
+		if args.size() > 3:
+			# Preview an evolution: choose it, buy its skills, and use its power on the village.
+			var evo: String = args[3]
+			var sk: Skills = _main.tree.skills
+			sk.points += 12
+			sk.buy(evo)
+			for id in Skills.DEFS:
+				if Skills.DEFS[id]["needs"] == evo:
+					sk.buy(id)
+			for id in Skills.DEFS:
+				if Skills.DEFS[id]["branch"] == "Evolution" and sk.has(Skills.DEFS[id]["needs"]):
+					sk.buy(id)
+			if args.size() > 2 and args[2] == "reveal":
+				_main.perception.add_circle(WorldLayout.VILLAGE_CENTER, 75.0)
+			_main.tree.energy = _main.tree.energy_cap()
+			print(_main.evolution.use_power(_main.village.ground(WorldLayout.village_point(-10.0, 0.0))))
+			for i in 200:
+				_main.sim_step(0.1)
 		_main.process_mode = Node.PROCESS_MODE_DISABLED
 		_main.process_mode = Node.PROCESS_MODE_INHERIT
 		var h: float = _main.tree.height
@@ -56,6 +74,7 @@ func _process(_delta: float) -> bool:
 			["surface_close", false, h * 2.2 + 5.0, -40.0, Vector3.ZERO],
 			["surface_wide", false, h * 6.0 + 30.0, -55.0, Vector3.ZERO],
 			["roots", true, h * 3.5 + 14.0, -70.0, Vector3.ZERO],
+			["skill_tree", false, h * 2.2 + 5.0, -40.0, Vector3.ZERO, true],
 		]
 	if _frame >= 4 and not _shots.is_empty():
 		var phase := (_frame - 4) % 30
@@ -66,12 +85,35 @@ func _process(_delta: float) -> bool:
 			_main.rig.distance = shot[2]
 			_main.rig.pitch = deg_to_rad(shot[3])
 			_main.rig.target = shot[4]
+			var cmd := OS.get_cmdline_user_args()
+			if cmd.size() > 2 and cmd[2] == "reveal":
+				_main.perception.add_circle(WorldLayout.VILLAGE_CENTER, 75.0)
+			if shot.size() > 6:
+				match shot[6]:
+					"views":
+						for v in _main.village.views:
+							v.process_mode = Node.PROCESS_MODE_DISABLED
+							v.visible = false
+					"village":
+						_main.village.visible = false
+					"decor":
+						for c in _main.get_children():
+							if c is Decor:
+								c.visible = false
+					"hud":
+						_main.hud.visible = false
+					"terrain":
+						_main.terrain.visible = false
+			elif shot.size() > 5 and shot[5]:
+				_main.skill_panel.visible = true
+				_main.skill_panel.refresh()
+				_main.skill_panel._hover = "grave_call"
 		elif phase == 29:
 			var args := OS.get_cmdline_user_args()
 			var out := args[1] if args.size() > 1 else "user://"
 			var img := root.get_texture().get_image()
 			img.save_png("%s/%s.png" % [out, shot[0]])
-			print("saved ", shot[0])
+			print("saved ", shot[0], " target ", _main.rig.target, " cam ", _main.rig.camera.global_position, " dist ", _main.rig.distance, " bounds ", _main.rig.bounds, " ground_under_cam ", _main.terrain.height_at(_main.rig.camera.global_position.x, _main.rig.camera.global_position.z), " raining ", _main.raining, " pitch ", _main.rig.pitch, " yaw ", _main.rig.yaw)
 			_shots.pop_front()
 			if _shots.is_empty():
 				return true

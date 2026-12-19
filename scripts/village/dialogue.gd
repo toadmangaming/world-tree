@@ -117,6 +117,27 @@ const LINES := {
 		"The whole air smelled of flowers. I think {tree} is happy with us.",
 		"{tree} bloomed, and I wept. I don't know why.",
 	],
+	"dead_walk": [
+		"I saw old Wat in the lane last night. We buried him at Michaelmas.",
+		"The dead are walking out by {tree}. Bar your doors.",
+		"Father says pray. I say we burn that tree before it takes us all.",
+		"The ground by the roots is black and stinking. Nothing grows there now.",
+	],
+	"lightning": [
+		"Lightning from a clear sky, right where I was standing! That tree called it down.",
+		"My ears are still ringing. The bolt struck not ten paces from me.",
+		"The storm follows {tree}. Keep your children indoors.",
+	],
+	"spores": [
+		"The air smells sweet... I should bring {tree} something. It's only right.",
+		"Everything is soft and violet. I want to go and sit by the roots.",
+		"Mother {tree} is calling. Can't you hear her?",
+	],
+	"sanctuary": [
+		"{tree} shone like the sun and my fever just... left me.",
+		"I've never felt so light. That golden glow mended my old knee.",
+		"It's a holy tree. Father should say a mass beneath it.",
+	],
 	"whisper": [
 		"I heard a voice in the roots last night. It said my name.",
 		"Something is calling me to {tree}. I have to go and see.",

@@ -34,6 +34,11 @@ var hud: Hud
 var village: Village
 var perception: Perception
 var skill_panel: SkillPanel
+var rot: Perception  ## Land rotted by the Death Tree.
+var evolution: Evolution
+var _last_evolution := ""
+var _sight_signature := ""
+var _speed_before_panel := 1
 var offshoots: Array[Vector3] = []  ## Extra trunks sprouted from roots. Each sees and grows roots.
 var _offshoot_views: Array[Node3D] = []
 var _perceived_points := 0  ## Root points already added to perception.
@@ -63,6 +68,8 @@ func _ready() -> void:
 	# What the tree perceives darkens everything else; materials need the map before they are built.
 	perception = Perception.new(WORLD_SIZE)
 	FogShading.fog_texture = perception.texture
+	rot = Perception.new(WORLD_SIZE)
+	FogShading.rot_texture = rot.texture
 	FogShading.world_size = WORLD_SIZE
 	soil = Soil.new(WORLD_SIZE, WORLD_SEED)
 	_soil_texture = ImageTexture.create_from_image(soil.image)
@@ -93,6 +100,10 @@ func _ready() -> void:
 	village.message.connect(func(text: String): hud.add_message(text))
 	village.announce.connect(func(text: String): hud.show_banner(text))
 
+	evolution = Evolution.new()
+	add_child(evolution)
+	evolution.setup(self, rot)
+
 	rig = CameraRig.new()
 	rig.height_at = height_at
 	add_child(rig)
@@ -115,6 +126,8 @@ func _ready() -> void:
 	hud.add_child(skill_panel)
 	skill_panel.setup(tree.skills)
 	skill_panel.visible = false
+	skill_panel.close_requested.connect(func(): toggle_skill_panel(false))
+	hud.skills_pressed.connect(func(): toggle_skill_panel(not skill_panel.visible))
 	tree.skills.changed.connect(_on_skills_changed)
 	rebuild_perception()
 	perception.flush()
@@ -145,14 +158,21 @@ func set_speed(value: int) -> void:
 ## One simulation tick. Separate from rendering so tests can run it fast.
 func sim_step(delta: float) -> void:
 	sim_time += delta
-	var cycle := fmod(sim_time, RAIN_EVERY)
+	var every := evolution.rain_every(RAIN_EVERY)
+	var cycle := fmod(sim_time, every)
 	_rain_left = maxf(_rain_left - delta, 0.0)
-	raining = cycle > RAIN_EVERY - RAIN_DURATION or _rain_left > 0.0
+	raining = cycle > every - RAIN_DURATION or _rain_left > 0.0
+	tree.skills.stage = tree.stage
 	var deep := 1.0 + 0.25 * tree.skills.level("deep_roots")
-	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep, NUTRIENT_RATE * deep, delta,
+	var evo := evolution.absorb_mult(raining)
+	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y, delta,
 		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
 	tree.water += taken.x
 	tree.nutrients += taken.y
+	if raining and tree.skills.has("dew_catcher"):
+		tree.water = minf(tree.water + 0.25 * tree.skills.level("dew_catcher") * sqrt(tree.leaf_area()) * delta,
+			tree.water_cap())
+	evolution.sim_step(delta, taken.y)
 	_soil_refill_time += delta
 	if _soil_refill_time >= SOIL_REFILL_EVERY:
 		soil.regen(_soil_refill_time, raining)
@@ -186,7 +206,7 @@ func _perceive_new_roots() -> void:
 
 
 func root_cost_per_m() -> float:
-	return ROOT_COST_PER_M * (1.0 - 0.2 * tree.skills.level("root_runners"))
+	return ROOT_COST_PER_M * (1.0 - 0.2 * tree.skills.level("root_runners")) * evolution.root_cost_mult()
 
 
 func max_stroke() -> float:
@@ -198,8 +218,57 @@ func heal_cost() -> float:
 
 
 func _on_skills_changed() -> void:
-	# Listening Roots widens sight around every root, so redo it all.
+	# Only redo sight and rot when a skill that changes them was bought (earning points also lands here).
+	var sig := "%.2f/%d/%s/%s" % [tree.root_sight(), tree.skills.level("watchers_eye"), tree.skills.evolution(),
+		tree.skills.has("rot_bloom")]
+	if sig == _sight_signature:
+		return
+	_sight_signature = sig
 	rebuild_perception()
+	evolution.refresh()
+	var evo := tree.skills.evolution()
+	if evo != _last_evolution:
+		if _last_evolution == "" and hud != null and sim_time > 0.0:
+			var line: String = {
+				"evo_death": "Your sap turns black. The ground around your roots begins to rot.",
+				"evo_storm": "Thunder rolls out of a clear sky. The storms have found you.",
+				"evo_sun": "Your leaves turn to gold and the night can't touch you.",
+				"evo_spore": "Pale threads spread from your roots. The air tastes of spores.",
+			}[evo]
+			hud.show_banner("You have become a %s\n%s" % [Skills.DEFS[evo]["name"], line])
+		_last_evolution = evo
+
+
+func toggle_skill_panel(open: bool) -> void:
+	if open == skill_panel.visible:
+		return
+	skill_panel.visible = open
+	if open:
+		skill_panel.refresh()
+		_speed_before_panel = speed if speed > 0 else 1
+		set_speed(0)  # The world waits while you choose.
+	else:
+		set_speed(_speed_before_panel)
+
+
+func offshoot_views() -> Array:
+	return _offshoot_views
+
+
+func root_cost_mult() -> float:
+	return evolution.root_cost_mult()
+
+
+func offshoot_cost() -> Vector2:
+	return OFFSHOOT_COST * (1.0 - 0.2 * tree.skills.level("root_web")) * evolution.offshoot_cost_mult()
+
+
+func fruit_cost() -> Vector2:
+	return FRUIT_COST * (1.0 - 0.3 * tree.skills.level("heavy_boughs"))
+
+
+func rain_call_cost() -> float:
+	return RAIN_CALL_COST * (0.5 if tree.skills.has("thunderhead") else 1.0)
 
 ## Time of day, 0 to 24. The game starts at dawn.
 func hour() -> float:
@@ -247,10 +316,11 @@ func plant_offshoot(near: Vector3) -> String:
 	for o in origins():
 		if WorldLayout.flat_distance(p, o[0]) < OFFSHOOT_SPACING:
 			return "Too close to another trunk (%d m apart at least)" % OFFSHOOT_SPACING
-	if tree.energy < OFFSHOOT_COST.x or tree.nutrients < OFFSHOOT_COST.y:
-		return "An offshoot needs %d energy and %d nutrients" % [OFFSHOOT_COST.x, OFFSHOOT_COST.y]
-	tree.energy -= OFFSHOOT_COST.x
-	tree.nutrients -= OFFSHOOT_COST.y
+	var cost := offshoot_cost()
+	if tree.energy < cost.x or tree.nutrients < cost.y:
+		return "An offshoot needs %d energy and %d nutrients" % [cost.x, cost.y]
+	tree.energy -= cost.x
+	tree.nutrients -= cost.y
 	_add_offshoot(Vector3(p.x, 0.0, p.z))
 	return ""
 
@@ -262,6 +332,7 @@ func _add_offshoot(p: Vector3) -> void:
 	add_child(view)
 	view.position = Vector3(p.x, terrain.height_at(p.x, p.z) - 0.05, p.z)
 	view.rotation.y = offshoots.size() * 1.7
+	view.set_look(tree.skills.evolution())
 	_offshoot_views.append(view)
 
 
@@ -303,7 +374,13 @@ func _process(delta: float) -> void:
 	_env.background_energy_multiplier = 0.25 + light * 0.75
 	_env.ambient_light_energy = 0.35 + light * 0.65
 	_rain.emitting = raining and not root_view
-	_rain.position = rig.target + Vector3(0, 18, 0)
+	# Rain falls from well below the camera, so drops never fill the screen.
+	var cam_h: float = rig.camera.global_position.y - rig.target.y
+	var rain_h := clampf(cam_h * 0.5, 3.0, 18.0)
+	_rain.position = rig.target + Vector3(0, rain_h, 0)
+	var life := rain_h / 20.0 + 0.1
+	if absf(_rain.lifetime - life) > 0.15:
+		_rain.lifetime = life
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
 	hud.show_villager(village, village.selected)
@@ -344,8 +421,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_6:
 				use_power("bloom")
 			KEY_K:
-				skill_panel.visible = not skill_panel.visible
-				skill_panel.refresh()
+				toggle_skill_panel(not skill_panel.visible)
+			KEY_7:
+				var target = rig.screen_to_ground(get_viewport().get_mouse_position())
+				hud.add_message(evolution.use_power(target))
 			KEY_O:
 				var p = rig.screen_to_ground(get_viewport().get_mouse_position())
 				if not root_view:
@@ -364,7 +443,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F:
 				_follow = not _follow and village.selected >= 0
 			KEY_ESCAPE:
-				skill_panel.visible = false
+				toggle_skill_panel(false)
 				village.selected = -1
 				_follow = false
 			KEY_S:
@@ -373,7 +452,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_L:
 				if event.ctrl_pressed:
 					if SaveGame.load_into(self):
+						_sight_signature = ""
 						rebuild_perception()
+						evolution.refresh()
+						_last_evolution = tree.skills.evolution()
 						hud.add_message("Game loaded")
 					else:
 						hud.add_message("No save found")
@@ -410,11 +492,12 @@ func use_power(power: String) -> bool:
 			if tree.height < 2.0:
 				hud.add_message("You are too small to bear fruit (2 m)")
 				return false
-			if tree.energy < FRUIT_COST.x or tree.water < FRUIT_COST.y:
-				hud.add_message("Bearing fruit needs %d energy and %d water" % [FRUIT_COST.x, FRUIT_COST.y])
+			var fc := fruit_cost()
+			if tree.energy < fc.x or tree.water < fc.y:
+				hud.add_message("Bearing fruit needs %d energy and %d water" % [fc.x, fc.y])
 				return false
-			tree.energy -= FRUIT_COST.x
-			tree.water -= FRUIT_COST.y
+			tree.energy -= fc.x
+			tree.water -= fc.y
 			village.bear_fruit()
 			hud.add_message("Your branches hang heavy with fruit. Thornwick eats well.")
 		"heal":
@@ -442,10 +525,10 @@ func use_power(power: String) -> bool:
 			if raining:
 				hud.add_message("It is already raining")
 				return false
-			if tree.energy < RAIN_CALL_COST:
-				hud.add_message("Calling rain needs %d energy" % RAIN_CALL_COST)
+			if tree.energy < rain_call_cost():
+				hud.add_message("Calling rain needs %d energy" % rain_call_cost())
 				return false
-			tree.energy -= RAIN_CALL_COST
+			tree.energy -= rain_call_cost()
 			_rain_left = RAIN_DURATION * 1.5
 			hud.add_message("You drink in the sky. Clouds gather and rain falls.")
 		"bloom":
@@ -473,7 +556,7 @@ func use_power(power: String) -> bool:
 			tree.energy -= WHISPER_COST
 			village.whisper(village.selected)
 			hud.add_message("You whisper through the roots to %s." % village.villagers[village.selected].first_name)
-	_power_cooldown = POWER_COOLDOWN
+	_power_cooldown = POWER_COOLDOWN * (1.0 - 0.25 * tree.skills.level("patience"))
 	return true
 
 

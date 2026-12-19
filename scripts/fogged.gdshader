@@ -2,6 +2,7 @@ shader_type spatial;
 // Lit material that fades to a dim, cold silhouette where the tree can't perceive.
 // Uses vertex or MultiMesh instance colors times `tint`.
 uniform sampler2D fog_map : filter_linear;
+uniform sampler2D rot_map : filter_linear, hint_default_black;
 uniform float world_size = 400.0;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness_value = 0.95;
@@ -20,6 +21,10 @@ void fragment() {
 	vec3 vc = COLOR.rgb;
 	vc = mix(vc / 12.92, pow((vc + 0.055) / 1.055, vec3(2.4)), step(0.04045, vc));
 	vec3 c = vc * tint.rgb;
+	// Death Tree rot: life drains to ashen grey-brown.
+	float rot = texture(rot_map, uv).r;
+	float lum = dot(c, vec3(0.3, 0.59, 0.11));
+	c = mix(c, vec3(lum) * vec3(0.75, 0.62, 0.62) * 0.7, rot * 0.85);
 	float grey = dot(c, vec3(0.3, 0.59, 0.11));
 	vec3 hidden = vec3(grey) * vec3(0.62, 0.68, 0.82) * hidden_brightness;
 	ALBEDO = mix(hidden, c, seen);

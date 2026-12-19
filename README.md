@@ -32,7 +32,8 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | 1 | Bear fruit: feeds the village, people love you more (needs 2 m height) |
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
 | 3 | Writhe your roots: anyone near you or your roots is terrified, and choppers flee |
-| K | Skill tree: spend points from height (1 per meter) and offerings (1 per 4) |
+| K (or the Skill Tree button) | Skill tree: a clickable map of 39 skills. Points come from height (1 per meter) and offerings (1 per 4). The game pauses while it's open |
+| 7 | Your evolution's power: raise the dead, lightning (at the mouse), sanctuary, or a spore cloud (at the mouse) |
 | O (root view) | Sprout an offshoot at the root under the mouse (needs the Offshoot skill) |
 | 4 / 5 / 6 | Call the Rain / Whisper to the selected person / Bloom (each needs its skill) |
 | Ctrl+S / Ctrl+L | Save / load |
@@ -52,6 +53,20 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 - Offshoots are new trunks sprouted from a root. Each sees around itself and has its own reach circle, so a
   chain of offshoots lets your roots travel far.
 - First goal: reach **Sapling** (4 m). A test bot gets there in about 11 minutes. A day lasts 5 minutes 20 seconds.
+
+### Evolutions
+
+At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It's permanent for that game.
+
+- **Death Tree:** black bark and ashen leaves. Your roots rot the land: grass greys, crops fail, people on the rot grow
+  afraid, and you draw 50% more nutrients. Raise the Dead (7) brings up to 3 dead (8 with Legion), from the churchyard if
+  your roots reach it. They wander your roots, drag nutrients back to you, frighten people and hunt down woodcutters.
+- **Storm Oak:** rain comes far more often and your roots drink more. Lightning (7) strikes where the mouse points,
+  terrifies anyone nearby and its ash enriches the soil.
+- **Sun Tree:** golden, glowing leaves, more energy, and people who can see you slowly come to love you. Sanctuary (7)
+  heals and blesses everyone you can see. Dawnlight feeds you at night; Pilgrims doubles offerings.
+- **Spore Mother:** a fungal web, with cheaper roots and wider sensing. Spore Cloud (7) at the mouse sends everyone
+  inside walking to you with gifts. Fruiting Bodies sprouts mushrooms along your roots.
 
 ### The village
 
@@ -80,6 +95,12 @@ godot --headless --path . --script res://tests/pacing_test.gd
 ```
 
 Plays 30 simulated minutes with a simple bot and fails unless Sapling takes 10 to 15 minutes.
+
+```
+godot --headless --path . --script res://tests/evolution_test.gd
+```
+
+Chooses each evolution in turn, buys its skills and uses its power on the village.
 
 ```
 godot --headless --path . --script res://tests/village_test.gd

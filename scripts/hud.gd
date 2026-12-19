@@ -3,7 +3,9 @@ extends CanvasLayer
 ## On-screen readout: stage, resources, view mode, controls and short messages.
 
 signal speed_chosen(speed: int)
+signal skills_pressed
 
+var _skills_button := Button.new()
 var _stage := Label.new()
 var _goal := Label.new()
 var _energy := ProgressBar.new()
@@ -96,6 +98,19 @@ func _ready() -> void:
 		_speed_buttons[sp] = b
 	add_child(speed_bar)
 
+	# An on-screen way into the skill tree, next to the speed buttons.
+	_skills_button.text = "Skill Tree (K)"
+	_skills_button.focus_mode = Control.FOCUS_NONE
+	_skills_button.custom_minimum_size = Vector2(150, 30)
+	_skills_button.pressed.connect(func(): skills_pressed.emit())
+	_skills_button.anchor_left = 0.5
+	_skills_button.anchor_right = 0.5
+	_skills_button.offset_left = 156
+	_skills_button.offset_right = 316
+	_skills_button.offset_top = 12
+	_skills_button.offset_bottom = 42
+	add_child(_skills_button)
+
 	_log.add_theme_font_size_override("font_size", 15)
 	_log.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_log.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -105,7 +120,7 @@ func _ready() -> void:
 	add_child(_log)
 
 	_help.text = "You only see and hear near your roots.   Tab  root view: drag from a root to grow it, O offshoot   Click a person to listen in (F follow)   K skill tree\n" \
-		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Space pause   +/- speed   F3 graphics   Ctrl+S save   Ctrl+L load"
+		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Space pause   +/- speed   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -154,6 +169,12 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 		lines.append("Auto-grow paused (G)")
 	if tree.skills.points > 0:
 		lines.append("%d skill point%s to spend (K)" % [tree.skills.points, "" if tree.skills.points == 1 else "s"])
+	_skills_button.text = "Skill Tree (K)" if tree.skills.points == 0 else "Skill Tree (K)  ●%d" % tree.skills.points
+	var evo := tree.skills.evolution()
+	if evo != "":
+		lines.append("Evolved: %s" % Skills.DEFS[evo]["name"])
+	elif tree.stage >= Skills.EVOLVE_STAGE:
+		lines.append("You can evolve! Open the skill tree (K)")
 	_status.text = "\n".join(lines)
 
 

@@ -51,6 +51,8 @@ var _roots: RootNetwork
 var _height_at: Callable
 var _main: Node
 var _perception: Perception
+var _rot: Perception
+var _feeling_skills := false  ## Any skill that changes how people near the tree feel.
 var _view_refresh := 0.0
 var _time := 0.0
 var _was_raining := false
@@ -61,6 +63,7 @@ func setup(main: Node, soil: Soil, tree: TreeState, roots: RootNetwork, height_a
 		perception: Perception) -> void:
 	_main = main
 	_perception = perception
+	_rot = main.rot
 	_soil = soil
 	_tree = tree
 	_roots = roots
@@ -352,6 +355,8 @@ func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void
 	if raining and not _was_raining:
 		broadcast("rain", Vector3.ZERO, INF, "")
 	_was_raining = raining
+	var sk := _tree.skills
+	_feeling_skills = sk.has("kindly_shade") or sk.has("dread_presence") or sk.has("evo_sun") or sk.has("evo_death")
 	var trips := 0
 	for v in villagers:
 		if v.activity in ["to_tree", "at_tree", "chop"]:
@@ -391,6 +396,7 @@ func _check_discovery() -> void:
 
 
 func _grow_crops(delta: float) -> void:
+	var rotting := _tree.skills.has("evo_death")
 	for f in fields:
 		var taken := 0.0
 		var want := 0.0
@@ -398,6 +404,8 @@ func _grow_crops(delta: float) -> void:
 			var t := minf(_soil.water[cell], CROP_WATER_RATE * delta)
 			want += CROP_WATER_RATE * delta
 			_soil.water[cell] -= t
+			if rotting and _rot.at(_soil.cell_center(cell)) > 0.3:
+				t *= 0.1  # Rotting ground grows nothing.
 			taken += t
 		food += taken * FOOD_PER_WATER
 		var h: float = taken / want if want > 0.0 else 1.0
@@ -438,6 +446,17 @@ func _drift_feelings(v: Villager, delta: float) -> void:
 	v.love = move_toward(v.love, 0.3, delta / day * 0.03)
 	if v.hunger > 0.6 and knows_tree:
 		v.love = maxf(v.love - delta / day * 0.05, 0.0)
+	if not v.inside and _feeling_skills:
+		var sk := _tree.skills
+		var near_tree := WorldLayout.flat_distance(v.pos, Vector3.ZERO) < _tree.trunk_sight() + 6.0
+		if near_tree and sk.has("kindly_shade"):
+			v.love = minf(v.love + delta / day * 0.4 * sk.level("kindly_shade"), 1.0)
+		if near_tree and sk.has("dread_presence"):
+			v.fear = minf(v.fear + delta / day * 0.4 * sk.level("dread_presence"), 1.0)
+		if v.heard and sk.has("evo_sun"):
+			v.love = minf(v.love + delta / day * 0.25, 1.0)  # The golden glow.
+		if v.heard and sk.has("evo_death") and _rot.at(v.pos) > 0.5:
+			v.fear = minf(v.fear + delta / day * 0.5, 1.0)  # Walking on rot.
 	if v.sick:
 		v.health = maxf(v.health - delta / day * 0.15, 0.15)
 		if v.health <= 0.15 and _rng.randf() < delta / day * 0.5:
@@ -463,9 +482,10 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 		_go(v, "home", home["door"])
 		return 0
 	# Errands to the tree.
-	if knows_tree and trips < MAX_TRIPS and v.job != Villager.Job.CHILD and not gathering:
+	var pilgrims := _tree.skills.has("pilgrims")
+	if knows_tree and trips < (6 if pilgrims else MAX_TRIPS) and v.job != Villager.Job.CHILD and not gathering:
 		var dev := v.devotion()
-		if dev > 0.5 and _rng.randf() < 0.02 * dev:
+		if dev > (0.35 if pilgrims else 0.5) and _rng.randf() < 0.02 * dev * (2.5 if pilgrims else 1.0):
 			v.errand = "offering"
 			v.carrying = "water" if _rng.randf() < 0.6 else "compost"
 			_go(v, "to_tree", _spot_near_tree(2.0))
@@ -615,9 +635,9 @@ func _arrive_at_tree(v: Villager) -> void:
 	match v.errand:
 		"offering":
 			if v.carrying == "water":
-				_tree.water = minf(_tree.water + OFFERING_WATER, _tree.water_cap())
+				_tree.water = minf(_tree.water + OFFERING_WATER * offering_mult(), _tree.water_cap())
 			else:
-				_tree.nutrients = minf(_tree.nutrients + OFFERING_NUTRIENTS, _tree.nutrient_cap())
+				_tree.nutrients = minf(_tree.nutrients + OFFERING_NUTRIENTS * offering_mult(), _tree.nutrient_cap())
 			message.emit("%s brought you %s" % [v.full_name(), v.carrying])
 			offerings_made += 1
 			v.carrying = ""
@@ -779,6 +799,91 @@ func heal(index: int) -> bool:
 				o.love = minf(o.love + 0.1, 1.0)
 				o.remember("healed", _time)
 	return was_sick
+
+
+func offering_mult() -> float:
+	return 2.0 if _tree.skills.has("pilgrims") else 1.0
+
+
+## Frightens everyone outside within `radius` of `pos`. Returns how many.
+func scare_near(pos: Vector3, radius: float, amount: float, memory: String = "") -> int:
+	var n := 0
+	for v in villagers:
+		if v.inside or v.activity in ["away", "caravan"]:
+			continue
+		if WorldLayout.flat_distance(v.pos, pos) <= radius:
+			v.fear = minf(v.fear + amount, 1.0)
+			v.love = maxf(v.love - amount * 0.3, 0.0)
+			if memory != "" and _rng.randf() < 0.15:
+				v.remember(memory, _time)
+			n += 1
+	return n
+
+
+## Sends someone running home in terror (the risen dead caught them).
+func scare_off(v: Villager) -> void:
+	if v == null or v.activity in ["flee", "away", "caravan"]:
+		return
+	v.fear = 1.0
+	v.remember("dead_walk", _time)
+	v.say("The dead! The dead are walking!")
+	_leave_tree(v, true)
+
+
+## Lightning strikes at `pos`. Returns how many people saw it up close.
+func lightning(pos: Vector3) -> int:
+	var n := 0
+	for v in villagers:
+		if v.inside or v.activity in ["away"]:
+			continue
+		var d := WorldLayout.flat_distance(v.pos, pos)
+		if d <= 10.0:
+			v.fear = minf(v.fear + (0.45 if d < 4.0 else 0.25), 1.0)
+			v.remember("lightning", _time)
+			if v.activity in ["to_tree", "at_tree", "chop"]:
+				_leave_tree(v, true)
+			elif d < 4.0:
+				v.say("Lightning! It came from the tree!")
+			n += 1
+		elif knows_tree and d < 60.0:
+			v.remember("lightning", _time)
+	return n
+
+
+## Sun Tree: heals and blesses everyone the tree can see.
+func sanctuary() -> int:
+	var n := 0
+	for v in villagers:
+		if v.inside or not v.heard:
+			continue
+		v.sick = false
+		v.health = 1.0
+		v.hunger = maxf(v.hunger - 0.3, 0.0)
+		v.love = minf(v.love + 0.15, 1.0)
+		v.fear = maxf(v.fear - 0.2, 0.0)
+		v.remember("sanctuary", _time)
+		n += 1
+	return n
+
+
+## Spore Mother: everyone near `pos` falls into a dreamy devotion and walks to the tree with gifts.
+func spore_cloud(pos: Vector3, radius: float) -> int:
+	var n := 0
+	for v in villagers:
+		if v.inside or v.activity in ["away", "caravan", "chop"]:
+			continue
+		if WorldLayout.flat_distance(v.pos, pos) > radius:
+			continue
+		v.love = maxf(v.love, 0.85)
+		v.fear *= 0.5
+		v.remember("spores", _time)
+		if v.job != Villager.Job.CHILD:
+			v.errand = "offering"
+			v.carrying = "water" if _rng.randf() < 0.5 else "compost"
+			_go(v, "to_tree", _spot_near_tree(2.0 + _rng.randf() * 2.0))
+		v.say(Dialogue.line(v, "spores", self, _rng))
+		n += 1
+	return n
 
 
 ## Bloom: everyone who can see the tree, or is near its roots, feels awe.

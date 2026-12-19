@@ -36,7 +36,7 @@ func energy_cap() -> float:
 
 
 func water_cap() -> float:
-	return 6.0 + leaf_area() * 3.0
+	return (6.0 + leaf_area() * 3.0) * (1.0 + 0.3 * skills.level("taproot"))
 
 
 func nutrient_cap() -> float:
@@ -49,17 +49,20 @@ func root_reach() -> float:
 
 ## How far an offshoot's own roots reach.
 func offshoot_reach() -> float:
-	return root_reach() * 0.5 + 4.0
+	return (root_reach() * 0.5 + 4.0) * (1.0 + 0.3 * skills.level("root_web"))
 
 
 ## How far the trunk itself can see. Everything else comes from the roots.
 func trunk_sight() -> float:
-	return 6.0 + height * 1.5
+	return (6.0 + height * 1.5) * (1.0 + 0.25 * skills.level("watchers_eye"))
 
 
 ## How far around each root point the tree sees and hears.
 func root_sight() -> float:
-	return 6.0 + 3.0 * skills.level("listening_roots")
+	var sight := 6.0 + 3.0 * skills.level("listening_roots")
+	if skills.has("evo_spore"):
+		sight += 2.0 + 4.0 * skills.level("mycelium")
+	return sight
 
 
 func water_need_per_sec() -> float:
@@ -69,7 +72,7 @@ func water_need_per_sec() -> float:
 ## Energy and nutrients to grow one meter taller, as (energy, nutrients).
 func growth_cost_per_meter() -> Vector2:
 	# Gets steeper as the tree grows, so later stages take longer.
-	var steep := 1.0 + 0.15 * height
+	var steep := (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown"))
 	return Vector2((25.0 + 25.0 * height) * steep, (3.0 + 3.0 * height) * steep)
 
 
@@ -88,12 +91,22 @@ func next_stage_height() -> float:
 	return INF
 
 
+## Light the leaves actually use, after Evergreen and Dawnlight.
+func effective_light(light: float) -> float:
+	light += (1.0 - light) * 0.15 * skills.level("evergreen")
+	if skills.has("dawnlight"):
+		light = maxf(light, 0.4)
+	return light
+
+
 func step(delta: float, light: float) -> void:
 	var need := water_need_per_sec() * delta * maxf(light, 0.25)
 	var used := minf(need, water)
 	water -= used
 	hydration = used / need if need > 0.0 else 1.0
-	var income := leaf_area() * 0.6 * (1.0 + 0.15 * skills.level("broad_leaves")) * light * hydration * delta
+	light = effective_light(light)
+	var sun := 1.2 if skills.has("evo_sun") else 1.0
+	var income := leaf_area() * 0.6 * (1.0 + 0.15 * skills.level("broad_leaves")) * sun * light * hydration * delta
 	growth_bank = minf(growth_bank + income * GROWTH_SHARE, growth_cost_per_meter().x * 0.5)
 	energy = minf(energy + income * (1.0 - GROWTH_SHARE), energy_cap())
 	if auto_grow:

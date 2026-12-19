@@ -21,6 +21,7 @@ static func save(main) -> bool:
 		"soil": {"water": Array(soil.water), "nutrients": Array(soil.nutrients)},
 		"village": main.village.to_dict(),
 		"skills": tree.skills.to_dict(),
+		"evolution": main.evolution.to_dict(),
 		"offshoots": main.offshoots.map(func(o: Vector3): return [o.x, o.z]),
 	}
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
@@ -67,4 +68,5 @@ static func load_into(main) -> bool:
 	for o in data.get("offshoots", []):
 		shoots.append(Vector3(float(o[0]), 0.0, float(o[1])))
 	main.set_offshoots(shoots)
+	main.evolution.from_dict(data.get("evolution", {}))
 	return true
