@@ -106,7 +106,7 @@ func step(delta: float, light: float) -> void:
 	water -= used
 	hydration = used / need if need > 0.0 else 1.0
 	light = effective_light(light)
-	var sun := 1.4 if skills.has("evo_sun") else 1.0
+	var sun := 1.25 if skills.has("evo_sun") else 1.0
 	var income := leaf_area() * 0.6 * (1.0 + 0.15 * skills.level("broad_leaves")) * sun * light * hydration * delta
 	growth_bank = minf(growth_bank + income * GROWTH_SHARE, growth_cost_per_meter().x * 0.5)
 	energy = minf(energy + income * (1.0 - GROWTH_SHARE), energy_cap())

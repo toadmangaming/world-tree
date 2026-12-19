@@ -373,7 +373,7 @@ func _draw_header() -> void:
 		12, Color(DIM, 0.95), false, _font)
 
 	# Points pill beside the close button.
-	var pill_text := "%d  POINTS" % skills.points
+	var pill_text := "%d  POINT%s" % [skills.points, "" if skills.points == 1 else "S"]
 	var fs := maxi(int(13 * s), 8)
 	var tw := _caps.get_string_size(pill_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pill_h := 32.0 * s

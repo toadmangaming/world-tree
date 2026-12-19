@@ -59,17 +59,18 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It's permanent for that game.
 
 - **Death Tree:** black bark and ashen leaves. Your roots rot the land: grass greys, crops fail, people on the rot grow
-  afraid, and you draw 50% more nutrients. Raise the Dead (7) brings up to 3 dead (8 with Legion), from the churchyard if
+  afraid, and you draw 50% more nutrients plus energy from the rot. Raise the Dead (7) brings up to 3 dead (8 with Legion), from the churchyard if
   your roots reach it. They wander your roots, drag nutrients back to you, frighten people and hunt down woodcutters.
-- **Storm Oak:** storms gather around you. Rain comes about twice as often and lasts longer, your roots drink more, and
+- **Storm Oak:** storms gather around you. Rain comes much more often and lasts longer, your roots drink more, and
   during rain lightning strikes on its own, often on your trunk or roots. Every strike that hits you heals you and feeds
   you energy, nutrients and water. Lightning (7) strikes where the mouse points (aim it at yourself to feed), terrifies
   anyone nearby and its ash enriches the soil. Thunderhead makes storms and strikes even more frequent.
-- **Sun Tree:** golden, glowing leaves. You take 40% more energy from sunlight and still drink a little light at night
+- **Sun Tree:** golden, glowing leaves. You take 25% more energy from sunlight and still drink a little light at night
   (15%; Dawnlight raises that to 30%). People who can see you slowly come to love you. Sanctuary (7) heals and blesses
   everyone you can see; Pilgrims doubles offerings.
 - **Spore Mother:** a violet fungus spreads out from every root and keeps creeping wider over time (up to 14 m, 20 m
-  with Mycelium). It eats everything it covers: grass and crops wither, and the nutrients flow back to you. Roots cost
+  with Mycelium). It eats everything it covers: grass and crops wither, and you digest it into nutrients and energy. Small violet
+  mushrooms sprout across it. Roots cost
   less and sense farther. Spore Cloud (7) at the mouse sends everyone inside walking to you with gifts. Fruiting Bodies
   sprouts mushrooms along your roots.
 

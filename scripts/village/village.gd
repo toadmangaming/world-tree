@@ -854,7 +854,7 @@ func lightning(pos: Vector3) -> int:
 func sanctuary() -> int:
 	var n := 0
 	for v in villagers:
-		if v.inside or not v.heard:
+		if not v.heard:  # The light reaches people indoors too, where the sick are resting.
 			continue
 		v.sick = false
 		v.health = 1.0

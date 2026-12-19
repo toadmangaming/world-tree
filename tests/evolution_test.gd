@@ -66,6 +66,7 @@ func _run(main) -> void:
 		for v in village.villagers:
 			v.sick = v.id % 7 == 0
 		main.sim_step(0.1)
+		var sick_before := village.villagers.filter(func(v): return v.sick).size()
 		var fear_before := village.average_fear()
 		tree.energy = tree.energy_cap()
 		ev.cooldown = 0.0
@@ -87,8 +88,8 @@ func _run(main) -> void:
 				ok = ok and ev.rain_every(100.0) < 100.0 and "Lightning" in msg and ev.strikes_absorbed > 0
 			"evo_sun":
 				line += "  | sick left %d (of %d), light at night %.2f" % [
-					village.villagers.filter(func(v): return v.sick).size(), sick, tree.effective_light(0.0)]
-				ok = ok and "healed" in msg and is_equal_approx(tree.effective_light(0.0), 0.3)
+					sick, sick_before, tree.effective_light(0.0)]
+				ok = ok and "healed" in msg and is_equal_approx(tree.effective_light(0.0), 0.3) and sick < sick_before
 			"evo_spore":
 				line += "  | walking to tree right after: %d, root sight %.0f m, fungus %.1f m wide over %d cells" % [
 					to_tree, tree.root_sight(), ev.fungus_radius(), ev.fungus_cells()]

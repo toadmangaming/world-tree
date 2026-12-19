@@ -21,7 +21,8 @@ var spore_age := 0.0  ## Seconds since becoming the Spore Mother; the fungus spr
 
 const FUNGUS_EAT_RATE := 0.0006  ## Nutrients a fungus cell eats per second.
 const FUNGUS_MAX_GAIN := 1.2  ## Most nutrients per second the fungus can feed you.
-const STRIKE_REWARD := Vector3(25.0, 5.0, 6.0)  ## Energy, nutrients, water from a strike on the tree.
+const FUNGUS_DIGEST := 4.0  ## Energy the fungus gives for each nutrient it eats.
+const STRIKE_REWARD := Vector3(15.0, 4.0, 4.0)  ## Energy, nutrients, water from a strike on the tree.
 
 var _main: Node
 var _tree: TreeState
@@ -63,12 +64,12 @@ func chosen() -> String:
 func rain_every(base: float) -> float:
 	if not _tree.skills.has("evo_storm"):
 		return base
-	return 34.0 if _tree.skills.has("thunderhead") else 45.0
+	return 45.0 if _tree.skills.has("thunderhead") else 60.0
 
 
 ## How long each rain lasts.
 func rain_duration(base: float) -> float:
-	return base * 1.6 if _tree.skills.has("evo_storm") else base
+	return base * 1.4 if _tree.skills.has("evo_storm") else base
 
 
 ## Multiplier on water and nutrients drawn by roots: (water, nutrients).
@@ -168,8 +169,10 @@ func sim_step(delta: float, taken_nutrients: float, raining: bool = false) -> vo
 	if _tree.skills.has("evo_storm") and raining:
 		_strike_timer -= delta
 		if _strike_timer <= 0.0:
-			_strike_timer = _rng.randf_range(3.0, 7.0) if _tree.skills.has("thunderhead") else _rng.randf_range(5.0, 10.0)
+			_strike_timer = _rng.randf_range(4.0, 8.0) if _tree.skills.has("thunderhead") else _rng.randf_range(7.0, 12.0)
 			_natural_strike()
+	if _tree.skills.has("evo_death"):  # Rot drawn up through the roots feeds the Death Tree's growth.
+		_tree.energy = minf(_tree.energy + taken_nutrients * 1.5, _tree.energy_cap())
 	if _tree.skills.has("rot_bloom"):
 		_tree.energy = minf(_tree.energy + taken_nutrients * 3.0, _tree.energy_cap())
 	if _tree.skills.has("fruiting_bodies"):
@@ -186,9 +189,7 @@ func _fungus_eat(seconds: float) -> void:
 	var soil: Soil = _main.soil
 	var want := FUNGUS_EAT_RATE * seconds
 	var total := 0.0
-	var room := minf(_tree.nutrient_cap() - _tree.nutrients, FUNGUS_MAX_GAIN * seconds)
-	if room <= 0.0:
-		return
+	var room := FUNGUS_MAX_GAIN * seconds
 	for c in _fungus_cells:
 		var t := minf(soil.nutrients[c], want)
 		soil.nutrients[c] -= t
@@ -196,6 +197,7 @@ func _fungus_eat(seconds: float) -> void:
 		if total >= room:
 			break
 	_tree.nutrients = minf(_tree.nutrients + total, _tree.nutrient_cap())
+	_tree.energy = minf(_tree.energy + total * FUNGUS_DIGEST, _tree.energy_cap())  # Digesting it feeds you too.
 
 
 ## Storm Oak: lightning falls on its own during rain, often on the tree itself, which drinks it in.
@@ -407,7 +409,7 @@ func _process(delta: float) -> void:
 		if e["time"] <= 0.0:
 			node.queue_free()
 			_effects.erase(e)
-	if _tree.skills.has("fruiting_bodies") and _main.roots.points.size() != _mushroom_count:
+	if _tree.skills.has("evo_spore") and _mushroom_key() != _mushroom_count:
 		_rebuild_mushrooms()
 
 
@@ -477,19 +479,29 @@ func _puff(at: Vector3) -> void:
 	_effects.append({"node": puff, "time": 4.0, "total": 4.0})
 
 
+## Changes when the mushrooms need placing again: more roots, a wider fungus, or Fruiting Bodies.
+func _mushroom_key() -> int:
+	return _main.roots.points.size() * 100 + int(fungus_radius()) * 2 + (1 if _tree.skills.has("fruiting_bodies") else 0)
+
+
+## Spore Mother grows a sparse scatter of small mushrooms across the fungus; Fruiting Bodies makes
+## them big and thick along every root.
 func _rebuild_mushrooms() -> void:
 	var roots: RootNetwork = _main.roots
-	_mushroom_count = roots.points.size()
+	_mushroom_count = _mushroom_key()
+	var fruiting := _tree.skills.has("fruiting_bodies")
+	var step := 2 if fruiting else 5
+	var spread := 0.8 if fruiting else minf(fungus_radius() * 0.6, 6.0)
 	var mm := _mushrooms.multimesh
-	var n := mini(roots.points.size() / 2, MAX_MUSHROOMS)
+	var n := mini(roots.points.size() / step, MAX_MUSHROOMS)
 	mm.instance_count = n
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for i in n:
-		var p := roots.points[i * 2]
-		var off := Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8))
+		var p := roots.points[i * step]
+		var off := Vector3(rng.randf_range(-spread, spread), 0, rng.randf_range(-spread, spread))
 		var g: Vector3 = _main.village.ground(p + off)
-		var s := rng.randf_range(0.6, 1.4)
+		var s := rng.randf_range(0.6, 1.4) if fruiting else rng.randf_range(0.35, 0.8)
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), g))
 
 
