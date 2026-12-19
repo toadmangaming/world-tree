@@ -71,6 +71,7 @@ var _fog_mat := ShaderMaterial.new()
 var _overlay := Control.new()
 var _ci: CanvasItem = self  # Where the draw helpers draw: the map itself, or the overlay above the fog.
 var _bounds := Rect2()
+var _glow_tex: GradientTexture2D  ## A soft radial spot, drawn as one quad for every halo and glow.
 
 
 func setup(p_skills: Skills) -> void:
@@ -101,6 +102,16 @@ func setup(p_skills: Skills) -> void:
 	for id in Skills.DEFS:
 		_bounds = _bounds.expand(_at(Skills.DEFS[id]["at"]))
 	_bounds = _bounds.grow(70.0)
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0)])
+	_glow_tex = GradientTexture2D.new()
+	_glow_tex.gradient = g
+	_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+	_glow_tex.fill_from = Vector2(0.5, 0.5)
+	_glow_tex.fill_to = Vector2(1.0, 0.5)
+	_glow_tex.width = 128
+	_glow_tex.height = 128
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	for i in 160:
@@ -120,9 +131,11 @@ func refresh() -> void:
 ## Frames everything you know about (owned, learnable and padlocked skills) on screen.
 func fit_view(instant := false) -> void:
 	var r := _known_bounds().grow(40.0)
-	var room := Vector2(DESIGN.x * 0.92, DESIGN.y * 0.74)  # Leave the header and footer clear.
-	_zoom_to = clampf(minf(room.x / r.size.x, room.y / r.size.y), 0.82, 1.0)
-	_cam_to = r.get_center() + Vector2(0, -12.0 / _zoom_to)
+	# The clear area between the header (top 118) and the footer and minimap (bottom 70).
+	var room := Vector2(DESIGN.x * 0.9, DESIGN.y - 118.0 - 70.0)
+	_zoom_to = clampf(minf(room.x / r.size.x, room.y / r.size.y), ZOOM_MIN, 1.0)
+	var middle_y := (118.0 + DESIGN.y - 70.0) * 0.5  # Where that clear area's middle sits on screen.
+	_cam_to = r.get_center() - Vector2(0, (middle_y - DESIGN.y * 0.5) / _zoom_to)
 	if instant:
 		_zoom = _zoom_to
 		_cam = _cam_to
@@ -337,6 +350,8 @@ func _click(button: int, pos: Vector2) -> void:
 				if id != _hover and _seen(id) == Seen.REVEALED and before[id] != Seen.REVEALED:
 					opened.append(id)
 			_buys.append({"id": _hover, "t": 0.0, "opened": opened})
+			if _hover in Skills.EVOLUTIONS:
+				fit_view()  # Bring the evolution's newly revealed skills into view.
 		queue_redraw()
 	elif pos.distance_to(_to_screen(_at(TRUNK))) < 44.0 * _scale * _zoom:
 		fit_view()
@@ -394,12 +409,12 @@ func _draw_background() -> void:
 		var speed := 0.15 if s.z == 0.0 else 0.35
 		var p := Vector2(fposmod(s.x * size.x - pan.x * speed, size.x), fposmod(s.y * size.y - pan.y * speed, size.y))
 		var twinkle := 0.5 + 0.5 * sin(_time * 1.3 + s.x * 40.0)
-		draw_circle(p, (0.8 if s.z == 0.0 else 1.3) * _scale, Color(0.7, 0.82, 1.0, (0.18 if s.z == 0.0 else 0.32) * (0.6 + 0.4 * twinkle)))
+		var d := (1.4 if s.z == 0.0 else 2.2) * _scale
+		draw_rect(Rect2(p, Vector2(d, d)), Color(0.7, 0.82, 1.0, (0.18 if s.z == 0.0 else 0.32) * (0.6 + 0.4 * twinkle)))
 	# Soft colour glows behind each branch, and faint rings around the trunk.
 	for g in [[Vector2(380, 520), "Canopy"], [Vector2(1220, 520), "Spirit"], [Vector2(800, 780), "Roots"]]:
 		var p := _to_screen(_at(g[0]))
-		for i in 6:
-			draw_circle(p, (110.0 + 60.0 * i) * unit, Color(COLORS[g[1]], 0.012))
+		_glow(p, 420.0 * unit, Color(COLORS[g[1]], 0.07))
 	var t := _to_screen(_at(TRUNK))
 	for i in 4:
 		draw_arc(t, (150.0 + 120.0 * i) * unit, 0.0, TAU, 96, Color(0.55, 0.75, 1.0, 0.05), 1.0, true)
@@ -445,8 +460,7 @@ func _draw_bead(pts: Array[Vector2], col: Color, t: float, size_k: float) -> voi
 		if want <= seg or i == pts.size() - 2:
 			var p := _to_screen(pts[i].lerp(pts[i + 1], clampf(want / maxf(seg, 0.001), 0.0, 1.0)))
 			var unit := _scale * _zoom * size_k
-			draw_circle(p, 9.0 * unit, Color(col, 0.14))
-			draw_circle(p, 5.0 * unit, Color(col, 0.3))
+			_glow(p, 11.0 * unit, Color(col, 0.55))
 			draw_circle(p, 2.6 * unit, col.lerp(Color.WHITE, 0.7))
 			return
 		want -= seg
@@ -485,9 +499,12 @@ func _glow_line(a: Vector2, b: Vector2, col: Color, width: float, strength: floa
 
 
 func _halo(p: Vector2, r: float, col: Color, strength: float) -> void:
-	_ci.draw_circle(p, r * 2.2, Color(col, 0.03 * strength))
-	_ci.draw_circle(p, r * 1.7, Color(col, 0.055 * strength))
-	_ci.draw_circle(p, r * 1.32, Color(col, 0.1 * strength))
+	_glow(p, r * 2.3, Color(col, minf(0.3 * strength, 1.0)))
+
+
+## A soft round glow of radius `r`: one textured quad.
+func _glow(p: Vector2, r: float, col: Color) -> void:
+	_ci.draw_texture_rect(_glow_tex, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
 
 
 ## The outline of a node: circle for passives, diamond for powers, hexagon for evolutions.
@@ -597,22 +614,22 @@ func _draw_node(id: String) -> void:
 
 	# Glyph.
 	var glyph_col := Color.WHITE if lvl > 0 else (col.lerp(Color.WHITE, 0.5) if can_buy else Color(DIM, 0.45 if closed else 0.8))
-	var big := 17 if kind == "EVOLUTION" else (14 if kind == "POWER" else 13)
-	_text(p + Vector2(0, big * 0.4 * unit), _glyph(id), big, glyph_col, true, _bold, false, unit)
+	_symbol(SkillSymbols.for_skill(id), p, r * (0.5 if kind == "PASSIVE" else 0.44), glyph_col, (1.9 if lvl > 0 else 1.6) * unit)
 
 	# Level under the node, then the name, both on a dark plate so wires pass behind them.
 	var below := p.y + r + (12.0 if kind != "PASSIVE" else 7.0) * unit
+	var text_unit := maxf(unit, 0.8 * _scale)  # Labels stay readable when zoomed out.
 	var lvl_text := "%d/%d" % [lvl, max_l]
-	_plate(Vector2(p.x, below + 11.0 * unit), lvl_text, 10, unit)
-	_text(Vector2(p.x, below + 11.0 * unit), lvl_text, 10, (GOLD if maxed else (col.lerp(Color.WHITE, 0.3) if lvl > 0
-		else Color(DIM, 0.9))), true, _caps, false, unit)
+	_plate(Vector2(p.x, below + 12.0 * unit), lvl_text, 11, text_unit)
+	_text(Vector2(p.x, below + 12.0 * unit), lvl_text, 11, (GOLD if maxed else (col.lerp(Color.WHITE, 0.3) if lvl > 0
+		else Color(DIM, 0.9))), true, _caps, false, text_unit)
 	var name_col := INK if (lvl > 0 or can_buy) else Color(DIM, 0.4 if closed else 0.85)
 	if hovered:
 		name_col = Color.WHITE
 	var label := String(d["name"]).to_upper()
-	var fs := 11 if kind == "EVOLUTION" else 9
-	_plate(Vector2(p.x, below + 27.0 * unit), label, fs, unit)
-	_text(Vector2(p.x, below + 27.0 * unit), label, fs, name_col, true, _caps, false, unit)
+	var fs := 13 if kind == "EVOLUTION" else 11
+	_plate(Vector2(p.x, below + 30.0 * unit), label, fs, text_unit)
+	_text(Vector2(p.x, below + 30.0 * unit), label, fs, name_col, true, _caps, false, text_unit)
 
 
 ## A skill one step past what you know: a dim shape with a padlock, no name or level.
@@ -861,6 +878,16 @@ func _draw_tooltip(id: String) -> void:
 
 # --- Text helpers ------------------------------------------------------------------------------
 
+## Draws one of the line symbols from SkillSymbols, centred on `p`, `r` pixels from middle to edge.
+func _symbol(strokes: Array, p: Vector2, r: float, col: Color, width: float) -> void:
+	for stroke in strokes:
+		var pts := PackedVector2Array()
+		for v in stroke:
+			pts.append(p + v * r)
+		if pts.size() >= 2:
+			_ci.draw_polyline(pts, col, width, true)
+
+
 ## Short letters inside each node.
 func _glyph(id: String) -> String:
 	var words: PackedStringArray = Skills.DEFS[id]["name"].split(" ")
@@ -875,11 +902,8 @@ func _glyph(id: String) -> String:
 func _plate(baseline: Vector2, text: String, font_size: int, unit: float) -> void:
 	var fs := maxi(int(font_size * unit), 8)
 	var w := _caps.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var plate := StyleBoxFlat.new()
-	plate.bg_color = Color(BG_TOP, 0.88)
-	plate.set_corner_radius_all(int(4 * unit))
-	_ci.draw_style_box(plate, Rect2(Vector2(baseline.x - w * 0.5 - 6 * unit, baseline.y - fs - 2 * unit),
-		Vector2(w + 12 * unit, fs + 7 * unit)))
+	_ci.draw_rect(Rect2(Vector2(baseline.x - w * 0.5 - 6 * unit, baseline.y - fs - 2 * unit),
+		Vector2(w + 12 * unit, fs + 7 * unit)), Color(BG_TOP, 0.88))
 
 
 ## Text with a soft neon bloom behind it.

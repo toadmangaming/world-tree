@@ -261,6 +261,7 @@ func toggle_skill_panel(open: bool) -> void:
 	if open == skill_panel.visible:
 		return
 	skill_panel.visible = open
+	get_viewport().disable_3d = open  # The panel covers the world, so don't render it underneath.
 	if open:
 		skill_panel.refresh()
 		_speed_before_panel = speed if speed > 0 else 1
