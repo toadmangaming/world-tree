@@ -59,6 +59,8 @@ func _process(_delta: float) -> bool:
 	_check(_heard("swears itself"), "swearing is reported")
 	_check(TownLife.mood_words(t).begins_with("sworn"), "the panel says it's sworn")
 	_check(life.ruled() == Vector2i(1, 0), "counted as one sworn town")
+	_main.towns.set_rules(life.rules())
+	_check(_main.towns.stats.get("banners", 0) == 1, "the town streamer is told to fly the tree's banner there")
 	# Tithe: bigger than a fond town's offering.
 	tree.water = 0.0
 	_keep_fond(life)

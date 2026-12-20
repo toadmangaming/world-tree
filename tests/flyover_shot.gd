@@ -135,8 +135,16 @@ func _mood_shots() -> Array:
 		if not rec.is_empty():
 			rec["rule"] = "sworn"
 			rec["faith"] = 0.1
+	if "taken" in OS.get_cmdline_user_args():  # Or it has given in out of fear.
+		var rec2: Dictionary = _main.town_life.towns.get(town["id"], {})
+		if not rec2.is_empty():
+			rec2["rule"] = "taken"
+			rec2["fear"] = 0.9
+	_main.towns.set_rules(_main.town_life.rules())
 	var p := Vector3(c.x, 0, c.y)
-	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0]]
+	var sq: Array = TownPlan.make(town, _main.terrain.heights).squares
+	var flag := p if sq.is_empty() else p + Vector3(sq[0][0].x, 0, sq[0][0].y)
+	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0], ["banner_close", flag, 40.0], ["banner_town", flag, 160.0]]
 
 
 ## A grown tree with one crusade burning its trunk and another coming down the valley road.

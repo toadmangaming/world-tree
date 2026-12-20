@@ -167,6 +167,15 @@ func _free(t: Dictionary) -> void:
 	preached.erase(t["s"]["id"])
 
 
+## The towns that are the tree's: {id: "sworn" or "taken"}.
+func rules() -> Dictionary:
+	var out := {}
+	for id in towns:
+		if towns[id]["rule"] != "":
+			out[id] = towns[id]["rule"]
+	return out
+
+
 ## How many towns are the tree's: {sworn, taken}.
 func ruled() -> Vector2i:
 	var n := Vector2i.ZERO

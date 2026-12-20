@@ -36,12 +36,14 @@ var _done: Array = []  ## Finished jobs waiting for the main thread: [id, settle
 var _mutex := Mutex.new()
 var _last_scan := Vector3(INF, INF, INF)
 var _ground_material: ShaderMaterial
+var _rules := {}  ## Settlement id -> "sworn" or "taken": towns flying the tree's banners.
 
 
 class Town:
 	var info: Dictionary
 	var node: Node3D
 	var plan: TownPlan
+	var districts: Districts  ## Made with the plan on the worker thread.
 	var cells: Dictionary  ## Vector2i -> [Dictionary variant -> PackedFloat32Array, Array of far buffers, centre Vector3]
 	var detailed := {}  ## Cells drawn in detail now.
 	var detail_mm := {}  ## [variant, casts shadows] -> MultiMeshInstance3D.
@@ -140,6 +142,7 @@ func _scan(focus: Vector3) -> void:
 
 func _job(s: Dictionary) -> void:
 	var result := build_town(s, _heights)
+	result["districts"] = Districts.make(s, result["plan"])  # Here, off the main thread (~20-45 ms for the capital).
 	_mutex.lock()
 	_done.append([s["id"], s, result])
 	_mutex.unlock()
@@ -317,6 +320,7 @@ func _add_town(s: Dictionary, result: Dictionary) -> void:
 	var t := Town.new()
 	t.info = s
 	t.plan = result["plan"]
+	t.districts = result.get("districts")
 	t.cells = result["cells"]
 	t.node = Node3D.new()
 	t.node.name = "Town_%s" % s["name"]
@@ -350,6 +354,63 @@ func _add_town(s: Dictionary, result: Dictionary) -> void:
 		t.far_mm.append(mmi)
 	_towns[s["id"]] = t
 	stats["buildings"] += t.plan.building_count()
+	if _rules.has(s["id"]):
+		_raise_banners(t, _rules[s["id"]])
+
+
+## Which towns are the tree's ({id: "sworn" or "taken"}). Banners go up and come down to match.
+func set_rules(rules: Dictionary) -> void:
+	if rules == _rules:
+		return
+	for id in _rules:
+		if not rules.has(id) or rules[id] != _rules[id]:
+			var t: Town = _towns.get(id)
+			if t != null:
+				_lower_banners(t)
+	for id in rules:
+		if not _rules.has(id) or _rules[id] != rules[id]:
+			var t: Town = _towns.get(id)
+			if t != null:
+				_raise_banners(t, rules[id])
+	_rules = rules.duplicate()
+	stats["banners"] = _rules.size()
+
+
+func _lower_banners(t: Town) -> void:
+	var old := t.node.get_node_or_null("Banners")
+	if old != null:
+		t.node.remove_child(old)
+		old.queue_free()
+
+
+## The tree's banners on a town: a tall one where the market or green is (or the middle of a
+## hamlet) and one over each gatehouse.
+func _raise_banners(t: Town, rule: String) -> void:
+	_lower_banners(t)
+	var kit := MeshKit.new()
+	var plan := t.plan
+	var c: Vector2 = t.info["pos"]
+	var mid := Vector2.ZERO
+	if not plan.squares.is_empty():
+		var sq: Array = plan.squares[0]
+		mid = sq[0] + Vector2(sq[1] * 0.55, 0.0)  # To one side, clear of the market cross.
+	elif plan.spots.size() > 0:
+		mid = Vector2(plan.spots[0].x, plan.spots[0].z) + Vector2(8.0, 8.0)
+	var ground := _heights.height_at(c.x + mid.x, c.y + mid.y)
+	var big := 1.0 if plan.tier >= Settlements.TOWN else 0.7
+	TownKit.banner(kit, Vector3(mid.x, ground, mid.y), 22.0 * big, Vector2(9.0, 5.0) * big, rule == "sworn", 0.0)
+	for i in plan.ids.size():
+		if TownKit.kinds[plan.ids[i]] == TownKit.GATEHOUSE:
+			var sp := plan.spots[i]
+			var fwd := Vector2(sin(plan.yaws[i]), cos(plan.yaws[i]))
+			for side: float in [-5.2, 5.2]:  # Atop both towers.
+				var q := Vector2(sp.x, sp.z) + Vector2(fwd.y, -fwd.x) * side - fwd * 1.0
+				TownKit.banner(kit, Vector3(q.x, sp.y + 16.3, q.y), 6.0, Vector2(3.2, 1.9), rule == "sworn", plan.yaws[i])
+	var mi := MeshInstance3D.new()
+	mi.name = "Banners"
+	mi.mesh = kit.commit()
+	mi.material_override = VillageBuilder.shared()
+	t.node.add_child(mi)
 
 
 func _new_mmi(mesh: Mesh, shadows: bool) -> MultiMeshInstance3D:

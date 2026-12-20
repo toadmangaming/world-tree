@@ -30,6 +30,11 @@ const WALL_DARK := Color(0.47, 0.45, 0.41)
 const WINDOW := Color(0.13, 0.12, 0.12)
 const CHURCH_PURPLE := Color(0.40, 0.17, 0.40)  ## The church's colours, on its banners.
 const CHURCH_GOLD := Color(0.86, 0.68, 0.25)
+const BANNER_GREEN := Color(0.22, 0.52, 0.22)  ## The tree's colours, on the banners of the towns it holds.
+const BANNER_GOLD := Color(0.88, 0.76, 0.30)
+const BANNER_TRUNK := Color(0.42, 0.29, 0.17)
+const BANNER_BLACK := Color(0.11, 0.10, 0.10)
+const BANNER_RED := Color(0.60, 0.10, 0.09)
 const WALL_LENGTH := 10.0  ## A wall section's length before it is stretched to fit.
 
 static var meshes: Array[ArrayMesh] = []
@@ -456,6 +461,28 @@ static func cloister() -> ArrayMesh:
 	var mesh := kit.commit()
 	mesh.set_meta("roof", roof)
 	return mesh
+
+
+## The tree's banner on a pole into `kit`: pole foot at `at`, `pole` m tall, a flag `flag` m (long,
+## deep) flying from its top. Sworn towns fly green with the tree on it; taken towns fly black
+## with a red thorn. `yaw` turns which way the flag streams.
+static func banner(kit: MeshKit, at: Vector3, pole: float, flag: Vector2, sworn: bool, yaw: float) -> void:
+	var old := kit.xf
+	kit.xf = old * Transform3D(Basis(Vector3.UP, yaw), at)
+	var wood := Color(0.30, 0.22, 0.15)
+	kit.box(Vector3(0, pole * 0.5, 0), Vector3(0.22, pole, 0.22) * Vector3(1.0 + pole / 30.0, 1.0, 1.0 + pole / 30.0), wood)
+	kit.box(Vector3(0, pole + 0.25, 0), Vector3(0.5, 0.5, 0.5), BANNER_GOLD if sworn else BANNER_RED)
+	var fy := pole - flag.y * 0.5 - 0.3
+	var field := BANNER_GREEN if sworn else BANNER_BLACK
+	kit.box(Vector3(flag.x * 0.5, fy, 0), Vector3(flag.x, flag.y, 0.12), field, true, true)
+	if sworn:  # A tree: trunk and crown, on both faces.
+		kit.box(Vector3(flag.x * 0.5, fy - flag.y * 0.18, 0), Vector3(flag.x * 0.08, flag.y * 0.5, 0.16), BANNER_TRUNK)
+		kit.box(Vector3(flag.x * 0.5, fy + flag.y * 0.14, 0), Vector3(flag.x * 0.36, flag.y * 0.42, 0.18), BANNER_GOLD)
+	else:  # A red thorn slashed across.
+		kit.box(Vector3(flag.x * 0.5, fy, 0), Vector3(flag.x * 0.86, flag.y * 0.24, 0.16), BANNER_RED)
+		for k in 3:
+			kit.box(Vector3(flag.x * (0.25 + k * 0.25), fy + flag.y * 0.18, 0), Vector3(flag.x * 0.09, flag.y * 0.36, 0.17), BANNER_RED)
+	kit.xf = old
 
 
 ## The archbishop's palace, the church's seat beside the cathedral: a long stone hall with a cross

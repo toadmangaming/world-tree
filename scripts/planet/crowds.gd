@@ -626,6 +626,8 @@ func districts_of(id: String) -> Districts:
 		return null
 	for t_obj in _main.towns.loaded_towns():
 		if t_obj.info["id"] == id and t_obj.plan != null:
+			if t_obj.districts != null:
+				return t_obj.districts
 			return Districts.of(t_obj.info, t_obj.plan)
 	return null
 

@@ -559,6 +559,7 @@ func _process(delta: float) -> void:
 		if ruled.y > 0:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
+		towns.set_rules(town_life.rules())
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
 	if village.selected < 0 and crowds != null and crowds.selected >= 0:
