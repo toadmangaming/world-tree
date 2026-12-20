@@ -80,6 +80,12 @@ var _last_chunk: Chunk
 ## Total refill so far, as -log of the share of missing water still missing. Grows with time,
 ## faster in rain; each cell catches up to it when it is next touched.
 var _refill := 0.0
+var _epoch := 0  ## Goes up when chunks are replaced (loading), so cached chunk references go stale.
+var _ab_version := -2
+var _ab_epoch := -1
+var _ab_chunks: Array = []
+var _ab_slots := PackedInt32Array()
+var _ab_meters := PackedFloat32Array()
 
 
 func _init(_unused_world_size: float, world_seed: int) -> void:
@@ -249,24 +255,41 @@ func biome_of(id: int) -> int:
 
 ## Pull water and nutrients through roots. `cell_lengths` maps cell id to meters of root in it.
 ## Takes no more than `water_room` and `nutrient_room`. Returns (water, nutrients) taken.
+## Pass the root network's `version` so the cell lookups are only redone when the roots change.
 func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, delta: float,
-		water_room: float, nutrient_room: float) -> Vector2:
+		water_room: float, nutrient_room: float, roots_version := -1) -> Vector2:
+	if roots_version < 0 or roots_version != _ab_version or _epoch != _ab_epoch:
+		_ab_version = roots_version
+		_ab_epoch = _epoch
+		_ab_chunks.clear()
+		_ab_slots.resize(cell_lengths.size())
+		_ab_meters.resize(cell_lengths.size())
+		var k := 0
+		for id: int in cell_lengths:
+			_ab_chunks.append(_chunk_of_id(id))
+			_ab_slots[k] = _slot_of_id(id)
+			_ab_meters[k] = cell_lengths[id]
+			k += 1
+	var count := _ab_chunks.size()
+	var wd := water_rate * delta
+	var nd := nutrient_rate * delta
 	var want_w := 0.0
 	var want_n := 0.0
-	for id: int in cell_lengths:
-		var meters: float = cell_lengths[id]
-		want_w += minf(water(id), water_rate * meters * delta)
-		want_n += minf(nutrients(id), nutrient_rate * meters * delta)
+	for k in count:
+		var ch: Chunk = _ab_chunks[k]
+		var s := _ab_slots[k]
+		var m := _ab_meters[k]
+		want_w += minf(ch.get_water(s, _refill), wd * m)
+		want_n += minf(ch.nutrients[s], nd * m)
 	var scale_w := 1.0 if want_w <= water_room else maxf(water_room, 0.0) / want_w
 	var scale_n := 1.0 if want_n <= nutrient_room else maxf(nutrient_room, 0.0) / want_n
 	var got_w := 0.0
 	var got_n := 0.0
-	for id: int in cell_lengths:
-		var meters: float = cell_lengths[id]
-		var ch := _chunk_of_id(id)
-		var s := _slot_of_id(id)
-		var got := ch.take(s, minf(ch.water[s], water_rate * meters * delta) * scale_w,
-			minf(ch.nutrients[s], nutrient_rate * meters * delta) * scale_n, _refill)
+	for k in count:
+		var ch: Chunk = _ab_chunks[k]
+		var s := _ab_slots[k]
+		var m := _ab_meters[k]
+		var got := ch.take(s, minf(ch.water[s], wd * m) * scale_w, minf(ch.nutrients[s], nd * m) * scale_n, _refill)
 		got_w += got.x
 		got_n += got.y
 	return Vector2(got_w, got_n)
@@ -345,6 +368,7 @@ func to_dict() -> Dictionary:
 
 
 func from_dict(d: Dictionary) -> void:
+	_epoch += 1
 	chunks.clear()
 	_tiles.clear()
 	_last_key = Vector2i(1 << 30, 0)

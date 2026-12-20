@@ -10,6 +10,7 @@ const SIDES := 6
 var points := PackedVector3Array()
 var parents := PackedInt32Array()
 var cell_lengths: Dictionary = {}  ## Soil cell index -> meters of root in that cell.
+var version := 0  ## Goes up whenever the network (and so cell_lengths) changes.
 var total_length := 0.0
 
 var _soil: Soil
@@ -151,6 +152,7 @@ func _depth_at(x: float, z: float) -> float:
 
 
 func _rebuild_mesh() -> void:
+	version += 1
 	var n := points.size()
 	var load := PackedFloat32Array()
 	load.resize(n)

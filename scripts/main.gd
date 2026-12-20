@@ -177,7 +177,7 @@ func sim_step(delta: float) -> void:
 	evo.y *= 1.0 + 0.3 * tree.skills.level("mineral_taste")
 	tree.offshoot_count = offshoots.size()
 	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y, delta,
-		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
+		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients, roots.version)
 	tree.water += taken.x
 	tree.nutrients += taken.y
 	if raining and tree.skills.has("dew_catcher"):
