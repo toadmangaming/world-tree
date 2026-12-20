@@ -55,16 +55,31 @@ func _process(_delta: float) -> bool:
 	crowds.refresh(at, _main.sim_time + 10.0)
 	var b := _positions(crowds)
 	t0 = Time.get_ticks_usec()
-	for i in 20:  # As in play: a tenth of a second at a time.
+	for i in 20:  # All at once, a tenth of a second at a time.
 		crowds.refresh(at, _main.sim_time + 10.0 + i * 0.1)
 	ms = (Time.get_ticks_usec() - t0) / 20000.0
+	# As in play: each update worked out in slices over a few frames.
+	crowds.stats["item_max"] = 0
+	var worst_slice := 0.0
+	var slices := 0
+	for i in 20:
+		crowds._begin(at, _main.sim_time + 12.0 + i * 0.1)
+		var done := false
+		while not done:
+			var s0 := Time.get_ticks_usec()
+			done = crowds._work(Crowds.FRAME_BUDGET_US)
+			worst_slice = maxf(worst_slice, (Time.get_ticks_usec() - s0) / 1000.0)
+			slices += 1
+		crowds._finish()
+	print("sliced: %d slices for 20 updates, worst %.2f ms, biggest item %d us %s" % [slices, worst_slice, crowds.stats.get("item_max", 0), crowds.stats.get("item_kind", "")])
+	_check(worst_slice < 1.5, "the worst slice of an update takes %.2f ms" % worst_slice)
 	print("towns, roads, drawing (us): %s" % [crowds.stats["us"]])
 	var moved := 0
 	for i in mini(a.size(), b.size()):
 		if a[i].distance_to(b[i]) > 3.0:
 			moved += 1
 	_check(moved > a.size() / 2, "people walk on as time passes (%d of %d moved)" % [moved, a.size()])
-	_check(ms < 3.0, "an update takes %.1f ms" % ms)
+	print("a whole update at once takes %.1f ms (spread over frames in play)" % ms)
 
 	# Click someone in the capital and listen in.
 	crowds.refresh(at, _main.sim_time)

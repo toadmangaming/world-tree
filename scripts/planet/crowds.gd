@@ -11,6 +11,7 @@ extends Node3D
 ## they never show through the fog.
 
 const UPDATE := 0.1  ## Seconds between moves (10 a second; they walk about 13 cm in between).
+const FRAME_BUDGET_US := 600.0  ## Least main-thread time per frame for working out the next move.
 const TOWN_RANGE := 260.0  ## Streets this close to the camera have people in them (farther they are specks).
 const ROAD_RANGE := 1500.0  ## Road travellers are drawn this close to the camera.
 const MAX_WALKERS := 260  ## Each costs about 10 microseconds an update in GDScript.
@@ -52,6 +53,11 @@ var _who_pos := PackedVector3Array()
 var _who_seed := PackedInt64Array()
 var _who_ctx := PackedInt32Array()
 var _ctxs: Array = []
+var _n_who_pos := PackedVector3Array()  ## The update being worked out (see _begin).
+var _n_who_seed := PackedInt64Array()
+var _n_who_ctx := PackedInt32Array()
+var _job := {}
+var _last_total_us := 0.0  ## How long the last update's work took, all slices together.
 
 ## The person the player clicked on (their seed), or -1. Followed from update to update while
 ## they stay in view; dropped once they walk out of it.
@@ -117,34 +123,45 @@ func _new_mm(mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
 
 
 func _process(delta: float) -> void:
+	if _main == null:
+		return
 	_clock += delta
-	if _clock < UPDATE or _main == null:
-		return
-	_clock = 0.0
-	var cam := get_viewport().get_camera_3d()
-	if cam == null:
-		return
-	refresh(FloatingOrigin.to_world(cam.global_position), _main.sim_time)
+	if _job.is_empty():
+		if _clock < UPDATE:
+			return
+		var cam := get_viewport().get_camera_3d()
+		if cam == null:
+			return
+		_clock = 0.0
+		# Worked out over the next few frames for the game time they'll be shown at.
+		var ahead: float = UPDATE * maxf(float(_main.speed), 0.0)
+		_begin(FloatingOrigin.to_world(cam.global_position), _main.sim_time + ahead)
+	# A slice of the work each frame, sized to finish in about four frames; more if it's late.
+	var budget := maxf(FRAME_BUDGET_US, _last_total_us / 4.0) * (1.0 if _clock < UPDATE else 2.0)
+	if _work(budget) and _clock >= UPDATE:
+		_finish()
 
 
-## Puts everyone where they are at game time `t`, around the camera at world position `focus`.
+## Puts everyone where they are at game time `t`, around the camera at world position `focus`,
+## all at once (tests and screenshots; in play the same work is spread over a few frames).
 func refresh(focus: Vector3, t: float) -> void:
+	_begin(focus, t)
+	_work(INF)
+	_finish()
+
+
+## Starts an update: decides which streets (nearest first) and roads to fill. The people are
+## worked out by _work, a street at a time, into new buffers that _finish shows.
+func _begin(focus: Vector3, t: float) -> void:
 	var anchor := Vector3(snappedf(focus.x, 256.0), 0.0, snappedf(focus.z, 256.0))
-	position = anchor
-	for b in _bufs.size():
-		_bufs[b] = PackedFloat32Array()
-	_cart_buf = PackedFloat32Array()
-	_who_pos.clear()
-	_who_seed.clear()
-	_who_ctx.clear()
-	_ctxs.clear()
+	var bufs := []
+	for b in LOOKS:
+		bufs.append(PackedFloat32Array())
+	_n_who_pos = PackedVector3Array()
+	_n_who_seed = PackedInt64Array()
+	_n_who_ctx = PackedInt32Array()
 	var capital_name: String = _heights.settlements.capital.get("name", "the capital") if _heights.settlements != null else "the capital"
-	var walkers := 0
-	var carts := 0
 	var f2 := Vector2(focus.x, focus.z)
-	# Night empties the streets.
-	var busy := _busy(_main.hour() if _main.has_method("hour") else 12.0)
-	var us0 := Time.get_ticks_usec()
 	# Townsfolk fill the streets around where the camera looks, as far as it can make them out: a
 	# close camera gets a few busy streets rather than people spread thin over the whole town.
 	var town_range := TOWN_RANGE
@@ -156,102 +173,182 @@ func refresh(focus: Vector3, t: float) -> void:
 	var town_cap := MAX_WALKERS
 	if _main.rig != null:
 		town_cap = int(MAX_WALKERS * lerpf(1.0, 0.65, clampf((_main.rig.distance - 200.0) / 250.0, 0.0, 1.0)))
-	# Townsfolk: so many per meter of street, on the streets near the camera, nearest first.
-	var towns := 0
+	_job = {"t": t, "anchor": anchor, "f2": f2, "look": look, "town_range": town_range, "town_cap": town_cap,
+		"busy": _busy(_main.hour() if _main.has_method("hour") else 12.0), "capital": capital_name,
+		"bufs": bufs, "cart_buf": PackedFloat32Array(), "ctxs": [], "walkers": 0, "carts": 0, "towns": 0,
+		"items": [], "next": 0, "us": [0, 0], "runs": {}}
+	var items: Array = _job["items"]
+	var ctxs: Array = _job["ctxs"]
 	for t_obj in _main.towns.loaded_towns():
 		var info: Dictionary = t_obj.info
 		var plan: TownPlan = t_obj.plan
 		if look.distance_to(info["pos"]) > town_range + float(info["radius"]):
 			continue
-		towns += 1
-		var ctx_i := _ctxs.size()
-		_ctxs.append({"town": info["name"], "capital": capital_name, "in_capital": info.get("capital", false),
+		_job["towns"] += 1
+		var ctx_i := ctxs.size()
+		ctxs.append({"town": info["name"], "capital": capital_name, "in_capital": info.get("capital", false),
 			"tier": info["tier"]})
-		var tier: int = info["tier"]
-		var streets := plan.streets
 		var c: Vector2 = info["pos"]
 		var cache: Array = _street_cache(info, plan)
 		var order := []
-		for si in streets.size():
+		for si in plan.streets.size():
 			var sc: Array = cache[si]
 			var gap := look.distance_to(c + sc[1]) - float(sc[2])
 			if gap < town_range:
 				order.append([gap, si])
 		order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		for o in order:
+			for stream in STREET_STREAMS:
+				items.append([info, plan, cache, ctx_i, o[1], stream])
+	items.append([])  # The roads, last.
+
+
+## Works through the update for up to `budget_us` microseconds. Returns true when it's all done.
+func _work(budget_us: float) -> bool:
+	if _job.is_empty():
+		return true
+	var items: Array = _job["items"]
+	var us0 := Time.get_ticks_usec()
+	while _job["next"] < items.size():
+		var it: Array = items[_job["next"]]
+		_job["next"] += 1
+		var a := Time.get_ticks_usec()
+		if it.is_empty():
+			_roads_step()
+			_job["us"][1] += Time.get_ticks_usec() - a
+		else:
+			_street_step(it[0], it[1], it[2], it[3], it[4], it[5])
+			_job["us"][0] += Time.get_ticks_usec() - a
+		stats["item_max"] = maxi(stats.get("item_max", 0), Time.get_ticks_usec() - a)  ## Longest piece of work (us).
+		if Time.get_ticks_usec() - us0 >= budget_us:
+			break
+	return _job["next"] >= items.size()
+
+
+## Shows the finished update.
+func _finish() -> void:
+	if _job.is_empty():
+		return
+	var us2 := Time.get_ticks_usec()
+	var anchor: Vector3 = _job["anchor"]
+	position = anchor
+	_bufs = _job["bufs"]
+	_cart_buf = _job["cart_buf"]
+	_ctxs = _job["ctxs"]
+	_who_pos = _n_who_pos
+	_who_seed = _n_who_seed
+	_who_ctx = _n_who_ctx
+	_track_selected(anchor)
+	for b in _bufs.size():
+		_fill(_body_mm[b].multimesh, _bufs[b])
+	_fill(_cart_mm.multimesh, _cart_buf)
+	stats["walkers"] = _job["walkers"]
+	stats["carts"] = _job["carts"]
+	stats["towns"] = _job["towns"]
+	stats["roads"] = _roads.size()
+	stats["us"] = [_job["us"][0], _job["us"][1], Time.get_ticks_usec() - us2]  ## Microseconds: towns, roads, drawing.
+	_last_total_us = float(_job["us"][0] + _job["us"][1])
+	_job = {}
+
+
+## Townsfolk of one stream on one street: so many per meter, on the stretches of it near the camera.
+func _street_step(info: Dictionary, plan: TownPlan, cache: Array, ctx_i: int, si: int, stream: int) -> void:
+	var town_cap: int = _job["town_cap"]
+	if _job["walkers"] >= town_cap:
+		return
+	var walkers: int = _job["walkers"]
+	var look: Vector2 = _job["look"]
+	var town_range: float = _job["town_range"]
+	var anchor: Vector3 = _job["anchor"]
+	var bufs: Array = _job["bufs"]
+	var t: float = _job["t"]
+	var tier: int = info["tier"]
+	var c: Vector2 = info["pos"]
+	var st: Array = plan.streets[si]
+	var line: PackedVector2Array = st[0]
+	var cum: PackedFloat32Array = cache[si][0]
+	var length := cum[cum.size() - 1]
+	# The stretches of this street near the camera (a ring street can pass by twice): only people
+	# on them are worked out.
+	var key := ctx_i * 100000 + si
+	var runs: Array = _job["runs"].get(key, [])
+	if not _job["runs"].has(key):
+		var fl := look - c
+		var in_run := false
+		var run_lo := 0.0
+		var last := 0.0
+		for i in line.size():
+			if line[i].distance_to(fl) < town_range + 30.0:
+				if in_run and cum[i] - last > 60.0:
+					runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
+					in_run = false
+				if not in_run:
+					in_run = true
+					run_lo = cum[i]
+				last = cum[i]
+		if in_run:
+			runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
+		_job["runs"][key] = runs  # The other streams of this street use them too.
+	if runs.is_empty():
+		return
+	var n_all := int(length * PER_METER[tier] * float(_job["busy"]) + 0.5)
+	var street_seed: int = cache[si][3]
+	var loop := length * 2.0
+	# Townsfolk walk the street up and back (a loop twice its length) in a few steady streams, each
+	# at its own pace and spaced about `gap` apart, so only the people on the stretch near the
+	# camera need working out.
+	@warning_ignore("integer_division")
+	var n := (n_all + STREET_STREAMS - 1 - stream) / STREET_STREAMS
+	if n <= 0:
+		return
+	var gap := loop / n
+	var sh := _mix(street_seed + stream * 7919)
+	var speed := lerpf(WALK.x, WALK.y, float(sh & 255) / 255.0)
+	var base := fmod(speed * t + float((sh >> 8) & 4095) / 4095.0 * loop, loop)
+	# Going along the street they're at u = s; coming back, at u = loop - s.
+	var spans := []
+	for run: Vector2 in runs:
+		spans.append(run)
+		spans.append(Vector2(loop - run.y, loop - run.x))
+	for span: Vector2 in spans:
+		var k0 := floori((span.x - base) / gap) - 1
+		var k1 := floori((span.y - base) / gap) + 1
+		if k1 - k0 + 1 >= n:  # The whole loop: everyone once.
+			k0 = 0
+			k1 = n - 1
+		for kk in range(k0, k1 + 1):
 			if walkers >= town_cap:
 				break
-			var si: int = o[1]
-			var st: Array = streets[si]
-			var line: PackedVector2Array = st[0]
-			var cum: PackedFloat32Array = cache[si][0]
-			var length := cum[cum.size() - 1]
-			# The stretches of this street near the camera (a ring street can pass by twice):
-			# only people on them are worked out.
-			var runs := []
-			var fl := look - c
-			var in_run := false
-			var run_lo := 0.0
-			var last := 0.0
-			for i in line.size():
-				if line[i].distance_to(fl) < town_range + 30.0:
-					if in_run and cum[i] - last > 60.0:
-						runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
-						in_run = false
-					if not in_run:
-						in_run = true
-						run_lo = cum[i]
-					last = cum[i]
-			if in_run:
-				runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
-			if runs.is_empty():
+			var k := posmod(kk, n)
+			var h := _mix(sh + k * 0x9E3779B1)
+			var u := fposmod(base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6, loop)
+			if u < span.x or u > span.y:
 				continue
-			var n_all := int(length * PER_METER[tier] * busy + 0.5)
-			var street_seed: int = cache[si][3]
-			var loop := length * 2.0
-			# Townsfolk walk the street up and back (a loop twice its length) in a few steady
-			# streams, each at its own pace and spaced about `gap` apart, so only the people on
-			# the stretch near the camera need working out.
-			for stream in STREET_STREAMS:
-				@warning_ignore("integer_division")
-				var n := (n_all + STREET_STREAMS - 1 - stream) / STREET_STREAMS
-				if n <= 0 or walkers >= town_cap:
-					continue
-				var gap := loop / n
-				var sh := _mix(street_seed + stream * 7919)
-				var speed := lerpf(WALK.x, WALK.y, float(sh & 255) / 255.0)
-				var base := fmod(speed * t + float((sh >> 8) & 4095) / 4095.0 * loop, loop)
-				# Going along the street they're at u = s; coming back, at u = loop - s.
-				var spans := []
-				for run: Vector2 in runs:
-					spans.append(run)
-					spans.append(Vector2(loop - run.y, loop - run.x))
-				for span: Vector2 in spans:
-					var k0 := floori((span.x - base) / gap) - 1
-					var k1 := floori((span.y - base) / gap) + 1
-					if k1 - k0 + 1 >= n:  # The whole loop: everyone once.
-						k0 = 0
-						k1 = n - 1
-					for kk in range(k0, k1 + 1):
-						if walkers >= town_cap:
-							break
-						var k := posmod(kk, n)
-						var h := _mix(sh + k * 0x9E3779B1)
-						var u := fposmod(base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6, loop)
-						if u < span.x or u > span.y:
-							continue
-						var back := u > length
-						var s := loop - u if back else u
-						var side := (float((h >> 16) & 255) / 255.0 - 0.5) * float(st[1]) * 0.7
-						var at := _at(line, cum, s)
-						var dir: Vector2 = at[1] * (-1.0 if back else 1.0)
-						var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
-						if look.distance_to(p) > town_range:
-							continue
-						if _place(_bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
-							walkers += 1
-	var us1 := Time.get_ticks_usec()
-	# Travellers on the roads.
+			var back := u > length
+			var s := loop - u if back else u
+			var side := (float((h >> 16) & 255) / 255.0 - 0.5) * float(st[1]) * 0.7
+			var at := _at(line, cum, s)
+			var dir: Vector2 = at[1] * (-1.0 if back else 1.0)
+			var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
+			if look.distance_to(p) > town_range:
+				continue
+			if _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
+				walkers += 1
+	_job["walkers"] = walkers
+
+
+## Travellers on the roads near the camera.
+func _roads_step() -> void:
+	var f2: Vector2 = _job["f2"]
+	var focus := Vector3(f2.x, 0.0, f2.y)
+	var t: float = _job["t"]
+	var anchor: Vector3 = _job["anchor"]
+	var bufs: Array = _job["bufs"]
+	var cart_buf: PackedFloat32Array = _job["cart_buf"]
+	var ctxs: Array = _job["ctxs"]
+	var busy: float = _job["busy"]
+	var walkers: int = _job["walkers"]
+	var carts: int = _job["carts"]
 	if _scan_task >= 0 and (wait_for_scan or WorkerThreadPool.is_task_completed(_scan_task)):
 		WorkerThreadPool.wait_for_task_completion(_scan_task)
 		_scan_task = -1
@@ -279,8 +376,8 @@ func refresh(focus: Vector3, t: float) -> void:
 			var forward := stream % 2 == 0
 			var a: Dictionary = r[0] if forward else r[1]
 			var b: Dictionary = r[1] if forward else r[0]
-			var ctx_i := _ctxs.size()
-			_ctxs.append({"from": a["name"], "to": b["name"], "town": a["name"], "capital": capital_name,
+			var ctx_i := ctxs.size()
+			ctxs.append({"from": a["name"], "to": b["name"], "town": a["name"], "capital": _job["capital"],
 				"cart": cart, "tier": tier})
 			var per_km: float = PER_KM[tier] * busy * 0.5 * (CART_SHARE if cart else 1.0 - CART_SHARE)
 			if per_km <= 0.0:
@@ -306,23 +403,16 @@ func refresh(focus: Vector3, t: float) -> void:
 				var dir: Vector2 = at[1] * (1.0 if forward else -1.0)
 				p += Vector2(-dir.y, dir.x) * hw  # Each way keeps to its own side.
 				if cart:
-					if carts < MAX_CARTS and _place(_cart_buf, p, dir, anchor, 0.0):
+					if carts < MAX_CARTS and _place(cart_buf, p, dir, anchor, 0.0):
 						carts += 1
 						# The carter walks alongside, a step ahead.
-						if walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0, h, ctx_i):
+						if walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0, h, ctx_i):
 							walkers += 1
-				elif walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
+				elif walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
 					walkers += 1
-	var us2 := Time.get_ticks_usec()
-	_track_selected(anchor)
-	for b in _bufs.size():
-		_fill(_body_mm[b].multimesh, _bufs[b])
-	_fill(_cart_mm.multimesh, _cart_buf)
-	stats["walkers"] = walkers
-	stats["carts"] = carts
-	stats["towns"] = towns
-	stats["roads"] = _roads.size()
-	stats["us"] = [us1 - us0, us2 - us1, Time.get_ticks_usec() - us2]  ## Microseconds: towns, roads, drawing.
+	_job["cart_buf"] = cart_buf
+	_job["walkers"] = walkers
+	_job["carts"] = carts
 
 
 ## Looks up the roads around the camera, each as [road, distance along it at every point, the
@@ -513,9 +603,9 @@ func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, 
 	buf[n + 10] = dir.y
 	buf[n + 11] = p.y - anchor.z
 	if seed >= 0:
-		_who_pos.append(Vector3(p.x, float(ground) + LIFT * 0.5 + lift, p.y))
-		_who_seed.append(seed)
-		_who_ctx.append(ctx)
+		_n_who_pos.append(Vector3(p.x, float(ground) + LIFT * 0.5 + lift, p.y))
+		_n_who_seed.append(seed)
+		_n_who_ctx.append(ctx)
 	return true
 
 
