@@ -48,6 +48,9 @@ var caravan_stop_left := CARAVAN_STOP
 var caravan_members: Array[int] = []
 var _wagon: Node3D
 var selected := -1
+## Game seconds between villager updates (0: every tick). Main raises it at high speeds.
+var villager_step := 0.0
+var _villager_dt := 0.0
 
 var _rng := RandomNumberGenerator.new()
 var _soil: Soil
@@ -374,20 +377,27 @@ func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void
 	_raining = raining
 	var sk := _tree.skills
 	_feeling_skills = sk.has("kindly_shade") or sk.has("dread_presence") or sk.has("evo_sun") or sk.has("evo_death")
+	# At high game speeds the villagers move in a few longer steps per frame instead of many short
+	# ones (the main cost of the village at 10x); see villager_step.
+	_villager_dt += delta
+	if _villager_dt + 1e-6 < villager_step:
+		return
+	var vd := _villager_dt
+	_villager_dt = 0.0
 	var trips := 0
 	for v in villagers:
 		if v.activity in ["to_tree", "at_tree", "chop"]:
 			trips += 1
 	for v in villagers:
 		v.heard = _perception.sees(v.pos)
-		v.bubble_time -= delta
-		v.speak_cooldown -= delta
-		v.think_time -= delta
-		_drift_feelings(v, delta)
+		v.bubble_time -= vd
+		v.speak_cooldown -= vd
+		v.think_time -= vd
+		_drift_feelings(v, vd)
 		if v.think_time <= 0.0:
 			v.think_time = _rng.randf_range(2.0, 4.0)
 			trips += _think(v, hour, trips)
-		_act(v, delta)
+		_act(v, vd)
 
 
 func _check_discovery() -> void:

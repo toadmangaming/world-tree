@@ -20,6 +20,12 @@ var leftovers := PackedVector2Array()
 var parents := PackedInt32Array()
 var cell_lengths: Dictionary = {}  ## Soil cell index -> meters of root in that cell.
 var version := 0  ## Goes up whenever the network (and so cell_lengths) changes.
+## The soil cells new roots ran through, in order (a cell can come up more than once). Lets the
+## soil and the dangers catch up on growth without going over every cell. `resets` goes up when
+## roots are taken away or replaced (loading, dying back, fire), when the log starts again empty.
+var grow_log := PackedInt64Array()
+var resets := 0
+const GROW_LOG_MAX := 200000
 var total_length := 0.0
 
 var _soil: Soil
@@ -109,10 +115,13 @@ func add_stroke(from_index: int, target: Vector3, max_length: float, leftover :=
 		var cell := _soil.index_at((prev + p) * 0.5)
 		if cell >= 0:
 			cell_lengths[cell] = cell_lengths.get(cell, 0.0) + seg_len
+			grow_log.append(cell)
 		total_length += seg_len
 		parent = points.size() - 1
 		prev = p
 	version += 1
+	if grow_log.size() > GROW_LOG_MAX:
+		_reset_log()
 	_grew(from_index, steps)
 	return length
 
@@ -232,7 +241,13 @@ func load_points(new_points: PackedVector3Array, new_parents: PackedInt32Array,
 			cell_lengths[cell] = cell_lengths.get(cell, 0.0) + seg_len
 		total_length += seg_len
 	version += 1
+	_reset_log()
 	_all_dirty = true
+
+
+func _reset_log() -> void:
+	grow_log = PackedInt64Array()
+	resets += 1
 
 
 func _depth_at(x: float, z: float) -> float:

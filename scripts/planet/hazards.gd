@@ -30,6 +30,11 @@ var cells := {}  ## Danger name -> Array of root cell ids in those biomes (for p
 var _main
 var _version := -1
 var _biome_of_cell := {}
+var _resets := -1  ## The roots' resets count and grow log length counted so far.
+var _log := 0
+var _meters := {}  ## Danger name -> meters of root in its biomes.
+var _counted := {}  ## Cell id -> meters of root counted for it.
+var _total := 0.0
 var _timer := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -84,41 +89,63 @@ func _refresh() -> void:
 	if roots.version == _version:
 		return
 	_version = roots.version
+	if roots.resets != _resets or roots.grow_log.size() < _log:
+		# Roots were taken away (or loaded): count everything again.
+		_resets = roots.resets
+		_log = roots.grow_log.size()
+		cells.clear()
+		_meters.clear()
+		_counted.clear()
+		_total = 0.0
+		for id: int in roots.cell_lengths:
+			_count_cell(id, roots.cell_lengths[id])
+	else:
+		# Only new roots since last time: catch up from the roots' grow log.
+		var log := roots.grow_log
+		for li in range(_log, log.size()):
+			var id: int = log[li]
+			_count_cell(id, roots.cell_lengths.get(id, 0.0))
+		_log = log.size()
 	share.clear()
-	cells.clear()
+	if _total <= 0.0:
+		return
+	for d: String in _meters:
+		share[d] = _meters[d] / _total
+
+
+## Brings one root cell's meters up to `m` in the totals (the first time, it's filed by danger).
+func _count_cell(id: int, m: float) -> void:
+	var before: float = _counted.get(id, 0.0)
+	var dm := m - before
+	if dm == 0.0 and _counted.has(id):
+		return
+	_counted[id] = m
+	_total += dm
+	var c: Vector3 = _main.soil.cell_center(id)
 	var home := WorldHeight.HOME_RADIUS
-	var total := 0.0
-	var meters := {}
-	for id: int in roots.cell_lengths:
-		var m: float = roots.cell_lengths[id]
-		total += m
-		var c: Vector3 = _main.soil.cell_center(id)
-		if c.x * c.x + c.z * c.z < home * home:
-			continue
-		var biome: int = _biome_of_cell.get(id, -1)
-		if biome < 0:
-			biome = _main.biome_at(c)
-			_biome_of_cell[id] = biome
-		var dangers: Array = []
-		match Biomes.danger_of(biome):
-			"frost":
-				dangers.append("frost")
-				if biome != Biomes.BOREAL:
-					dangers.append("frostbite")
-			"heat":
-				dangers.append("heat")
-			"rot":
-				dangers.append("rot")
-			"wildfire":
-				dangers.append("wildfire")
-			"rockslide":
-				dangers.append("rockslide")
-		for d: String in dangers:
-			meters[d] = meters.get(d, 0.0) + m
+	if c.x * c.x + c.z * c.z < home * home:
+		return
+	var biome: int = _biome_of_cell.get(id, -1)
+	if biome < 0:
+		biome = _main.biome_at(c)
+		_biome_of_cell[id] = biome
+	var dangers: Array = []
+	match Biomes.danger_of(biome):
+		"frost":
+			dangers.append("frost")
+			if biome != Biomes.BOREAL:
+				dangers.append("frostbite")
+		"heat":
+			dangers.append("heat")
+		"rot":
+			dangers.append("rot")
+		"wildfire":
+			dangers.append("wildfire")
+		"rockslide":
+			dangers.append("rockslide")
+	for d: String in dangers:
+		_meters[d] = _meters.get(d, 0.0) + dm
+		if before == 0.0:
 			if not cells.has(d):
 				cells[d] = []
 			cells[d].append(id)
-	if total <= 0.0:
-		return
-	for d: String in meters:
-		share[d] = meters[d] / total

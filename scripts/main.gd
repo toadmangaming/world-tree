@@ -27,6 +27,8 @@ const SOIL_REFILL_EVERY := 0.5  ## Seconds of game time between soil refills (ch
 ## Seconds of game time between root drinks. Drinking visits every root cell, so at 60 ticks a
 ## second (and 10 per frame at 10x) doing it each tick was most of the game's CPU time.
 const ABSORB_EVERY := 0.1
+const ABSORB_EVERY_MAX := 0.4
+const ABSORB_CELLS := 30000.0  ## Root cells per second of interval between drinks (past ABSORB_EVERY).
 
 var soil: Soil
 var tree: TreeState
@@ -184,6 +186,8 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	# Speed-up runs the simulation several times per tick instead of using Engine.time_scale,
 	# so 10x stays exact and the camera keeps moving at normal speed.
+	# At 8x and 10x villagers take two or three ticks' worth of steps at a time.
+	village.villager_step = delta * floorf(speed / 3.0) if speed >= 8 else 0.0
 	for i in speed:
 		sim_step(delta)
 
@@ -217,9 +221,11 @@ func sim_step(delta: float) -> void:
 	tree.offshoot_count = offshoots.size()
 	var taken := Vector2.ZERO
 	_absorb_time += delta
-	if _absorb_time >= ABSORB_EVERY - 1e-6:
-		taken = soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y,
-			_absorb_time, tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients, roots.version)
+	# A big network drinks less often, a longer sip each time: the cost is per root cell per call.
+	var drink_every := clampf(roots.cell_lengths.size() / ABSORB_CELLS, ABSORB_EVERY, ABSORB_EVERY_MAX)
+	if _absorb_time >= drink_every - 1e-6:
+		taken = soil.absorb_roots(roots, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y,
+			_absorb_time, tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients)
 		_absorb_time = 0.0
 	tree.water += taken.x * (1.0 - hazards.frozen_share(daylight()))
 	tree.nutrients += taken.y

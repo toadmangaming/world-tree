@@ -50,6 +50,9 @@ func _frame() -> void:
 	total += _timed("terrain stream", func(): m.terrain._process(FRAME))
 	total += _timed("forest stream", func(): m.forest._process(FRAME))
 	total += _timed("town stream", func(): m.towns._process(FRAME))
+	total += _timed("road stream", func(): m.road_view._process(FRAME))
+	total += _timed("crowds", func(): m.crowds._process(FRAME))
+	total += _timed("root mesh", func(): m.roots._process(FRAME))
 	total += _timed("evolution fx", func(): m.evolution._process(FRAME))
 	total += _timed("hud", func(): m.hud._process(FRAME))
 	total += _timed("main _process", func(): m._process(FRAME))
@@ -105,14 +108,29 @@ func _run() -> void:
 	# 2. Grow the tree with the bot (not timed), then watch Thornwick at 10x.
 	var tree: TreeState = m.tree
 	var next_root := 0.0
-	for s in int(45.0 * 60.0 / 0.1):
+	# PERF_GROW_MIN sets how long the bot grows the tree (game minutes); PERF_SEEK=1 gives it
+	# Seeking Roots too, the way a long game's root network ends up.
+	var grow_min := float(OS.get_environment("PERF_GROW_MIN")) if OS.get_environment("PERF_GROW_MIN") != "" else 45.0
+	if OS.get_environment("PERF_SEEK") == "1":
+		tree.skills.levels["seeking_roots"] = 3
+		tree.seeking_roots = true
+	for s in int(grow_min * 60.0 / 0.1):
 		m.sim_step(0.1)
 		if m.sim_time >= next_root:
 			next_root = m.sim_time + 3.0
 			Bot.maybe_grow_root(m, tree, m.soil, m.roots)
 	m.village.knows_tree = true
-	print("\ngrown: %.1f m tall, %d root points, %.0f m roots, stage %d, %d villagers" % [tree.height,
-		m.roots.points.size(), m.roots.total_length, tree.stage, m.village.villagers.size()])
+	print("\ngrown: %.1f m tall, %d root points, %.0f m roots, stage %d, %d villagers, %d soil chunks, %d sight chunks" % [tree.height,
+		m.roots.points.size(), m.roots.total_length, tree.stage, m.village.villagers.size(), m.soil.chunks.size() if "chunks" in m.soil else -1, m.perception.chunks.size()])
+	if OS.get_environment("PERF_LATE_ONLY") == "1":
+		_place(WorldLayout.VILLAGE_CENTER, 60.0)
+		_settle()
+		_sim_breakdown()
+		m.set_speed(10)
+		for i in 300:
+			_frame()
+		_report("grown tree, Thornwick, 10x")
+		return
 	m.perception.add_circle(WorldLayout.VILLAGE_CENTER, 80.0)  # Let the tree see the village.
 	m.rebuild_perception()
 	m.perception.add_circle(WorldLayout.VILLAGE_CENTER, 80.0)
@@ -171,6 +189,7 @@ func _sim_breakdown() -> void:
 		_timed("    village caravan", func(): m.village._update_caravan(dt))
 		_timed("  hazards.sim", func(): m.hazards.sim_step(dt, m.daylight(), false))
 		_timed("  tree.step", func(): m.tree.step(dt, m.daylight()))
+		_timed("  seeking.sim", func(): m.seeking.sim_step(dt))
 		_timed("  skills.award", func(): m.tree.skills.award(m.tree.height, m.village.offerings_made))
 		_timed("  village.views", func(): m.village.refresh_views(FRAME))
 		_timed("  perception.flush", func(): m.perception.flush())

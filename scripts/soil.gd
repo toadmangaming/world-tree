@@ -127,6 +127,10 @@ var _ab_version := -2
 var _ab_epoch := -1
 var _ab_chunks: Array = []  ## Chunks the roots drink from (cached until the roots change).
 var _ab_groups: Array = []  ## Per chunk: [slots PackedInt32Array, meters of root PackedFloat32Array].
+var _ar_resets := -1  ## absorb_roots: the roots' resets count and grow log length it has caught up to.
+var _ar_log := 0
+var _ar_where := {}  ## absorb_roots: cell id -> (group, position in it).
+var _ar_group_of := {}  ## absorb_roots: Chunk -> its group index.
 
 
 func _init(_unused_world_size: float, world_seed: int) -> void:
@@ -315,6 +319,7 @@ func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, d
 	if roots_version < 0 or roots_version != _ab_version or _epoch != _ab_epoch:
 		_ab_version = roots_version
 		_ab_epoch = _epoch
+		_ar_resets = -1  # absorb_roots' index of these groups is stale now.
 		# Group the root cells by chunk, so each chunk drinks all of its cells in one call.
 		var groups := {}  ## Chunk -> [slots, meters]
 		for id: int in cell_lengths:
@@ -327,6 +332,8 @@ func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, d
 			g[1].append(cell_lengths[id])
 		_ab_chunks = groups.keys()
 		_ab_groups = groups.values()
+	if water_room <= 0.0 and nutrient_room <= 0.0:
+		return Vector2.ZERO  # Full: nothing to drink (cells catch up on refill when next touched).
 	var wd := water_rate * delta
 	var nd := nutrient_rate * delta
 	var want := Vector2.ZERO
@@ -340,6 +347,49 @@ func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, d
 		var g: Array = _ab_groups[k]
 		got += (_ab_chunks[k] as Chunk).drink(g[0], g[1], wd, nd, scale_w, scale_n)
 	return got
+
+
+## absorb() for the tree's root network, keeping its grouping of cells by chunk up to date from the
+## roots' grow log, so new roots cost only their own cells instead of a regroup of every cell.
+func absorb_roots(roots: RootNetwork, water_rate: float, nutrient_rate: float, delta: float, water_room: float,
+		nutrient_room: float) -> Vector2:
+	if roots.resets != _ar_resets or _epoch != _ab_epoch or roots.grow_log.size() < _ar_log:
+		_ar_resets = roots.resets
+		_ar_log = roots.grow_log.size()
+		_ab_epoch = _epoch
+		_ab_chunks = []
+		_ab_groups = []
+		_ar_where.clear()
+		_ar_group_of.clear()
+		for id: int in roots.cell_lengths:
+			_ar_add(id, roots.cell_lengths[id])
+	else:
+		var log := roots.grow_log
+		for li in range(_ar_log, log.size()):
+			var id: int = log[li]
+			var m: float = roots.cell_lengths.get(id, 0.0)
+			var at: Variant = _ar_where.get(id)
+			if at != null:
+				_ab_groups[at.x][1][at.y] = m
+			else:
+				_ar_add(id, m)
+		_ar_log = log.size()
+	_ab_version = roots.version
+	return absorb(roots.cell_lengths, water_rate, nutrient_rate, delta, water_room, nutrient_room, roots.version)
+
+
+func _ar_add(id: int, m: float) -> void:
+	var ch := _chunk_of_id(id)
+	var k: int = _ar_group_of.get(ch, -1)
+	if k < 0:
+		k = _ab_chunks.size()
+		_ab_chunks.append(ch)
+		_ab_groups.append([PackedInt32Array(), PackedFloat32Array()])
+		_ar_group_of[ch] = k
+	var g: Array = _ab_groups[k]
+	g[0].append(_slot_of_id(id))
+	g[1].append(m)
+	_ar_where[id] = Vector2i(k, (g[0] as PackedInt32Array).size() - 1)
 
 
 ## Water seeps back everywhere. Only the running total moves; cells catch up when next touched.
