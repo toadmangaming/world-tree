@@ -20,6 +20,8 @@ const SPAN := 1 << 31
 ## The original 400 m map's cell (0, 0) was at (-200, -200); noise keeps using those coordinates
 ## so the soil around the tree is unchanged.
 const NOISE_OFFSET := 100
+const RIVER_BANK := 30.0  ## Meters beyond a river's edge whose soil it waters.
+const RIVER_FILL := [1.0, 0.35, 0.55]  ## Water capacity near flowing, frozen and dried-up rivers.
 
 ## One 128 m chunk of soil. A class, so its arrays are changed in place.
 class Chunk:
@@ -208,6 +210,13 @@ func _generate(key: Vector2i) -> Chunk:
 		Biomes.water_cap_mult(corners[2]), Biomes.water_cap_mult(corners[3]))
 	var nm := Vector4(Biomes.nutrient_mult(corners[0]), Biomes.nutrient_mult(corners[1]),
 		Biomes.nutrient_mult(corners[2]), Biomes.nutrient_mult(corners[3]))
+	# Rivers: banks of running water hold plenty, frozen ones little, a dry bed keeps some deep down.
+	var river := PackedFloat32Array()
+	if heights != null:
+		var pieces := heights.rivers.pieces_in(Rect2(key.x * CHUNK_M, key.y * CHUNK_M, CHUNK_M, CHUNK_M))
+		if not pieces.is_empty():
+			river = heights.rivers.rasterize(pieces, key.x * CHUNK_M + CELL_SIZE * 0.5,
+				key.y * CHUNK_M + CELL_SIZE * 0.5, CELL_SIZE, CHUNK, 0.0)
 	for y in CHUNK:
 		var fy := (y + 0.5) / CHUNK
 		for x in CHUNK:
@@ -220,7 +229,11 @@ func _generate(key: Vector2i) -> Chunk:
 				var fx := (x + 0.5) / CHUNK
 				water_mult = lerpf(lerpf(wm.x, wm.y, fx), lerpf(wm.z, wm.w, fx), fy)
 				nutrient_mult = lerpf(lerpf(nm.x, nm.y, fx), lerpf(nm.z, nm.w, fx), fy)
-			cap[i] = clampf((_water_noise.get_noise_2d(gx, gy) * 1.8 + 0.35) * water_mult, 0.05, 1.0) * MAX_WATER
+			var fill := (_water_noise.get_noise_2d(gx, gy) * 1.8 + 0.35) * water_mult
+			if not river.is_empty() and river[i * 4] != INF:
+				var near := 1.0 - smoothstep(river[i * 4 + 2] * 0.5, river[i * 4 + 2] * 0.5 + RIVER_BANK, river[i * 4])
+				fill = maxf(fill, near * RIVER_FILL[int(river[i * 4 + 3])])
+			cap[i] = clampf(fill, 0.05, 1.0) * MAX_WATER
 			w[i] = cap[i]
 			var nv := _nutrient_noise.get_noise_2d(gx, gy)
 			nu[i] = (0.4 + clampf((nv - 0.2) * 5.0, 0.0, 1.0) * (MAX_NUTRIENTS - 0.4)) * nutrient_mult

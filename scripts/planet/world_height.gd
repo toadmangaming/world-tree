@@ -34,6 +34,7 @@ var _moist_regional := FastNoiseLite.new()
 var _moist_detail := FastNoiseLite.new()
 var _temp_noise := FastNoiseLite.new()
 var _moist_at_spawn := 0.0
+var rivers := Rivers.new()
 var _continent_offset := Vector3.ZERO
 var _continent_cut := 0.0  ## Continent value at the coastline's base (T).
 var _plains_slope := 230.0  ## Meters of land per unit of continent value near the coast (P).
@@ -67,10 +68,21 @@ func setup(world_seed: int) -> void:
 	_temp_noise.frequency = 1.0 / 60000.0
 	_moist_at_spawn = 0.0
 	_moist_at_spawn = _raw_moisture(0.0, 0.0, Vector3.UP)
+	rivers.setup(self, world_seed)
 	_plateau = maxf(_valley_raw(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
 
 
-func height_at(x: float, z: float) -> float:
+## Ground height at (x, z). `detail` is the caller's sample spacing in meters: rivers narrower than
+## it are left out (far terrain chunks); 0 means full detail.
+func height_at(x: float, z: float, detail: float = 0.0) -> float:
+	var d := sqrt(x * x + z * z)
+	if d >= VALLEY_BLEND:
+		return rivers.carve(x, z, open_height(x, z), detail)
+	return land_height(x, z)
+
+
+## Ground height without rivers (rivers never come near the valley, where this differs).
+func land_height(x: float, z: float) -> float:
 	var d := sqrt(x * x + z * z)
 	if d >= VALLEY_BLEND:
 		return open_height(x, z)
@@ -91,6 +103,11 @@ func open_height(x: float, z: float) -> float:
 
 ## Large-scale ground height for a direction from the planet's center (unit vector, spawn at +Y):
 ## oceans below zero, coastal plains, mountains deep inland. At the spawn it is OPEN_LAND.
+## The raw continent noise for a direction: water runs from high values to low ones.
+func continent_field(dir: Vector3) -> float:
+	return _continent_at(dir)
+
+
 func continent_height(dir: Vector3) -> float:
 	var e := _continent.get_noise_3dv(dir * (RADIUS / CONTINENT_SCALE) + _continent_offset) - _continent_cut
 	var h := _plains_slope * e

@@ -12,6 +12,8 @@ const WATER_SHADER := preload("res://scripts/water.gdshader")
 
 const BASE_SIZE := 64.0  ## Meters across the smallest chunk.
 const QUADS := 32  ## Quads along each chunk side (2 m apart in the smallest chunks).
+## River surface colours by state: flowing water, ice, dried-out bed.
+const RIVER_COLORS := [Color(0.17, 0.34, 0.47), Color(0.80, 0.87, 0.93), Color(0.66, 0.59, 0.46)]
 const CLIMATE_EVERY := 4  ## Vertices between climate lookups when building a chunk.
 const LEVELS := 12  ## Chunk sizes from 64 m up to 131 km.
 const SPLIT := 1.6  ## Split a chunk while the camera is closer than 0.8 chunk widths to it.
@@ -252,9 +254,22 @@ func build_arrays(key: Vector3i) -> Array:
 	var g := n + 2  # One extra ring of heights for the normals.
 	var hs := PackedFloat32Array()
 	hs.resize(g * g)
+	# Rivers: gather the pieces near this chunk once, then carve every sample from that short list.
+	var pieces := heights.rivers.pieces_in(Rect2(ox - step, oz - step, size + 2.0 * step, size + 2.0 * step))
+	var near := PackedFloat32Array()
+	if not pieces.is_empty():
+		near = heights.rivers.rasterize(pieces, ox - step, oz - step, step, g, step)
+	var surface := PackedVector2Array()
+	surface.resize(g * g)
 	for zi in g:
 		for xi in g:
-			hs[zi * g + xi] = heights.height_at(ox + (xi - 1) * step, oz + (zi - 1) * step)
+			var k := zi * g + xi
+			var hv := heights.land_height(ox + (xi - 1) * step, oz + (zi - 1) * step)
+			if not near.is_empty():
+				var r := heights.rivers.apply(near, k, hv, step)
+				hv = r.x
+				surface[k] = Vector2(r.y, r.z)
+			hs[k] = hv
 	var skirt := 1.5 + size * 0.02
 	var count := n * n + 4 * n
 	var verts := PackedVector3Array()
@@ -289,7 +304,11 @@ func build_arrays(key: Vector3i) -> Array:
 			var c1 := climate[(cz0 + 1) * cn + cx0].lerp(climate[(cz0 + 1) * cn + cx0 + 1], fx)
 			var cl := c0.lerp(c1, fz)
 			cl.x -= WorldHeight.LAPSE * maxf(h, 0.0)
-			colors[i] = heights.color_at(ox + xi * step, oz + zi * step, h, normal.y, cl)
+			var col := heights.color_at(ox + xi * step, oz + zi * step, h, normal.y, cl)
+			var river := surface[gi]
+			if river.x > 0.0:
+				col = col.lerp(RIVER_COLORS[int(river.y)], river.x)
+			colors[i] = col
 	# Skirts: a strip hanging down from each edge hides cracks between chunks of different detail.
 	var edges := _edge_indices(n)
 	var indices := PackedInt32Array()

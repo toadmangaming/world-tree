@@ -84,8 +84,37 @@ func _add_biome_shots() -> void:
 			var b := heights.biome_at(p.x, p.y)
 			if b in want and not found.has(b):
 				found[b] = p
+	# Rivers: the nearest one to the spawn, a frozen one near the tundra, a dried bed near the desert.
+	var near_river := _find_river(heights, Vector2.ZERO, -1, 40000.0)
+	if near_river != Vector2.INF:
+		_shots.append(["river_near", Vector3(near_river.x, heights.height_at(near_river.x, near_river.y), near_river.y), 250.0])
+		_shots.append(["river_near_high", Vector3(near_river.x, heights.height_at(near_river.x, near_river.y), near_river.y), 1500.0])
+	for pair in [[Biomes.BOREAL, Rivers.FROZEN, "river_frozen"], [Biomes.TUNDRA, Rivers.FROZEN, "river_frozen"],
+			[Biomes.DESERT, Rivers.DRY, "river_dry"]]:
+		if found.has(pair[0]):
+			var at := _find_river(heights, found[pair[0]], pair[1], 150000.0)
+			print("%s at %s" % [pair[2], at])
+			if at != Vector2.INF and not _shots.any(func(sh): return sh[0] == pair[2]):
+				_shots.append([pair[2], Vector3(at.x, heights.height_at(at.x, at.y), at.y), 300.0])
 	for b in found:
 		var p: Vector2 = found[b]
 		print("%s near %.0f, %.0f km" % [Biomes.name_of(b), p.x / 1000.0, p.y / 1000.0])
 		_shots.append(["biome_" + Biomes.name_of(b).to_lower().replace(" ", "_"),
 			Vector3(p.x, maxf(heights.height_at(p.x, p.y), 0.0), p.y), 300.0])
+
+
+## A point on a river of `state` (-1: any) within `radius` of `from`, nearest first; INF if none.
+func _find_river(heights: WorldHeight, from: Vector2, state: int, radius: float) -> Vector2:
+	var step := 2000.0
+	for ring in range(0, int(radius / step)):
+		for k in maxi(ring * 8, 1):
+			var a := TAU * k / maxi(ring * 8, 1)
+			var p := from + Vector2(cos(a), sin(a)) * ring * step
+			var pieces := heights.rivers.pieces_at(p.x, p.y)
+			var i := 0
+			while i < pieces.size():
+				if (state < 0 or int(pieces[i + 8]) == state) and pieces[i + 6] < 200.0 \
+						and Vector2(pieces[i], pieces[i + 1]).length() > 2000.0:
+					return Vector2(pieces[i], pieces[i + 1])
+				i += Rivers.STRIDE
+	return Vector2.INF

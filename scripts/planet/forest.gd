@@ -168,6 +168,7 @@ func build_buffers(key: Vector2i) -> Array:
 	var cz := (key.y + 0.5) * TILE
 	var ch := _heights.height_at(cx, cz)
 	var climate := _heights.climate_at(cx, cz, ch)
+	var pieces := _heights.rivers.pieces_in(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
 	for i in tries:
 		var x := (key.x + rng.randf()) * TILE
 		var z := (key.y + rng.randf()) * TILE
@@ -194,6 +195,8 @@ func build_buffers(key: Vector2i) -> Array:
 			y = _heights.height_at(x, z)
 		if y < water + 0.4:
 			continue
+		if not pieces.is_empty() and _heights.rivers.sample(pieces, x, z, y, 0.0).y > 0.0:
+			continue  # No trees in rivers (nor on their ice).
 		var slope := absf(_heights.height_at(x + 2.0, z) - y) + absf(_heights.height_at(x, z + 2.0) - y)
 		if slope > 2.6:
 			continue
