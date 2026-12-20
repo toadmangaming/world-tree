@@ -11,6 +11,8 @@ extends Node3D
 ## they never show through the fog.
 
 const UPDATE := 0.1  ## Seconds between moves (10 a second; they walk about 13 cm in between).
+const ITEM_PEOPLE := 24  ## Townsfolk worked out per piece of an update (keeps each piece short).
+const NO_K := -0x7fffffff
 const FRAME_BUDGET_US := 600.0  ## Least main-thread time per frame for working out the next move.
 const TOWN_RANGE := 260.0  ## Streets this close to the camera have people in them (farther they are specks).
 const ROAD_RANGE := 1500.0  ## Road travellers are drawn this close to the camera.
@@ -199,8 +201,22 @@ func _begin(focus: Vector3, t: float) -> void:
 		order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		for o in order:
 			for stream in STREET_STREAMS:
-				items.append([info, plan, cache, ctx_i, o[1], stream])
-	items.append([])  # The roads, last.
+				items.append([info, plan, cache, ctx_i, o[1], stream, 0, NO_K])
+	# Then the travellers, a road at a time (picking up the latest road lookup first).
+	if _scan_task >= 0 and (wait_for_scan or WorkerThreadPool.is_task_completed(_scan_task)):
+		WorkerThreadPool.wait_for_task_completion(_scan_task)
+		_scan_task = -1
+		_roads = _scan_out
+	if focus.distance_to(_road_scan) > 300.0 and _scan_task < 0:
+		_road_scan = focus
+		_scan_task = WorkerThreadPool.add_task(_scan_roads.bind(f2))
+		if wait_for_scan:
+			WorkerThreadPool.wait_for_task_completion(_scan_task)
+			_scan_task = -1
+			_roads = _scan_out
+	_job["roads"] = _roads
+	for ri in _roads.size():
+		items.append([ri])
 
 
 ## Works through the update for up to `budget_us` microseconds. Returns true when it's all done.
@@ -211,13 +227,14 @@ func _work(budget_us: float) -> bool:
 	var us0 := Time.get_ticks_usec()
 	while _job["next"] < items.size():
 		var it: Array = items[_job["next"]]
-		_job["next"] += 1
 		var a := Time.get_ticks_usec()
-		if it.is_empty():
-			_roads_step()
+		if it.size() == 1:
+			_road_step(_job["roads"][it[0]])
+			_job["next"] += 1
 			_job["us"][1] += Time.get_ticks_usec() - a
 		else:
-			_street_step(it[0], it[1], it[2], it[3], it[4], it[5])
+			if _street_step(it):
+				_job["next"] += 1
 			_job["us"][0] += Time.get_ticks_usec() - a
 		stats["item_max"] = maxi(stats.get("item_max", 0), Time.get_ticks_usec() - a)  ## Longest piece of work (us).
 		if Time.get_ticks_usec() - us0 >= budget_us:
@@ -252,10 +269,18 @@ func _finish() -> void:
 
 
 ## Townsfolk of one stream on one street: so many per meter, on the stretches of it near the camera.
-func _street_step(info: Dictionary, plan: TownPlan, cache: Array, ctx_i: int, si: int, stream: int) -> void:
+## Works out at most ITEM_PEOPLE of them, then returns false and picks up there next time (the
+## item keeps which span and which one it was at).
+func _street_step(item: Array) -> bool:
+	var info: Dictionary = item[0]
+	var plan: TownPlan = item[1]
+	var cache: Array = item[2]
+	var ctx_i: int = item[3]
+	var si: int = item[4]
+	var stream: int = item[5]
 	var town_cap: int = _job["town_cap"]
 	if _job["walkers"] >= town_cap:
-		return
+		return true
 	var walkers: int = _job["walkers"]
 	var look: Vector2 = _job["look"]
 	var town_range: float = _job["town_range"]
@@ -290,7 +315,7 @@ func _street_step(info: Dictionary, plan: TownPlan, cache: Array, ctx_i: int, si
 			runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
 		_job["runs"][key] = runs  # The other streams of this street use them too.
 	if runs.is_empty():
-		return
+		return true
 	var n_all := int(length * PER_METER[tier] * float(_job["busy"]) + 0.5)
 	var street_seed: int = cache[si][3]
 	var loop := length * 2.0
@@ -300,7 +325,7 @@ func _street_step(info: Dictionary, plan: TownPlan, cache: Array, ctx_i: int, si
 	@warning_ignore("integer_division")
 	var n := (n_all + STREET_STREAMS - 1 - stream) / STREET_STREAMS
 	if n <= 0:
-		return
+		return true
 	var gap := loop / n
 	var sh := _mix(street_seed + stream * 7919)
 	var speed := lerpf(WALK.x, WALK.y, float(sh & 255) / 255.0)
@@ -310,15 +335,23 @@ func _street_step(info: Dictionary, plan: TownPlan, cache: Array, ctx_i: int, si
 	for run: Vector2 in runs:
 		spans.append(run)
 		spans.append(Vector2(loop - run.y, loop - run.x))
-	for span: Vector2 in spans:
+	var left := ITEM_PEOPLE
+	while item[6] < spans.size():
+		var span: Vector2 = spans[item[6]]
 		var k0 := floori((span.x - base) / gap) - 1
 		var k1 := floori((span.y - base) / gap) + 1
 		if k1 - k0 + 1 >= n:  # The whole loop: everyone once.
 			k0 = 0
 			k1 = n - 1
-		for kk in range(k0, k1 + 1):
+		var from: int = k0 if item[7] == NO_K else item[7]
+		for kk in range(from, k1 + 1):
 			if walkers >= town_cap:
 				break
+			if left <= 0:
+				item[7] = kk  # Carry on from here next time.
+				_job["walkers"] = walkers
+				return false
+			left -= 1
 			var k := posmod(kk, n)
 			var h := _mix(sh + k * 0x9E3779B1)
 			var u := fposmod(base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6, loop)
@@ -334,13 +367,15 @@ func _street_step(info: Dictionary, plan: TownPlan, cache: Array, ctx_i: int, si
 				continue
 			if _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
 				walkers += 1
+		item[6] += 1
+		item[7] = NO_K
 	_job["walkers"] = walkers
+	return true
 
 
-## Travellers on the roads near the camera.
-func _roads_step() -> void:
+## Travellers on one road near the camera: rd is [road, running lengths, near stretch, seed].
+func _road_step(rd: Array) -> void:
 	var f2: Vector2 = _job["f2"]
-	var focus := Vector3(f2.x, 0.0, f2.y)
 	var t: float = _job["t"]
 	var anchor: Vector3 = _job["anchor"]
 	var bufs: Array = _job["bufs"]
@@ -349,67 +384,55 @@ func _roads_step() -> void:
 	var busy: float = _job["busy"]
 	var walkers: int = _job["walkers"]
 	var carts: int = _job["carts"]
-	if _scan_task >= 0 and (wait_for_scan or WorkerThreadPool.is_task_completed(_scan_task)):
-		WorkerThreadPool.wait_for_task_completion(_scan_task)
-		_scan_task = -1
-		_roads = _scan_out
-	if focus.distance_to(_road_scan) > 300.0 and _scan_task < 0:
-		_road_scan = focus
-		_scan_task = WorkerThreadPool.add_task(_scan_roads.bind(f2))
-		if wait_for_scan:
-			WorkerThreadPool.wait_for_task_completion(_scan_task)
-			_scan_task = -1
-			_roads = _scan_out
-	for rd: Array in _roads:
-		var r: Array = rd[0]
-		var path: PackedVector2Array = r[2]
-		var cum: PackedFloat32Array = rd[1]
-		var near: Vector2 = rd[2]  # The stretch of this road (meters along it) near the camera.
-		var road_seed: int = rd[3]
-		var tier := mini(r[0]["tier"], r[1]["tier"])
-		var length := cum[cum.size() - 1]
-		var hw := Roads.width_of(r[0], r[1]) * 0.25
-		# Four steady streams: walkers and carts, each way. Within a stream everyone keeps the same
-		# pace, spaced `gap` apart (give or take a little), so only those near the camera are worked out.
-		for stream in 4:
-			var cart := stream >= 2
-			var forward := stream % 2 == 0
-			var a: Dictionary = r[0] if forward else r[1]
-			var b: Dictionary = r[1] if forward else r[0]
-			var ctx_i := ctxs.size()
-			ctxs.append({"from": a["name"], "to": b["name"], "town": a["name"], "capital": _job["capital"],
-				"cart": cart, "tier": tier})
-			var per_km: float = PER_KM[tier] * busy * 0.5 * (CART_SHARE if cart else 1.0 - CART_SHARE)
-			if per_km <= 0.0:
+	var r: Array = rd[0]
+	var path: PackedVector2Array = r[2]
+	var cum: PackedFloat32Array = rd[1]
+	var near: Vector2 = rd[2]  # The stretch of this road (meters along it) near the camera.
+	var road_seed: int = rd[3]
+	var tier := mini(r[0]["tier"], r[1]["tier"])
+	var length := cum[cum.size() - 1]
+	var hw := Roads.width_of(r[0], r[1]) * 0.25
+	# Four steady streams: walkers and carts, each way. Within a stream everyone keeps the same
+	# pace, spaced `gap` apart (give or take a little), so only those near the camera are worked out.
+	for stream in 4:
+		var cart := stream >= 2
+		var forward := stream % 2 == 0
+		var a: Dictionary = r[0] if forward else r[1]
+		var b: Dictionary = r[1] if forward else r[0]
+		var ctx_i := ctxs.size()
+		ctxs.append({"from": a["name"], "to": b["name"], "town": a["name"], "capital": _job["capital"],
+			"cart": cart, "tier": tier})
+		var per_km: float = PER_KM[tier] * busy * 0.5 * (CART_SHARE if cart else 1.0 - CART_SHARE)
+		if per_km <= 0.0:
+			continue
+		var gap := 1000.0 / per_km
+		var lim := CART if cart else WALK
+		var speed := lerpf(lim.x, lim.y, float(_mix(road_seed + stream) & 255) / 255.0)
+		var base := fmod(speed * t + float(_mix(road_seed + 7 * stream) & 4095) / 4095.0 * gap, gap)
+		var lo := near.x if forward else length - near.y
+		var hi := near.y if forward else length - near.x
+		var k0 := floori((lo - base) / gap) - 1
+		var k1 := floori((hi - base) / gap) + 1
+		for k in range(maxi(k0, 0), k1 + 1):
+			var h := _mix(road_seed + stream * 7919 + k * 0x9E3779B1)
+			var along := base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6
+			if along < 0.0 or along > length:
 				continue
-			var gap := 1000.0 / per_km
-			var lim := CART if cart else WALK
-			var speed := lerpf(lim.x, lim.y, float(_mix(road_seed + stream) & 255) / 255.0)
-			var base := fmod(speed * t + float(_mix(road_seed + 7 * stream) & 4095) / 4095.0 * gap, gap)
-			var lo := near.x if forward else length - near.y
-			var hi := near.y if forward else length - near.x
-			var k0 := floori((lo - base) / gap) - 1
-			var k1 := floori((hi - base) / gap) + 1
-			for k in range(maxi(k0, 0), k1 + 1):
-				var h := _mix(road_seed + stream * 7919 + k * 0x9E3779B1)
-				var along := base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6
-				if along < 0.0 or along > length:
-					continue
-				var s := along if forward else length - along
-				var at := _at(path, cum, s)
-				var p: Vector2 = at[0]
-				if f2.distance_to(p) > ROAD_RANGE:
-					continue
-				var dir: Vector2 = at[1] * (1.0 if forward else -1.0)
-				p += Vector2(-dir.y, dir.x) * hw  # Each way keeps to its own side.
-				if cart:
-					if carts < MAX_CARTS and _place(cart_buf, p, dir, anchor, 0.0):
-						carts += 1
-						# The carter walks alongside, a step ahead.
-						if walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0, h, ctx_i):
-							walkers += 1
-				elif walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
-					walkers += 1
+			var s := along if forward else length - along
+			var at := _at(path, cum, s)
+			var p: Vector2 = at[0]
+			if f2.distance_to(p) > ROAD_RANGE:
+				continue
+			var dir: Vector2 = at[1] * (1.0 if forward else -1.0)
+			p += Vector2(-dir.y, dir.x) * hw  # Each way keeps to its own side.
+			if cart:
+				if carts < MAX_CARTS and _place(cart_buf, p, dir, anchor, 0.0):
+					carts += 1
+					# The carter walks alongside, a step ahead.
+					if walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0, h, ctx_i):
+						walkers += 1
+			elif walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
+				walkers += 1
 	_job["cart_buf"] = cart_buf
 	_job["walkers"] = walkers
 	_job["carts"] = carts
