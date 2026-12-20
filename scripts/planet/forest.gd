@@ -200,10 +200,10 @@ func build_buffers(key: Vector2i) -> Array:
 	var climate := _heights.climate_at(cx, cz, ch)
 	var pieces := _heights.rivers.pieces_in(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
 	var towns := _heights.settlements.in_rect(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
-	var road_grid := {}
+	# Near home only Thornwick's road comes close, so skip the wide (slow, at first) lookup there.
 	var far_corner := Vector2(maxf(absf(key.x * TILE), absf((key.x + 1) * TILE)), maxf(absf(key.y * TILE), absf((key.y + 1) * TILE)))
-	if far_corner.length() > Roads.HOME_KEEP:  # Roads never come this close to home; skip the lookup.
-		road_grid = _heights.roads.clearance(Rect2(key.x * TILE, key.y * TILE, TILE, TILE), 3.0)
+	var road_grid := _heights.roads.clearance(Rect2(key.x * TILE, key.y * TILE, TILE, TILE), 3.0,
+		far_corner.length() <= Roads.HOME_KEEP)
 	for i in tries:
 		var x := (key.x + rng.randf()) * TILE
 		var z := (key.y + rng.randf()) * TILE

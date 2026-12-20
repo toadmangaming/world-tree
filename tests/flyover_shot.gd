@@ -114,6 +114,24 @@ func _town_shots() -> Array:
 					break
 			var m := path[path.size() / 2]
 			shots.append(["road_%s_country" % key, Vector3(m.x, 0, m.y), 350.0])
+	# Thornwick's road leaving the valley, and the first two bridges on roads near home.
+	shots.append(["road_thornwick_join", Vector3(-196, 0, -20), 45.0])
+	shots.append(["road_thornwick_out", Vector3(-450, 0, 20), 160.0])
+	var roads: Roads = _main.terrain.heights.roads
+	var found := 0
+	for r in roads.in_rect(Rect2(-20000, -20000, 40000, 40000)):
+		if found >= 2:
+			break
+		for br in Bridges.find(_main.terrain.heights, r[2]):
+			var bc: Vector2 = (br[0] + br[1]) * 0.5
+			var inside := false
+			for e in [[r[0], r[1]], [r[1], r[0]]]:
+				inside = inside or bc.distance_to(e[0]["pos"]) < roads.inner_end(e[0], e[1]["id"])
+			if inside:
+				continue
+			shots.append(["bridge_%d" % found, Vector3(bc.x, 0, bc.y), 40.0 + br[0].distance_to(br[1]) * 0.6])
+			found += 1
+			break
 	return shots
 
 

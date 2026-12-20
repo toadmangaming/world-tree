@@ -21,6 +21,15 @@ const HOME_KEEP := 2500.0  ## No road comes closer than this to the spawn (the v
 const BEND := 1500.0
 const DETOUR := 1.25  ## A road may go by way of another place if that adds at most this much.  ## Meters from each end over which a road's winding fades in.
 
+## Thornwick (the hand-made village by the tree) is not a generated place, but its road runs off the
+## west edge of the valley; it joins the network there, heading for the nearest village to the west.
+const THORNWICK := "thornwick"
+const THORNWICK_DIR := Vector2(-0.983, 0.181)  ## Along the valley road's last stretch, westward.
+const THORNWICK_LEAD := 300.0  ## Meters it keeps that line before winding toward its goal.
+const THORNWICK_SEARCH := 8000.0
+
+var thornwick := {"id": THORNWICK, "tier": Settlements.HAMLET, "pos": Vector2(-196.0, -20.0), "people": 55,
+	"radius": 0.0, "core": 0.0, "name": "Thornwick", "capital": false, "seed": 0}
 var _settlements: Settlements
 var _heights: WorldHeight
 var _mutex := Mutex.new()
@@ -58,6 +67,10 @@ func links_of(s: Dictionary) -> Array:
 				if c["id"] == id:
 					others[o["id"]] = o
 					break
+	if id != THORNWICK:
+		for t in _choose(thornwick):
+			if t["id"] == id:
+				others[THORNWICK] = thornwick
 	var list := []
 	for oid in others:
 		var o: Dictionary = others[oid]
@@ -83,6 +96,8 @@ func through(s: Dictionary) -> Array:
 ## How far from `s`'s centre its plan draws the road to `other` (RoadStreamer starts there), or
 ## where the road stops at the edge of s's land if the plan doesn't draw it.
 func inner_end(s: Dictionary, other_id: String) -> float:
+	if s["id"] == THORNWICK:
+		return 0.0  # The valley road (Terrain) ends exactly where this one starts.
 	var ts := through(s)
 	for l in ts:
 		if l[0]["id"] == other_id:
@@ -124,6 +139,11 @@ func in_rect(rect: Rect2) -> Array:
 				var path := path_between(s, o)
 				if not path.is_empty() and _touches(path, rect):
 					out.append([s, o, path])
+	for o in _choose(thornwick):
+		if not seen.has(_key(thornwick, o)) and _may_touch(thornwick, o, rect):
+			var path := path_between(thornwick, o)
+			if not path.is_empty() and _touches(path, rect):
+				out.append([thornwick, o, path])
 	return out
 
 
@@ -176,6 +196,14 @@ func _choose(s: Dictionary) -> Array:
 	var tier: int = s["tier"]
 	var p: Vector2 = s["pos"]
 	var picks := []
+	if id == THORNWICK:
+		var target := _thornwick_target()
+		if not target.is_empty():
+			picks.append(target)
+		_mutex.lock()
+		_choices[id] = picks
+		_mutex.unlock()
+		return picks
 	if tier < Settlements.CITY:
 		# Head for the nearest bigger place, by way of the nearest place on the way there (the
 		# way a village's road joins the next village's on its way to market).
@@ -210,6 +238,16 @@ func _choose(s: Dictionary) -> Array:
 	return picks
 
 
+## The nearest village or bigger place out to the west of the valley, where Thornwick's road goes.
+func _thornwick_target() -> Dictionary:
+	var p: Vector2 = thornwick["pos"]
+	for o in _of_tier_near(p, THORNWICK_SEARCH, Settlements.VILLAGE):
+		var d: Vector2 = (o["pos"] - p).normalized()
+		if d.dot(THORNWICK_DIR) > 0.5:
+			return o
+	return {}
+
+
 ## Settlements of at least `min_tier` within `radius` of `p`, nearest first. Only looks in the
 ## lattices that can hold them, so wide searches for cities stay cheap.
 func _of_tier_near(p: Vector2, radius: float, min_tier: int) -> Array:
@@ -235,15 +273,27 @@ func _of_tier_near(p: Vector2, radius: float, min_tier: int) -> Array:
 
 
 func _make_path(a: Dictionary, b: Dictionary) -> PackedVector2Array:
-	var pa: Vector2 = a["pos"]
-	var pb: Vector2 = b["pos"]
+	if a["id"] == THORNWICK or b["id"] == THORNWICK:
+		# Thornwick's road leaves the valley along its own line for a while, then winds on.
+		var other: Dictionary = b if a["id"] == THORNWICK else a
+		var start: Vector2 = thornwick["pos"]
+		var lead := start + THORNWICK_DIR * THORNWICK_LEAD
+		var out := PackedVector2Array([start])
+		out.append_array(_wind(lead, other["pos"], _key(a, b), false))
+		if a["id"] != THORNWICK:
+			out.reverse()
+		return out if out.size() > 2 else PackedVector2Array()
+	return _wind(a["pos"], b["pos"], _key(a, b), true)
+
+
+func _wind(pa: Vector2, pb: Vector2, key: String, keep_home: bool) -> PackedVector2Array:
 	var length := pa.distance_to(pb)
 	if length < 1.0:
 		return PackedVector2Array()
 	var dir := (pb - pa) / length
 	var side := Vector2(-dir.y, dir.x)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(_key(a, b))
+	rng.seed = hash(key)
 	var amp := minf(length * 0.05, 700.0)
 	var f1 := maxf(length / 9000.0, 1.0)
 	var f2 := f1 * rng.randf_range(2.3, 3.1)
@@ -260,7 +310,7 @@ func _make_path(a: Dictionary, b: Dictionary) -> PackedVector2Array:
 		var fade := smoothstep(0.0, BEND, along) * smoothstep(0.0, BEND, length - along)
 		var wave := 0.7 * sin(TAU * f1 * t + p1) + 0.3 * sin(TAU * f2 * t + p2)
 		var q := pa + dir * along + side * (wave * amp * fade)
-		if q.length_squared() < keep2:
+		if keep_home and q.length_squared() < keep2:
 			return PackedVector2Array()
 		if i % 4 == 0 and _heights.height_at(q.x, q.y) < water + 0.3:
 			return PackedVector2Array()
@@ -289,9 +339,17 @@ const CLEAR_CELL := 32.0
 
 ## Road pieces inside `rect`, bucketed by CLEAR_CELL squares, for is_on_road. Each piece is
 ## [a, b, half width + margin].
-func clearance(rect: Rect2, margin: float) -> Dictionary:
+func clearance(rect: Rect2, margin: float, home_only := false) -> Dictionary:
 	var grid := {}
-	for r in in_rect(rect):
+	var roads := []
+	if home_only:  # Near home only Thornwick's road comes this close.
+		for o in _choose(thornwick):
+			var path := path_between(thornwick, o)
+			if not path.is_empty() and _touches(path, rect):
+				roads.append([thornwick, o, path])
+	else:
+		roads = in_rect(rect)
+	for r in roads:
 		var hw: float = width_of(r[0], r[1]) * 0.5 + margin
 		var path: PackedVector2Array = r[2]
 		var g := rect.grow(hw + SPACING)

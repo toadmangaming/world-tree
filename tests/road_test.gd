@@ -66,7 +66,7 @@ func _process(_delta: float) -> bool:
 			var q := path[i]
 			if i > 0:
 				km += q.distance_to(path[i - 1]) / 1000.0
-			if q.length() < Roads.HOME_KEEP:
+			if q.length() < Roads.HOME_KEEP and r[0]["id"] != Roads.THORNWICK and r[1]["id"] != Roads.THORNWICK:
 				home += 1
 			if i % 4 == 0 and heights.height_at(q.x, q.y) < heights.water_level:
 				wet += 1
@@ -96,6 +96,40 @@ func _process(_delta: float) -> bool:
 				break
 	_check(joined == through.size(), "all %d of the capital's through roads meet its main streets (%d do)" % [through.size(), joined])
 
+	# Bridges: wherever a road crosses running water, with both ends on dry ground.
+	t0 = Time.get_ticks_msec()
+	var bridges := 0
+	var wet_ends := 0
+	var low := 0
+	for r in all:
+		if not area.has_point(r[0]["pos"]) or not area.has_point(r[1]["pos"]):
+			continue
+		for br in Bridges.find(heights, r[2]):
+			bridges += 1
+			for end in [br[0], br[1]]:
+				var q: Vector4 = heights.rivers.nearest(end.x, end.y)
+				if q.x != INF and int(q.w) != Rivers.DRY and q.x < q.z * 0.5:
+					wet_ends += 1
+					print("  wet end at %s: %.1f m from a %.0f m river, bridge %.0f m" % [end, q.x, q.z, br[0].distance_to(br[1])])
+			if br[2] < br[3] + Bridges.CLEAR - 0.01:
+				low += 1
+	print("bridges on roads near the capital: %d (%d ms)" % [bridges, Time.get_ticks_msec() - t0])
+	_check(bridges >= 3, "roads cross rivers on bridges")
+	_check(wet_ends == 0, "every bridge ends on dry ground (%d ends in water)" % wet_ends)
+	_check(low == 0, "every deck clears the river bed (%d too low)" % low)
+
+	# Thornwick's road joins the network at the west edge of the valley.
+	var tw := roads.links_of(roads.thornwick)
+	_check(tw.size() == 1, "Thornwick's road leads somewhere (%s)" % ("to " + tw[0][0]["name"] if tw.size() == 1 else "nowhere"))
+	if tw.size() == 1:
+		var tp: PackedVector2Array = tw[0][1]
+		_check(tp[0].is_equal_approx(Vector2(-196, -20)), "it starts where the valley road ends")
+		var back := false
+		for l in roads.links_of(tw[0][0]):
+			back = back or l[0]["id"] == Roads.THORNWICK
+		_check(back, "%s knows about the road from Thornwick" % tw[0][0]["name"])
+		print("Thornwick's road: %.1f km to %s" % [TownPlan.lane_length(tp) / 1000.0, tw[0][0]["name"]])
+
 	# Streaming near the capital.
 	var rv: RoadStreamer = _main.road_view
 	var at := Vector3(cp.x + 2500.0, 0.0, cp.y)
@@ -106,6 +140,8 @@ func _process(_delta: float) -> bool:
 	_check(rv.drawn_count() >= 3, "roads are drawn around the capital")
 	rv.finish_now(at + Vector3(80000, 0, 0))
 	_check(rv.stats["tiles"] < 60, "old squares are dropped after moving away")
+	rv.finish_now(Vector3(-700, 0, -20))
+	_check(rv.drawn_count() >= 1, "Thornwick's road is drawn west of the valley")
 
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:

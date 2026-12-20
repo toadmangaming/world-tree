@@ -191,7 +191,10 @@ static func build_town(s: Dictionary, heights: WorldHeight) -> Dictionary:
 		var far_c := Color(roof.r * shade, roof.g * shade, roof.b * shade)
 		var far_bufs: Array = cell[1]
 		_append(far_bufs[TownKit.far_shape[id]], far_basis, spot, far_c)
-	return {"plan": plan, "cells": cells, "ground": _ground_arrays(plan, heights)}
+	var bridge_kit := MeshKit.new()
+	var ground := _ground_arrays(plan, heights, bridge_kit)
+	return {"plan": plan, "cells": cells, "ground": ground,
+		"bridges": bridge_kit.st.commit_to_arrays() if bridge_kit._count > 0 else []}
 
 
 static func _append(buf: PackedFloat32Array, b: Basis, o: Vector3, c: Color) -> void:
@@ -200,7 +203,7 @@ static func _append(buf: PackedFloat32Array, b: Basis, o: Vector3, c: Color) -> 
 
 
 ## Streets, squares and fields as one draped mesh (arrays, made into a mesh on the main thread).
-static func _ground_arrays(plan: TownPlan, heights: WorldHeight) -> Array:
+static func _ground_arrays(plan: TownPlan, heights: WorldHeight, bridge_kit: MeshKit) -> Array:
 	var kit := MeshKit.new()
 	var cx := plan.center.x
 	var cz := plan.center.y
@@ -232,6 +235,13 @@ static func _ground_arrays(plan: TownPlan, heights: WorldHeight) -> Array:
 		var line: PackedVector2Array = st[0]
 		var hw: float = st[1] * 0.5
 		var col: Color = STREET_COLORS[st[2]]
+		# Bridges where the street crosses a river (stone on the main roads, timber elsewhere).
+		var world := PackedVector2Array()
+		for q in line:
+			world.append(q + plan.center)
+		var bridges := Bridges.find(heights, world)
+		for br in bridges:
+			Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], st[1], st[1] >= Roads.WIDTH[Settlements.TOWN], plan.center)
 		for i in line.size() - 1:
 			var a := line[i]
 			var b := line[i + 1]
@@ -244,6 +254,8 @@ static func _ground_arrays(plan: TownPlan, heights: WorldHeight) -> Array:
 			for j in steps:
 				var p0 := a.lerp(b, float(j) / steps)
 				var p1 := a.lerp(b, float(j + 1) / steps)
+				if not bridges.is_empty() and Bridges.covers(bridges, (p0 + p1) * 0.5 + plan.center, hw + 1.0):
+					continue  # Under the deck.
 				var q := [p0 + side, p0 - side, p1 - side, p1 + side]
 				var p := []
 				for pt: Vector2 in q:
@@ -330,6 +342,16 @@ func _add_town(s: Dictionary, result: Dictionary) -> void:
 		mi.set_meta("ground", true)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		t.node.add_child(mi)
+	var bridges: Array = result.get("bridges", [])
+	if not bridges.is_empty():
+		var bmesh := ArrayMesh.new()
+		bmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, bridges)
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = bmesh
+		bmi.material_override = VillageBuilder.shared()
+		bmi.name = "Bridges"
+		t.node.add_child(bmi)
+		stats["bridges"] = stats.get("bridges", 0) + 1
 	for shape in TownKit.shapes.size():
 		var mmi := _new_mmi(TownKit.shapes[shape], false)
 		t.node.add_child(mmi)
