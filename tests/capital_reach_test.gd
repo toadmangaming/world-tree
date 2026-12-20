@@ -95,9 +95,13 @@ func _process(_delta: float) -> bool:
 				print("t=%4.1f h  %.1f km to go, %d offshoots, E %.0f/%.0f N %.0f/%.0f, waited for energy %.0f min, nutrients %.0f min, offshoots to take root %.0f min (%.0f s real)" % [
 					t / 3600.0, tipd / 1000.0, m.offshoots.size(), tree.energy, tree.energy_cap(), tree.nutrients,
 					tree.nutrient_cap(), waits["energy"] / 60.0, waits["nutrients"] / 60.0, waits.get("rooting", 0.0) / 60.0, (Time.get_ticks_msec() - t_real) / 1000.0])
-	if WorldLayout.flat_distance(roots.points[roots.nearest_point(goal, 1e9)], goal) >= city_r:
+	var reached := WorldLayout.flat_distance(roots.points[roots.nearest_point(goal, 1e9)], goal) < city_r
+	if not reached:
 		print("\nnot there after %.1f h" % (m.sim_time / 3600.0))
 	var hours := maxf((m.sim_time - march_start) / 3600.0, 0.01)
 	print("earned while marching: %.0f energy/h, %.0f nutrients/h" % [income.x / hours, income.y / hours])
 	print("march energy %.0f, %d offshoots, %.0f km of roots" % [energy_spent_march, m.offshoots.size(), roots.total_length / 1000.0])
+	# Tyler chose about 3 game hours to reach the capital.
+	var ok := reached and m.sim_time > 2.0 * 3600.0 and m.sim_time < 4.0 * 3600.0
+	print("RESULT: %s" % ("PASS capital reached in 2-4 game hours" if ok else "FAIL capital not reached in 2-4 game hours"))
 	return true

@@ -541,7 +541,8 @@ func _place_seat(cathedral: int, gaps: Array, square_r: float) -> bool:
 				var gc := pc + u * gs * (size.x * 0.5 - 8.5) + front * (size.y * 0.5 - 18.0)
 				_try_place(TownKit.pick(TownKit.GRAVEYARD, _rng), gc, front, 3.0)
 			var gate := pc - front * (size.y * 0.5 + 4.0)
-			_add_street(PackedVector2Array([gate, cc - front * (cs.y * 0.5 - 1.0)]), 3.0, 0)  # Tucked under the apse.
+			# Into the cathedral's footprint (the apse doesn't fill it), so it meets the walls.
+			_add_street(PackedVector2Array([gate, cc - front * (cs.y * 0.25)]), 3.0, 0)
 			_seat_gate = gate
 			# The wall: both sides and the back, with a gate in the back; the front stays open
 			# to the market except for short stretches either side of the cathedral.

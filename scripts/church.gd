@@ -358,6 +358,13 @@ func _city_root() -> Vector2:
 
 # --- The crusade's road -------------------------------------------------------------------------
 
+## A route still being worked out must finish before the game closes (its thread uses the roads).
+func _exit_tree() -> void:
+	if _route_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_route_task)
+		_route_task = -1
+
+
 func _start_route() -> void:
 	if _route_task < 0 and _route.is_empty():
 		_route_task = WorkerThreadPool.add_task(_build_route)
