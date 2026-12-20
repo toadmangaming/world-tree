@@ -552,6 +552,13 @@ func _process(delta: float) -> void:
 		var danger := Biomes.danger_of(b)
 		hud.biome_line = "" if b == Biomes.TEMPERATE else "Here: %s%s" % [Biomes.name_of(b),
 			"" if danger == "" else "   ·   danger: " + danger]
+		var ruled := town_life.ruled()
+		var bits := PackedStringArray()
+		if ruled.x > 0:
+			bits.append("%d sworn to you" % ruled.x)
+		if ruled.y > 0:
+			bits.append("%d held by fear" % ruled.y)
+		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
 	if village.selected < 0 and crowds != null and crowds.selected >= 0:

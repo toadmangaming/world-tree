@@ -130,6 +130,11 @@ func _mood_shots() -> Array:
 	for i in 6:
 		_main.town_life.felt("bloom")
 	_main.town_life.felt("fruit")
+	if "sworn" in OS.get_cmdline_user_args():  # The town has sworn itself to the tree.
+		var rec: Dictionary = _main.town_life.towns.get(town["id"], {})
+		if not rec.is_empty():
+			rec["rule"] = "sworn"
+			rec["faith"] = 0.1
 	var p := Vector3(c.x, 0, c.y)
 	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0]]
 

@@ -13,6 +13,7 @@ var _energy := ProgressBar.new()
 var _water := ProgressBar.new()
 var _nutrients := ProgressBar.new()
 var _status := Label.new()
+var towns_line := ""  ## How many towns are the tree's, once any are.
 var biome_line := ""  ## The biome under the camera, when it is not the home woodland.
 var _help := Label.new()
 var _banner := Label.new()
@@ -165,6 +166,8 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	var lines := PackedStringArray()
 	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Root" if root_view else "Surface"])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
+	if towns_line != "":
+		lines.append(towns_line)
 	if biome_line != "":
 		lines.append(biome_line)
 	if tree.health < TreeState.HEALTH_CAP * 0.8:

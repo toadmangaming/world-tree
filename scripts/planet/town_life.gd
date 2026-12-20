@@ -11,6 +11,12 @@ extends Node
 ##   food   0..1  its stores; roots spreading through its fields drink the water its crops need
 ## Fond towns leave offerings that feed the tree each day. Once the church has turned on the tree,
 ## frightened and devout towns send men and money to its crusades.
+##
+## A town can become the tree's. With roots through its streets and fields (HOLD_ROOTS), a town
+## that loves the tree and has drifted from the church swears itself to it after a few days; one
+## that is terrified gives in. Sworn towns send a tithe each morning and turn from the church, which
+## sends preachers to win them back once it is at war. Taken towns pay tribute but go hungry, and
+## rise up, burning the roots in their streets, when they stop being afraid.
 
 signal message(text: String)
 
@@ -27,6 +33,19 @@ const OFFER_NUTRIENTS := 4.0
 const OFFER_ENERGY := 5.0
 const CALL_FEAR := 0.55  ## Afraid enough, with faith above CALL_FAITH, to back the church's crusades.
 const CALL_FAITH := 0.5
+const HOLD_ROOTS := 2.0  ## Meters of root inside a town per meter of its radius to hold it.
+const SWEAR_LOVE := 0.8  ## Loving enough, with faith under SWEAR_FAITH, to swear itself to the tree.
+const SWEAR_FAITH := 0.45
+const SWEAR_DAYS := 3.0  ## Days it takes, all the while loving and held.
+const TAKE_FEAR := 0.8  ## Afraid enough to give in, after TAKE_DAYS held.
+const TAKE_DAYS := 2.0
+const RENOUNCE_FAITH := 0.6  ## A sworn town back in the church's grip leaves the tree...
+const RENOUNCE_LOVE := 0.35  ## ...and so does one that stops loving it (starved, frightened).
+const REVOLT_FEAR := 0.35  ## A taken town less afraid than this rises up.
+const PREACH := 0.04  ## Per day: how far the church's preachers pull a sworn town's faith back up.
+const TITHE := 2.5  ## A sworn town's tithe, in offerings of a fond town its size.
+const TRIBUTE := 2.0  ## A taken town's tribute, likewise.
+const REVOLT_BURN := 150.0  ## Meters round the town's centre whose roots the rebels burn (at most its radius).
 
 var towns := {}  ## Settlement id -> record (Dictionary, see _new_record).
 
@@ -39,6 +58,7 @@ var _rescan := true
 var _reloads := -1
 var _area := {}  ## Vector2i grid key -> settlement id, or "" for land no town covers.
 var _day := -1
+var preached := {}  ## Sworn town ids the church has already named heretic (said once).
 
 
 func setup(main) -> void:
@@ -70,9 +90,9 @@ func sim_step(delta: float) -> void:
 		# Roots through the fields drink the crops' water (a root passing straight through takes
 		# about a quarter); rain gives it back.
 		var thirst := clampf(m.y / (float(t["s"]["radius"]) * FIELD_ROOTS), 0.0, 1.0)
-		var food_goal := FOOD_REST - 0.45 * thirst + (0.2 if raining else 0.0)
+		var food_goal := FOOD_REST - 0.45 * thirst + (0.2 if raining else 0.0) - (0.2 if t["rule"] == "taken" else 0.0)
 		t["food"] = move_toward(t["food"], clampf(food_goal, 0.0, 1.0), per_day * 0.25)
-		t["love"] = move_toward(t["love"], LOVE_REST, per_day * 0.03)
+		t["love"] = move_toward(t["love"], 0.7 if t["rule"] == "sworn" else LOVE_REST, per_day * 0.03)
 		t["fear"] = move_toward(t["fear"], FEAR_REST, per_day * 0.06)
 		if t["food"] < 0.35 and thirst > 0.2:
 			t["love"] = maxf(t["love"] - per_day * 0.1, 0.0)  # They blame the roots in their fields.
@@ -84,10 +104,79 @@ func sim_step(delta: float) -> void:
 		# Fear sends people to church; love for the tree draws them away from it.
 		var faith_goal: float = t["faith_base"] + 0.3 * t["fear"] - 0.5 * maxf(t["love"] - 0.4, 0.0)
 		t["faith"] = move_toward(t["faith"], clampf(faith_goal, 0.0, 1.0), per_day * 0.08)
+		_rule_step(id, t, per_day)
 	var day := int(_main.sim_time / day_len)
 	if day != _day:
 		_day = day
 		_new_day()
+
+
+## Whether a town is coming round to the tree, giving in to it, or (once it's the tree's) leaving.
+func _rule_step(id: String, t: Dictionary, per_day: float) -> void:
+	var name: String = t["s"]["name"]
+	var held: bool = float(t["fields"]) >= float(t["s"]["radius"]) * HOLD_ROOTS
+	var church: Church = _main.church
+	var at_war: bool = church != null and church.active
+	match t["rule"]:
+		"":
+			if held and t["love"] >= SWEAR_LOVE and t["faith"] < SWEAR_FAITH:
+				t["sway"] = minf(float(t["sway"]) + per_day / SWEAR_DAYS, 1.0)
+			else:
+				t["sway"] = maxf(float(t["sway"]) - per_day / (SWEAR_DAYS * 2.0), 0.0)
+			if held and t["fear"] >= TAKE_FEAR:
+				t["grip"] = minf(float(t["grip"]) + per_day / TAKE_DAYS, 1.0)
+			else:
+				t["grip"] = maxf(float(t["grip"]) - per_day / (TAKE_DAYS * 2.0), 0.0)
+			if t["sway"] >= 1.0:
+				t["rule"] = "sworn"
+				t["since"] = _main.sim_time
+				t["faith_base"] = 0.15
+				message.emit("%s swears itself to you. Its people will tithe to you each morning." % name)
+			elif t["grip"] >= 1.0:
+				t["rule"] = "taken"
+				t["since"] = _main.sim_time
+				message.emit("%s gives in to you. It will pay tribute, for as long as it fears you." % name)
+		"sworn":
+			if at_war:
+				t["faith_base"] = minf(float(t["faith_base"]) + per_day * PREACH, 1.0)
+				if not preached.has(id):
+					preached[id] = true
+					message.emit("The archbishop names %s heretic and sends preachers to win it back." % name)
+			if t["faith"] >= RENOUNCE_FAITH or t["love"] < RENOUNCE_LOVE:
+				_free(t)
+				message.emit("%s turns away from you and goes back to the church." % name)
+		"taken":
+			if t["fear"] < REVOLT_FEAR:
+				_free(t)
+				t["love"] = maxf(float(t["love"]) - 0.2, 0.0)
+				t["fear"] = FEAR_REST
+				var lost := 0.0
+				var c: Vector2 = t["s"]["pos"]
+				if _main.roots != null:
+					lost = _main.roots.cut_area(Vector3(c.x, 0.0, c.y), minf(REVOLT_BURN, float(t["s"]["radius"])), _main.offshoots)
+				if at_war:
+					church.recruits = mini(church.recruits + 2, 6)
+				message.emit("%s rises up against you and burns %.0f m of your roots in its streets." % [name, lost])
+
+
+func _free(t: Dictionary) -> void:
+	t["rule"] = ""
+	t["sway"] = 0.0
+	t["grip"] = 0.0
+	t["faith_base"] = 0.8 if t["s"].get("capital", false) else 0.55
+	preached.erase(t["s"]["id"])
+
+
+## How many towns are the tree's: {sworn, taken}.
+func ruled() -> Vector2i:
+	var n := Vector2i.ZERO
+	for id in towns:
+		match towns[id]["rule"]:
+			"sworn":
+				n.x += 1
+			"taken":
+				n.y += 1
+	return n
 
 
 ## Each morning: fond towns leave offerings; once the church is at war, frightened devout towns
@@ -100,13 +189,24 @@ func _new_day() -> void:
 	var backers := PackedStringArray()
 	for id in towns:
 		var t: Dictionary = towns[id]
-		if t["love"] >= OFFER_LOVE and t["food"] >= 0.3:
-			var size := 1.0 + log(maxf(float(t["s"]["people"]), 1.0)) / log(10.0)
-			var k: float = size * t["love"] * mult
+		var size := 1.0 + log(maxf(float(t["s"]["people"]), 1.0)) / log(10.0)
+		var k := 0.0
+		match t["rule"]:
+			"sworn":
+				if t["food"] >= 0.2:
+					k = size * TITHE * mult
+			"taken":
+				if t["food"] >= 0.1:
+					k = size * TRIBUTE
+					t["food"] = maxf(float(t["food"]) - 0.05, 0.0)
+			_:
+				if t["love"] >= OFFER_LOVE and t["food"] >= 0.3:
+					k = size * float(t["love"]) * mult
+		if k > 0.0:
 			got += Vector3(OFFER_WATER, OFFER_NUTRIENTS, OFFER_ENERGY) * k
 			t["offerings"] += 1
 			givers.append(t["s"]["name"])
-		if t["fear"] >= CALL_FEAR and t["faith"] >= CALL_FAITH:
+		if t["rule"] != "sworn" and t["fear"] >= CALL_FEAR and t["faith"] >= CALL_FAITH:
 			backers.append(t["s"]["name"])
 	if not givers.is_empty():
 		tree.water = minf(tree.water + got.x, tree.water_cap())
@@ -197,7 +297,8 @@ func _find(id: String, x: float, z: float) -> Dictionary:
 func _new_record(s: Dictionary) -> Dictionary:
 	var base := 0.8 if s.get("capital", false) else 0.55
 	return {"s": s, "love": 0.2, "fear": 0.1, "faith": base, "faith_base": base, "food": FOOD_REST,
-		"roots": 0.0, "fields": 0.0, "offerings": 0, "met": _main.sim_time, "cells": {}}
+		"roots": 0.0, "fields": 0.0, "offerings": 0, "met": _main.sim_time, "cells": {},
+		"rule": "", "sway": 0.0, "grip": 0.0, "since": 0.0}
 
 
 ## Meters of root in the town's land: x all of it, y only inside the town's own fields.
@@ -268,7 +369,16 @@ static func mood_words(t: Dictionary) -> String:
 	var love: float = t["love"]
 	var fear: float = t["fear"]
 	var feel := "curious about you"
-	if fear >= 0.7:
+	var rule: String = t.get("rule", "")
+	if rule == "sworn":
+		feel = "sworn to you"
+	elif rule == "taken":
+		feel = "held by fear of you" if fear >= 0.5 else "held by you, and less afraid each day"
+	elif float(t.get("sway", 0.0)) > 0.05:
+		feel = "coming round to you"
+	elif float(t.get("grip", 0.0)) > 0.05:
+		feel = "close to giving in to you"
+	elif fear >= 0.7:
 		feel = "terrified of you"
 	elif fear >= 0.45:
 		feel = "afraid of you"
@@ -294,6 +404,8 @@ static func mood_words(t: Dictionary) -> String:
 
 ## Which way a town's talk about the tree leans: fond, afraid, hungry or "" (no strong feeling).
 static func talk_mood(t: Dictionary) -> String:
+	if t.get("rule", "") != "":
+		return t["rule"]
 	if t["food"] < 0.35 and float(t.get("fields", 0.0)) > 0.0:
 		return "hungry"
 	if t["fear"] >= 0.45:
@@ -311,12 +423,14 @@ func to_dict() -> Dictionary:
 		var t: Dictionary = towns[id]
 		var p: Vector2 = t["s"]["pos"]
 		out[id] = {"pos": [p.x, p.y], "love": t["love"], "fear": t["fear"], "faith": t["faith"], "food": t["food"],
-			"offerings": t["offerings"], "met": t["met"]}
+			"offerings": t["offerings"], "met": t["met"], "rule": t["rule"], "sway": t["sway"], "grip": t["grip"],
+			"faith_base": t["faith_base"], "since": t["since"]}
 	return out
 
 
 func from_dict(d: Dictionary) -> void:
 	towns.clear()
+	preached.clear()
 	_rescan = true  # Root cells are matched to towns again on the next update.
 	_day = int(_main.sim_time / _main.DAY_LENGTH)
 	for id in d:
@@ -325,7 +439,10 @@ func from_dict(d: Dictionary) -> void:
 		if s.is_empty():
 			continue
 		var t := _new_record(s)
-		for k in ["love", "fear", "faith", "food", "met"]:
+		for k in ["love", "fear", "faith", "food", "met", "sway", "grip", "faith_base", "since"]:
 			t[k] = float(e.get(k, t[k]))
 		t["offerings"] = int(e.get("offerings", 0))
+		t["rule"] = String(e.get("rule", ""))
+		if t["rule"] == "sworn":
+			preached[id] = true  # Not told again after loading.
 		towns[id] = t

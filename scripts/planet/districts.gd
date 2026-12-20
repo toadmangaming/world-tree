@@ -574,6 +574,9 @@ func totals(di: int, town: Dictionary, church_active: bool, day: int) -> Diction
 	var out := {"people": d["people"], "food": clampf(food + float(d["food"]), 0.0, 1.0),
 		"faith": clampf(faith + float(d["faith"]), 0.0, 1.0),
 		"trade": clampf(float(d["trade"]) + (0.15 if posmod(day + hash(d["name"]), 7) == 0 else 0.0), 0.0, 1.0)}
+	out["rule"] = town.get("rule", "")
+	out["sway"] = town.get("sway", 0.0)
+	out["grip"] = town.get("grip", 0.0)
 	if love < 0.0:
 		out["love"] = -1.0
 		out["fear"] = 0.0
@@ -597,7 +600,8 @@ func summary(di: int, tot: Dictionary) -> String:
 	var fear: float = tot["fear"]
 	var feel := "has never heard of you"
 	if love >= 0.0:
-		feel = TownLife.mood_words({"love": love, "fear": fear, "faith": 0.5, "food": 1.0}).get_slice(",", 0)
+		feel = TownLife.mood_words({"love": love, "fear": fear, "faith": 0.5, "food": 1.0, "rule": tot.get("rule", ""),
+			"sway": tot.get("sway", 0.0), "grip": tot.get("grip", 0.0)}).get_slice(",", 0)
 	var name: String = d["name"]
 	if d["kind"] == VILLAGE:
 		return "%s: about %s people, %s. %s." % [name, _thousands(tot["people"]), ", ".join(bits), _cap(feel)]

@@ -102,6 +102,20 @@ const LINES := {
 		"I saw a rat as big as a cat. Bigger. As big as a dog!",
 		"When I'm grown I'll be a knight and never wash.",
 	],
+	"sworn": [
+		"We swore to the tree at the market cross. The priest wouldn't come out of the church.",
+		"There's a root up through the floor of the tithe barn now. We leave the best sheaf beside it.",
+		"My mother still says her prayers. She just says them facing the roots these days.",
+		"The archbishop's men came preaching again. We gave them bread and sent them home.",
+		"Since we swore, the wells are full and the barley stands up straight.",
+	],
+	"taken": [
+		"Half the harvest goes to the roots now. Nobody voted for that.",
+		"Keep your head down and your voice low. The roots hear everything.",
+		"They say if we pay on time it leaves the children alone.",
+		"One day we'll take torches to those roots. Not today. But one day.",
+		"The reeve counts out the tribute every dawn and won't look anyone in the eye.",
+	],
 	"ward_market": [
 		"Get here before the bell or the good stalls are gone.",
 		"Three fishwives on one corner. You can hear them from the walls.",
