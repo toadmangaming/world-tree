@@ -181,6 +181,10 @@ func build_buffers(key: Vector2i) -> Array:
 	var climate := _heights.climate_at(cx, cz, ch)
 	var pieces := _heights.rivers.pieces_in(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
 	var towns := _heights.settlements.in_rect(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
+	var road_grid := {}
+	var far_corner := Vector2(maxf(absf(key.x * TILE), absf((key.x + 1) * TILE)), maxf(absf(key.y * TILE), absf((key.y + 1) * TILE)))
+	if far_corner.length() > Roads.HOME_KEEP:  # Roads never come this close to home; skip the lookup.
+		road_grid = _heights.roads.clearance(Rect2(key.x * TILE, key.y * TILE, TILE, TILE), 3.0)
 	for i in tries:
 		var x := (key.x + rng.randf()) * TILE
 		var z := (key.y + rng.randf()) * TILE
@@ -189,6 +193,8 @@ func build_buffers(key: Vector2i) -> Array:
 		if d < WorldHeight.VALLEY_KEEP:
 			continue
 		if not towns.is_empty() and _cleared(towns, x, z):
+			continue
+		if not road_grid.is_empty() and Roads.is_on_road(road_grid, x, z):
 			continue
 		# Thick forest hugs the valley, then breaks into patches with meadows between.
 		var patch := smoothstep(0.0, 0.25, _mask.get_noise_2d(x, z) + 0.05)

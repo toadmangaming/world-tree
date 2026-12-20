@@ -70,6 +70,7 @@ func _process(_delta: float) -> bool:
 			FogShading.set_window(Vector2(-1e7, -1e7), 2e7)  # The white map covers the whole planet.
 		_main.forest.finish_now(cam_world)
 		_main.towns.finish_now(cam_world)
+		_main.road_view.finish_now(cam_world)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1
@@ -102,6 +103,17 @@ func _town_shots() -> Array:
 		var p := Vector3(s["pos"].x, 0, s["pos"].y)
 		shots.append(["town_%s_high" % key, p, maxf(float(s["core"]) * 3.0, 250.0)])
 		shots.append(["town_%s_close" % key, p + Vector3(15, 0, 10), 60.0])
+		# Where its first road leaves its own streets, and out in the country.
+		var links: Array = _main.terrain.heights.roads.links_of(s)
+		if not links.is_empty():
+			var path: PackedVector2Array = links[0][1]
+			var ext := Roads.plan_extent(s)
+			for q in path:
+				if q.distance_to(s["pos"]) >= ext:
+					shots.append(["road_%s_join" % key, Vector3(q.x, 0, q.y), 90.0])
+					break
+			var m := path[path.size() / 2]
+			shots.append(["road_%s_country" % key, Vector3(m.x, 0, m.y), 350.0])
 	return shots
 
 

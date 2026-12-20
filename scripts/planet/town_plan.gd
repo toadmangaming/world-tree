@@ -83,15 +83,17 @@ func _build(s: Dictionary, heights: WorldHeight) -> void:
 func _plan_hamlet(s: Dictionary) -> void:
 	var core: float = s["core"]
 	var dir := Vector2.from_angle(_rng.randf() * TAU)
-	var lane := _wander_line(-dir * (core + 120.0), dir, (core + 120.0) * 2.0, 20.0, 0.12)
+	var through := _through_line(s, core + 120.0, dir, 20.0, 0.12)
+	var lane: PackedVector2Array = through[0]
+	var mid: float = through[1]
+	dir = through[2]
 	_add_street(lane, 3.0, 0)
 	var homes := maxi(int(people / 4.5), 3)
 	var placed := 0
 	for i in homes * 6:
 		if placed >= homes:
 			break
-		var t := _rng.randf_range(0.5 - core / (lane_length(lane) + 1.0), 0.5 + core / (lane_length(lane) + 1.0))
-		var at := _point_at(lane, t * lane_length(lane))
+		var at := _point_at(lane, mid + _rng.randf_range(-core, core))
 		var side := 1.0 if _rng.randf() < 0.5 else -1.0
 		var n := Vector2(-at[1].y, at[1].x) * side
 		var id := TownKit.pick(TownKit.LONGHOUSE if _rng.randf() < 0.6 else TownKit.COTTAGE, _rng)
@@ -108,9 +110,11 @@ func _plan_village(s: Dictionary) -> void:
 	var core: float = s["core"]
 	var reach: float = s["radius"]
 	var dir := Vector2.from_angle(_rng.randf() * TAU)
-	var road := _wander_line(-dir * (reach + 80.0), dir, (reach + 80.0) * 2.0, 25.0, 0.08)
+	var through := _through_line(s, reach + 80.0, dir, 25.0, 0.08)
+	var road: PackedVector2Array = through[0]
+	var mid: float = through[1]
+	dir = through[2]
 	_add_street(road, 4.0, 0)
-	var mid := lane_length(road) * 0.5
 	var green := _rng.randf() < 0.4
 	var homes := maxi(int(people / 4.5), 6)
 	var placed := 0
@@ -168,17 +172,46 @@ func _plan_town(s: Dictionary) -> void:
 	var wobble := [_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf_range(0.03, 0.07), _rng.randf_range(0.02, 0.05)]
 	_wobble = wobble
 	# Main roads out from the market place.
+	# The roads to other places come in as main streets (the same paths RoadStreamer draws outside);
+	# more are added in the widest gaps until the town has its usual number.
 	var n_roads := 6 if city else (5 if people > 2500 else 4)
-	var a0 := _rng.randf() * TAU
-	var road_angles := []
-	for i in n_roads:
-		road_angles.append(a0 + TAU * i / n_roads + _rng.randf_range(-0.22, 0.22))
 	var mains := []
-	for a: float in road_angles:
-		var dir := Vector2.from_angle(a)
-		var road := _wander_line(dir * square_r * 0.6, dir, reach * 1.05, 30.0, 0.1)
-		mains.append(road)
-		_add_street(road, 8.0 if city else 6.5, 1)
+	var road_angles := []
+	for line in _link_lines(s, Roads.plan_extent(s)):
+		var sub := _sub_line(line, square_r * 0.6, INF)
+		if sub.size() >= 2:
+			mains.append(sub)
+			road_angles.append(fposmod(sub[sub.size() - 1].angle(), TAU))
+	if road_angles.is_empty():
+		road_angles.append(_rng.randf() * TAU)
+		mains.append(_wander_line(Vector2.from_angle(road_angles[0]) * square_r * 0.6, Vector2.from_angle(road_angles[0]),
+			reach * 1.05, 30.0, 0.1))
+	while road_angles.size() < n_roads:
+		var sorted := road_angles.duplicate()
+		sorted.sort()
+		var best_gap := -1.0
+		var best_a := 0.0
+		for i in sorted.size():
+			var a: float = sorted[i]
+			var b: float = sorted[(i + 1) % sorted.size()] + (TAU if i == sorted.size() - 1 else 0.0)
+			if b - a > best_gap:
+				best_gap = b - a
+				best_a = (a + b) * 0.5 + _rng.randf_range(-0.12, 0.12) * (b - a)
+		var dir := Vector2.from_angle(best_a)
+		road_angles.append(fposmod(best_a, TAU))
+		mains.append(_wander_line(dir * square_r * 0.6, dir, reach * 1.05, 30.0, 0.1))
+	n_roads = road_angles.size()
+	var a0: float = road_angles[0]
+	# Cobbled inside the walls (or the built-up core), packed earth beyond, like the country roads.
+	for road in mains:
+		var inner := _sub_line(road, 0.0, R - (road[0] as Vector2).length())
+		var outer := _sub_line(road, R - (road[0] as Vector2).length(), INF)
+		if inner.size() >= 2:
+			_add_street(inner, 8.0 if city else 6.5, 1)
+		if outer.size() >= 2:
+			_add_street(outer, 8.0 if city else 6.5, 0)
+	# Sorted round the circle, for the gaps between them below.
+	road_angles.sort()
 	squares.append([Vector2.ZERO, square_r, 1])
 	_block_box(Vector2.ZERO, Vector2.RIGHT, Vector2(square_r, square_r) * 0.92, BOX_SQUARE)
 	# Ring streets inside the walls (radii only for now: landmarks claim their ground first).
@@ -643,6 +676,51 @@ static func _overlap(ca: Vector2, ua: Vector2, ha: Vector2, cb: Vector2, ub: Vec
 # --- Lines ----------------------------------------------------------------------------------------
 
 ## A road that starts at `from`, heads along `dir` for `length` meters and wanders a little.
+## The roads this place's plan draws itself (Roads.through), in local coordinates from the centre
+## out to `extent` meters away.
+func _link_lines(s: Dictionary, extent: float) -> Array:
+	var out := []
+	if _heights == null or _heights.roads == null:
+		return out
+	for l in _heights.roads.through(s):
+		var path: PackedVector2Array = l[1]
+		var local := PackedVector2Array()
+		for i in path.size():
+			var q := path[i] - center
+			if q.length() >= extent:
+				if i > 0:
+					var prev := local[local.size() - 1]
+					var t := (extent - prev.length()) / maxf(q.length() - prev.length(), 0.001)
+					local.append(prev.lerp(q, clampf(t, 0.0, 1.0)))
+				break
+			local.append(q)
+		if local.size() >= 2:
+			out.append(local)
+	return out
+
+
+## The street a hamlet or village grows along: in along its first road, out along its second (or
+## straight on when it has only one road, or a wandering lane with none). Returns [line, distance
+## along it to the centre, direction of the first road].
+func _through_line(s: Dictionary, extent: float, dir: Vector2, step: float, bend: float) -> Array:
+	var lines := _link_lines(s, extent)
+	if lines.is_empty():
+		return [_wander_line(-dir * extent, dir, extent * 2.0, step, bend), extent, dir]
+	var first: PackedVector2Array = lines[0]
+	var out_dir := first[first.size() - 1].normalized()
+	var line := first.duplicate()
+	line.reverse()
+	var mid := lane_length(line)
+	var second: PackedVector2Array
+	if lines.size() > 1:
+		second = lines[1]
+	else:
+		second = _wander_line(Vector2.ZERO, -out_dir, extent, step, bend)
+	for i in range(1, second.size()):
+		line.append(second[i])
+	return [line, mid, -out_dir]
+
+
 func _wander_line(from: Vector2, dir: Vector2, length: float, step: float, bend: float) -> PackedVector2Array:
 	var pts := PackedVector2Array([from])
 	var p := from

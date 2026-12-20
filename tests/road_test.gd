@@ -1,0 +1,143 @@
+extends SceneTree
+## Headless check of the roads between settlements: most places get a road, paths are the same from
+## both ends, no road runs into the sea or the home valley, the capital's main streets meet its roads
+## exactly, and roads stream in around the camera.
+## Run: godot --headless --path . --script res://tests/road_test.gd [-- <map.png>]
+
+var _main: Node
+var _fails := 0
+
+
+func _initialize() -> void:
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
+
+
+func _check(ok: bool, what: String) -> void:
+	print("%s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		_fails += 1
+
+
+func _process(_delta: float) -> bool:
+	if _main.tree == null:
+		return false
+	_main.process_mode = Node.PROCESS_MODE_DISABLED
+	var heights: WorldHeight = _main.terrain.heights
+	var roads: Roads = heights.roads
+	var cap: Dictionary = heights.settlements.capital
+	var cp: Vector2 = cap["pos"]
+
+	var t0 := Time.get_ticks_msec()
+	var cap_links := roads.links_of(cap)
+	print("capital %s: %d roads (%d ms)" % [cap["name"], cap_links.size(), Time.get_ticks_msec() - t0])
+	_check(cap_links.size() >= 3, "the capital has at least 3 roads")
+
+	# Every place within 40 km of the capital.
+	var area := Rect2(cp - Vector2(40000, 40000), Vector2(80000, 80000))
+	t0 = Time.get_ticks_msec()
+	var places := heights.settlements.in_rect(area)
+	var linked := 0
+	var by_tier := [0, 0, 0, 0]
+	var linked_tier := [0, 0, 0, 0]
+	for s in places:
+		by_tier[s["tier"]] += 1
+		if not roads.links_of(s).is_empty():
+			linked += 1
+			linked_tier[s["tier"]] += 1
+	print("places %d, with a road %d (by tier %s of %s), %d ms" % [places.size(), linked, linked_tier, by_tier,
+		Time.get_ticks_msec() - t0])
+	_check(linked >= places.size() * 0.85, "at least 85% of places have a road")
+	_check(linked_tier[Settlements.TOWN] == by_tier[Settlements.TOWN], "every town has a road")
+
+	t0 = Time.get_ticks_msec()
+	var all := roads.in_rect(area)
+	print("roads in the area: %d (%d ms)" % [all.size(), Time.get_ticks_msec() - t0])
+	var wet := 0
+	var home := 0
+	var asym := 0
+	var km := 0.0
+	for r in all:
+		var path: PackedVector2Array = r[2]
+		var back := roads.path_between(r[1], r[0])
+		if back.size() != path.size() or not back[0].is_equal_approx(path[path.size() - 1]):
+			asym += 1
+		for i in path.size():
+			var q := path[i]
+			if i > 0:
+				km += q.distance_to(path[i - 1]) / 1000.0
+			if q.length() < Roads.HOME_KEEP:
+				home += 1
+			if i % 4 == 0 and heights.height_at(q.x, q.y) < heights.water_level:
+				wet += 1
+	print("%.0f km of road" % km)
+	_check(asym == 0, "each road is the same path from both ends (%d differ)" % asym)
+	_check(wet == 0, "no road runs into water (%d points)" % wet)
+	_check(home == 0, "no road comes near the home valley (%d points)" % home)
+
+	# The capital's main streets end exactly where its roads go on.
+	var plan := TownPlan.make(cap, heights)
+	var extent := Roads.plan_extent(cap)
+	var joined := 0
+	var through := roads.through(cap)
+	for l in through:
+		var path: PackedVector2Array = l[1]
+		var expect := Vector2.INF
+		for i in range(1, path.size()):
+			if path[i].distance_to(cp) >= extent:
+				var a := path[i - 1]
+				var t := (extent - a.distance_to(cp)) / maxf(path[i].distance_to(cp) - a.distance_to(cp), 0.001)
+				expect = a.lerp(path[i], t) - cp
+				break
+		for st in plan.streets:
+			var line: PackedVector2Array = st[0]
+			if line[line.size() - 1].distance_to(expect) < 1.0:
+				joined += 1
+				break
+	_check(joined == through.size(), "all %d of the capital's through roads meet its main streets (%d do)" % [through.size(), joined])
+
+	# Streaming near the capital.
+	var rv: RoadStreamer = _main.road_view
+	var at := Vector3(cp.x + 2500.0, 0.0, cp.y)
+	t0 = Time.get_ticks_msec()
+	rv.finish_now(at)
+	print("road squares drawn near the capital: %d of %d (%d ms)" % [rv.drawn_count(), rv.stats["tiles"],
+		Time.get_ticks_msec() - t0])
+	_check(rv.drawn_count() >= 3, "roads are drawn around the capital")
+	rv.finish_now(at + Vector3(80000, 0, 0))
+	_check(rv.stats["tiles"] < 60, "old squares are dropped after moving away")
+
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		_map(args[0], area, places, all, heights)
+
+	print("RESULT: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	return true
+
+
+func _map(file: String, area: Rect2, places: Array, all: Array, heights: WorldHeight) -> void:
+	var n := 800
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var k := n / area.size.x
+	for y in n:
+		for x in n:
+			var w := area.position + Vector2(x, y) / k
+			img.set_pixel(x, y, Color(0.12, 0.25, 0.45) if heights.height_at(w.x, w.y) < heights.water_level
+				else Color(0.30, 0.42, 0.24))
+	for r in all:
+		var path: PackedVector2Array = r[2]
+		var col: Color = [Color(0.8, 0.7, 0.5), Color(0.9, 0.8, 0.55), Color(1, 0.9, 0.6), Color(1, 1, 0.8)][mini(r[0]["tier"], r[1]["tier"])]
+		for q in path:
+			var p := (q - area.position) * k
+			if p.x >= 0 and p.y >= 0 and p.x < n and p.y < n:
+				img.set_pixel(int(p.x), int(p.y), col)
+	for s in places:
+		var p: Vector2 = (s["pos"] - area.position) * k
+		var r: int = [1, 2, 4, 7][s["tier"]]
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var px := int(p.x) + dx
+				var py := int(p.y) + dy
+				if dx * dx + dy * dy <= r * r and px >= 0 and py >= 0 and px < n and py < n:
+					img.set_pixel(px, py, Color(0.9, 0.3, 0.25))
+	img.save_png(file)
