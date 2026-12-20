@@ -62,6 +62,28 @@ const LINES := {
 		"The last lot came home soaked through and shaking. None of them would say what they saw.",
 		"Anyone caught leaving bread for the tree goes on the fire with it. That's what the priests say.",
 	],
+	"met": [
+		"There's roots coming up in the barley that never came from any hedge. Thick as your arm.",
+		"Old {name} says the roots in the east field are warm to the touch. I'm not putting my hand on one.",
+		"Folk say it's one tree, far off, and those are all its roots. One tree!",
+	],
+	"fond": [
+		"I left a loaf by the big root this morning. My mother did the same for the old spirits.",
+		"Since the roots came, the well's never run dry. Say what the priest likes.",
+		"The tree gave us fruit when the harvest failed. I'll not hear a word against it.",
+		"My little one sings to the roots on the way to the field. I don't stop her.",
+	],
+	"afraid": [
+		"The ground heaved under the mill last week. The roots did it. I saw them move.",
+		"I don't let the children past the last house now. Not with those roots out there.",
+		"The priest says the tree wants our souls. After what I saw, I believe him.",
+		"Lock the door tonight. And the shutters.",
+	],
+	"hungry": [
+		"The roots drink the fields dry. The barley's half what it was.",
+		"We'll be eating bark by spring at this rate. That tree's bark, if anyone's brave enough.",
+		"Every ditch is full of roots, and every pot is empty.",
+	],
 	"road": [
 		"They say the bridge past {from} washed out last spring. Let's hope they fixed it.",
 		"Keep walking. We sleep in {to} tonight or we sleep in a ditch.",
@@ -133,6 +155,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "night"
 	if ctx.get("crusade", false) and rng.randf() < 0.35:
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
+	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:
+		return ctx["mood"]  # Roots are in their fields: how the town feels about the tree.
 	if ctx.has("to"):  # On the road.
 		if person["job"] == "carter" and rng.randf() < 0.5:
 			return "cart"

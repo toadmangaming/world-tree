@@ -36,6 +36,7 @@ const SPACING := 1.7
 var active := false  ## The church has seen the roots in its city.
 var crusades := 0  ## Crusades sent so far.
 var next_crusade := 0.0  ## Game time the next crusade sets out.
+var recruits := 0  ## Extra zealots frightened towns have sent for the next crusade (TownLife).
 var bands: Array = []  ## Each a Band.
 
 var _main
@@ -45,6 +46,7 @@ var _check := 0.0
 var _cleanse_clock := 0.0
 var _log := 0
 var _resets := -1
+var _reloads := -1
 var _route_task := -1
 var _route := PackedVector2Array()  ## Capital to trunk, along the roads (built on a worker).
 var _route_from := ""  ## The last town a crusade passes before the valley.
@@ -225,7 +227,8 @@ func _send_crusade() -> void:
 	b.kind = "crusade"
 	b.route = _route
 	b.cum = Crowds._running(_route)
-	b.fear.resize(mini(CRUSADE_SIZE + 2 * crusades, 14))
+	b.fear.resize(mini(CRUSADE_SIZE + 2 * crusades, 14) + recruits)
+	recruits = 0
 	bands.append(b)
 	crusades += 1
 	next_crusade = _main.sim_time + CRUSADE_EVERY
@@ -278,14 +281,20 @@ func _roots_in_city() -> bool:
 	var c: Vector2 = _capital["pos"]
 	var r: float = float(_capital["radius"])
 	var soil: Soil = _main.soil
-	if roots.resets != _resets or roots.grow_log.size() < _log:
+	if _resets == -1 or roots.reloads != _reloads:
+		# First look (a new game or a loaded save): every root cell.
 		_resets = roots.resets
+		_reloads = roots.reloads
 		_log = roots.grow_log.size()
 		for id: int in roots.cell_lengths:
 			var p := soil.cell_center(id)
 			if Vector2(p.x, p.z).distance_to(c) < r:
 				return true
 		return false
+	if roots.resets != _resets or roots.grow_log.size() < _log:
+		# Cut or died back: nothing new reached the city except what grew since.
+		_resets = roots.resets
+		_log = 0
 	var log := roots.grow_log
 	for li in range(_log, log.size()):
 		var p := soil.cell_center(log[li])
@@ -552,13 +561,15 @@ static func _flame_material() -> StandardMaterial3D:
 # --- Saving ----------------------------------------------------------------------------------------
 
 func to_dict() -> Dictionary:
-	return {"active": active, "crusades": crusades, "next": next_crusade - _main.sim_time}
+	return {"active": active, "crusades": crusades, "next": next_crusade - _main.sim_time, "recruits": recruits}
 
 
 func from_dict(d: Dictionary) -> void:
 	active = bool(d.get("active", false))
 	crusades = int(d.get("crusades", 0))
+	recruits = int(d.get("recruits", 0))
 	next_crusade = _main.sim_time + float(d.get("next", FIRST_CRUSADE))
 	bands.clear()
+	_resets = -1  # Look at every root again.
 	if active:
 		_start_route()

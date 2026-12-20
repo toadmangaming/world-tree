@@ -232,6 +232,8 @@ func strike(at: Vector3) -> int:
 	var n: int = _main.village.lightning(at, 20.0 if ball else 10.0)
 	if _main.church != null:
 		_main.church.lightning(at, 20.0 if ball else 10.0)
+	if _main.town_life != null:
+		_main.town_life.lightning(at)
 	_enrich_soil(at, 3.0, 9.0 if ball else 3.0)
 	_flash_bolt(at)
 	var gain := 0.0

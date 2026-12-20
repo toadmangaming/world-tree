@@ -239,6 +239,8 @@ func show_stranger(info: Dictionary) -> void:
 	lines.append("[b][font_size=20]%s[/font_size][/b]" % info["name"])
 	lines.append(String(info["job"]).capitalize())
 	lines.append("Doing: %s" % info["doing"])
+	if info.has("town_mood"):
+		lines.append("[color=#c8b8f0]%s[/color]" % info["town_mood"])
 	lines.append("")
 	lines.append("[b]Overheard[/b]")
 	var heard: PackedStringArray = info["lines"]

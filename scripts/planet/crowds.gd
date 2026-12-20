@@ -456,6 +456,9 @@ func describe(t: float, hour: float) -> Dictionary:
 	var ctx := selected_ctx.duplicate()
 	if _main != null and _main.church != null and _main.church.active:
 		ctx["crusade"] = true
+	var town: Dictionary = _main.town_life.by_name(ctx["town"]) if _main != null and _main.town_life != null else {}
+	if not town.is_empty():
+		ctx["mood"] = TownLife.talk_mood(town)
 	var on_road := ctx.has("to")
 	var person := StrangerTalk.who(selected, on_road, ctx.get("cart", false))
 	var doing := ""
@@ -467,6 +470,8 @@ func describe(t: float, hour: float) -> Dictionary:
 		doing = "out in the streets of %s" % ctx["town"]
 	person["doing"] = doing
 	person["lines"] = StrangerTalk.overheard(selected, person, ctx, t, hour)
+	if not town.is_empty():
+		person["town_mood"] = "%s is %s." % [ctx["town"], TownLife.mood_words(town)]
 	return person
 
 

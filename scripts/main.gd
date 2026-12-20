@@ -83,6 +83,7 @@ var _follow := false
 var _biome_check := 0.0
 var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
+var town_life: TownLife  ## How the generated towns feel about the tree.
 var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
 
 
@@ -159,6 +160,11 @@ func _ready() -> void:
 		_sight_signature = ""
 		rebuild_perception()
 		evolution.refresh())
+
+	town_life = TownLife.new()
+	add_child(town_life)
+	town_life.setup(self)
+	town_life.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
 	evolution = Evolution.new()
 	add_child(evolution)
@@ -255,6 +261,7 @@ func sim_step(delta: float) -> void:
 	village.sim_step(delta, sim_time, hour(), raining)
 	hazards.sim_step(delta, daylight(), raining)
 	church.sim_step(delta)
+	town_life.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
 	if tree.broken:
@@ -643,7 +650,7 @@ func use_power(power: String) -> bool:
 		return false
 	match power:
 		"fruit":
-			if not village.knows_tree:
+			if not village.knows_tree and town_life.towns.is_empty():
 				hud.add_message("No one knows about you yet to come for your fruit")
 				return false
 			if tree.height < 2.0:
@@ -655,8 +662,12 @@ func use_power(power: String) -> bool:
 				return false
 			tree.energy -= fc.x
 			tree.water -= fc.y
-			village.bear_fruit()
-			hud.add_message("Your branches hang heavy with fruit. Thornwick eats well.")
+			if village.knows_tree:
+				village.bear_fruit()
+			var fed := town_life.felt("fruit")
+			if village.knows_tree:
+				fed.insert(0, WorldLayout.VILLAGE_NAME)
+			hud.add_message("Your branches hang heavy with fruit. %s %s well." % [TownLife._names(fed), "eats" if fed.size() == 1 else "eat"])
 		"heal":
 			if village.selected < 0:
 				hud.add_message("Click a person first, then press 2 to heal them")
@@ -674,6 +685,7 @@ func use_power(power: String) -> bool:
 				return false
 			tree.energy -= WRITHE_COST
 			var n := village.writhe()
+			town_life.felt("writhe")
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
 			if z > 0:
 				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)
@@ -690,6 +702,9 @@ func use_power(power: String) -> bool:
 				return false
 			tree.energy -= rain_call_cost()
 			_rain_left = RAIN_DURATION * 1.5
+			var wet := town_life.felt("rain")
+			if not wet.is_empty():
+				hud.add_message("Rain falls on the fields of %s." % TownLife._names(wet))
 			hud.add_message("You drink in the sky. Clouds gather and rain falls.")
 		"bloom":
 			if not tree.skills.has("bloom"):
@@ -701,6 +716,7 @@ func use_power(power: String) -> bool:
 			tree.energy -= BLOOM_COST
 			tree_visual.bloom()
 			var moved := village.bloom()
+			town_life.felt("bloom")
 			hud.add_message("You burst into blossom. %d people are filled with awe." % moved if moved > 0 \
 				else "You burst into blossom, though no one was near to see it.")
 		"whisper":

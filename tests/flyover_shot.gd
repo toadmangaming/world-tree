@@ -49,6 +49,8 @@ func _process(_delta: float) -> bool:
 			_shots = _town_shots()
 		if "church" in OS.get_cmdline_user_args():
 			_shots = _church_shots()
+		if "moods" in OS.get_cmdline_user_args():
+			_shots = _mood_shots()
 		if "far" in OS.get_cmdline_user_args():
 			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
@@ -104,6 +106,32 @@ func _process(_delta: float) -> bool:
 	print("saved %s: %d chunks" % [shot[0], _main.terrain.stats["chunks"]])
 	_shots.pop_front()
 	return _shots.is_empty()
+
+
+## Roots reach the nearest town, which grows fond of the tree; then listen to one of its folk.
+func _mood_shots() -> Array:
+	var st: Settlements = _main.terrain.heights.settlements
+	var town := {}
+	for s in st.near(0, 0, 9000.0):
+		if not s.get("capital", false) and s["tier"] >= Settlements.VILLAGE:
+			town = s
+			break
+	var c: Vector2 = town["pos"]
+	var roots: RootNetwork = _main.roots
+	var pts := PackedVector3Array([roots.points[0]])
+	var parents := PackedInt32Array([-1])
+	var link := int(c.length() / 50.0)
+	for k in range(1, link + 1):
+		var q := c * (float(k) / link)
+		pts.append(Vector3(q.x, _main.terrain.height_at(q.x, q.y), q.y))
+		parents.append(k - 1)
+	roots.load_points(pts, parents)
+	_main.town_life.sim_step(TownLife.CHECK_EVERY)
+	for i in 6:
+		_main.town_life.felt("bloom")
+	_main.town_life.felt("fruit")
+	var p := Vector3(c.x, 0, c.y)
+	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0]]
 
 
 ## A grown tree with one crusade burning its trunk and another coming down the valley road.

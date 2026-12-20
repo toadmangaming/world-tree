@@ -25,6 +25,8 @@ var version := 0  ## Goes up whenever the network (and so cell_lengths) changes.
 ## roots are taken away or replaced (loading, dying back, fire), when the log starts again empty.
 var grow_log := PackedInt64Array()
 var resets := 0
+var reloads := 0  ## Goes up when the roots are replaced from outside (a save loads), not when cut.
+var _cutting := false
 const GROW_LOG_MAX := 200000
 var total_length := 0.0
 
@@ -174,7 +176,9 @@ func die_back(fraction: float, keep: Array, keep_radius: float = 1.5) -> float:
 		new_points.append(points[i])
 		new_leftovers.append(leftovers[i])
 		new_parents.append(-1 if parents[i] < 0 else remap[parents[i]])
+	_cutting = true
 	load_points(new_points, new_parents, new_leftovers)
+	_cutting = false
 	return lost
 
 
@@ -219,13 +223,17 @@ func cut_area(center: Vector3, radius: float, keep: Array, keep_radius: float = 
 		new_points.append(points[i])
 		new_leftovers.append(leftovers[i])
 		new_parents.append(-1 if parents[i] < 0 else remap[parents[i]])
+	_cutting = true
 	load_points(new_points, new_parents, new_leftovers)
+	_cutting = false
 	return lost
 
 
 ## Replaces the whole network, for loading a save. Without leftovers the points count as exact.
 func load_points(new_points: PackedVector3Array, new_parents: PackedInt32Array,
 		new_leftovers := PackedVector2Array()) -> void:
+	if not _cutting:
+		reloads += 1
 	points = new_points
 	leftovers = new_leftovers
 	leftovers.resize(points.size())
