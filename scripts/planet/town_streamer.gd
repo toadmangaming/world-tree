@@ -247,25 +247,11 @@ static func _ground_arrays(plan: TownPlan, heights: WorldHeight, bridge_kit: Mes
 		var bridges := Bridges.find(heights, world)
 		for br in bridges:
 			Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], st[1], st[1] >= Roads.WIDTH[Settlements.TOWN], plan.center)
-		for i in line.size() - 1:
-			var a := line[i]
-			var b := line[i + 1]
-			var d := (b - a)
-			var length := d.length()
-			if length < 0.01:
-				continue
-			var side := Vector2(-d.y, d.x) / length * hw
-			var steps := maxi(int(length / 4.0), 1)
-			for j in steps:
-				var p0 := a.lerp(b, float(j) / steps)
-				var p1 := a.lerp(b, float(j + 1) / steps)
-				if not bridges.is_empty() and Bridges.covers(bridges, (p0 + p1) * 0.5 + plan.center, hw + 1.0):
-					continue  # Under the deck.
-				var q := [p0 + side, p0 - side, p1 - side, p1 + side]
-				var p := []
-				for pt: Vector2 in q:
-					p.append(Vector3(pt.x, h.call(pt) + LIFT * 3.0, pt.y))
-				kit.quad_up(p[0], p[1], p[2], p[3], col)
+		var skip := Callable()
+		if not bridges.is_empty():
+			var centre := plan.center
+			skip = func(p0: Vector2, p1: Vector2) -> bool: return Bridges.covers(bridges, (p0 + p1) * 0.5 + centre, hw + 1.0)
+		Ribbon.add(kit, line, hw, 4.0, h, LIFT * 3.0, col, Vector2.ZERO, skip)
 	return [kit.st.commit_to_arrays() if kit._count > 0 else [], kit_arrays]
 
 

@@ -153,8 +153,6 @@ static func build_tile(key: Vector2i, heights: WorldHeight) -> Array:
 	var roads := heights.roads
 	var kit := MeshKit.new()
 	var bridge_kit := MeshKit.new()
-	var ox := rect.position.x
-	var oz := rect.position.y
 	var water := heights.water_level
 	for r in roads.in_rect(rect):
 		var a: Dictionary = r[0]
@@ -173,55 +171,67 @@ static func build_tile(key: Vector2i, heights: WorldHeight) -> Array:
 			if rect.has_point(bm):
 				Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], hw * 2.0, hw * 2.0 >= Roads.WIDTH[Settlements.TOWN],
 					rect.position)
+		var skip := Callable()
+		if not bridges.is_empty():
+			skip = func(c0: Vector2, c1: Vector2) -> bool: return Bridges.covers(bridges, (c0 + c1) * 0.5, hw + 1.0)
+		# The pieces whose middles are in this square, as runs of joined points. A run is capped
+		# round where the road hands over to a settlement's streets, and mitred to meet the
+		# neighbouring square's run where it crosses into it.
+		var run := PackedVector2Array()
+		var run_before := Vector2(NAN, NAN)  ## The path point before the run's first point, to mitre it.
+		var last_i := -1  ## The last piece added to the run.
+		var cap_start := 0
 		for i in path.size() - 1:
 			var p0 := path[i]
 			var p1 := path[i + 1]
-			var mid := (p0 + p1) * 0.5
-			if not rect.has_point(mid):
-				continue  # Each piece belongs to the square its middle is in.
-			# Trim where the settlements' own streets take over.
 			var t0 := 0.0
 			var t1 := 1.0
-			for end in [[pa, ea], [pb, eb]]:
-				var c: Vector2 = end[0]
-				var e: float = end[1]
-				var d0 := p0.distance_to(c)
-				var d1 := p1.distance_to(c)
-				if d0 < e and d1 < e:
-					t1 = -1.0
-				elif d0 < e:
-					t0 = maxf(t0, (e - d0) / maxf(d1 - d0, 0.001))
-				elif d1 < e:
-					t1 = minf(t1, (d0 - e) / maxf(d0 - d1, 0.001))
+			if not rect.has_point((p0 + p1) * 0.5):
+				t1 = -1.0  # Each piece belongs to the square its middle is in.
+			else:
+				# Trim where the settlements' own streets take over.
+				for end in [[pa, ea], [pb, eb]]:
+					var c: Vector2 = end[0]
+					var e: float = end[1]
+					var d0 := p0.distance_to(c)
+					var d1 := p1.distance_to(c)
+					if d0 < e and d1 < e:
+						t1 = -1.0
+					elif d0 < e:
+						t0 = maxf(t0, (e - d0) / maxf(d1 - d0, 0.001))
+					elif d1 < e:
+						t1 = minf(t1, (d0 - e) / maxf(d0 - d1, 0.001))
 			if t1 <= t0:
+				if run.size() >= 2:
+					var after := path[last_i + 2] if last_i + 2 < path.size() else Vector2(NAN, NAN)
+					_draw_run(kit, run, run_before, after, hw, heights, water, col, rect.position, skip, cap_start, 0)
+				run = PackedVector2Array()
 				continue
-			var q0 := p0.lerp(p1, t0)
-			var q1 := p0.lerp(p1, t1)
-			# Sides at the joints follow the bend, so neighbouring pieces meet without gaps.
-			var dir := (p1 - p0).normalized()
-			var dir_in := (p0 - path[i - 1]).normalized() if i > 0 else dir
-			var dir_out := (path[i + 2] - p1).normalized() if i + 2 < path.size() else dir
-			var s_in := _perp((dir_in + dir).normalized()) * hw
-			var s_out := _perp((dir + dir_out).normalized()) * hw
-			var steps := maxi(int(ceil(q0.distance_to(q1) / STEP)), 1)
-			for j in steps:
-				var u0 := float(j) / steps
-				var u1 := float(j + 1) / steps
-				var c0 := q0.lerp(q1, u0)
-				var c1 := q0.lerp(q1, u1)
-				if not bridges.is_empty() and Bridges.covers(bridges, (c0 + c1) * 0.5, hw + 1.0):
-					continue  # Under the deck.
-				var w0 := s_in.lerp(s_out, lerpf(t0, t1, u0))
-				var w1 := s_in.lerp(s_out, lerpf(t0, t1, u1))
-				var v := []
-				for pt: Vector2 in [c0 + w0, c0 - w0, c1 - w1, c1 + w1]:
-					var y := maxf(heights.height_at(pt.x, pt.y), water + 0.05) + LIFT
-					v.append(Vector3(pt.x - ox, y, pt.y - oz))
-				kit.quad_up(v[0], v[1], v[2], v[3], col)
+			if run.is_empty():
+				run.append(p0.lerp(p1, t0))
+				run_before = path[i - 1] if t0 == 0.0 and i > 0 else Vector2(NAN, NAN)
+				cap_start = 1 if t0 > 0.0 or i == 0 else 0
+			run.append(p0.lerp(p1, t1))
+			last_i = i
+			if t1 < 1.0 or i == path.size() - 2:
+				_draw_run(kit, run, run_before, Vector2(NAN, NAN), hw, heights, water, col, rect.position, skip, cap_start, 1)
+				run = PackedVector2Array()
+		if run.size() >= 2:
+			var after := path[last_i + 2] if last_i + 2 < path.size() else Vector2(NAN, NAN)
+			_draw_run(kit, run, run_before, after, hw, heights, water, col, rect.position, skip, cap_start, 0)
 	if kit._count == 0 and bridge_kit._count == 0:
 		return []
 	return [kit.st.commit_to_arrays() if kit._count > 0 else [],
 		bridge_kit.st.commit_to_arrays() if bridge_kit._count > 0 else []]
+
+
+## Draws one run of a road (see build_tile). `before` and `after` are the path points either side
+## of it (NAN where it starts or ends at a cap), so it meets the neighbouring squares' runs exactly.
+static func _draw_run(kit: MeshKit, run: PackedVector2Array, before: Vector2, after: Vector2, hw: float,
+		heights: WorldHeight, water: float, col: Color, origin: Vector2, skip: Callable, cap_start: int,
+		cap_end: int) -> void:
+	var h := func(p: Vector2) -> float: return maxf(heights.height_at(p.x, p.y), water + 0.05)
+	Ribbon.add(kit, run, hw, STEP, h, LIFT, col, origin, skip, Vector2i(cap_start, cap_end), before, after)
 
 
 ## Bridges on the parts of `path` near `rect` that RoadStreamer draws (outside both places' own
@@ -242,7 +252,3 @@ static func _bridges(path: PackedVector2Array, rect: Rect2, heights: WorldHeight
 		elif not inside:
 			run = PackedVector2Array()
 	return out
-
-
-static func _perp(d: Vector2) -> Vector2:
-	return Vector2(-d.y, d.x)

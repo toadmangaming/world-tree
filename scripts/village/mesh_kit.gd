@@ -48,6 +48,30 @@ func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	_tri(a, c, d, color)
 
 
+## A triangle with its own normal at each corner (smooth shading), turned to face up.
+func tri_up_n(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, color: Color) -> void:
+	a = xf * a
+	b = xf * b
+	c = xf * c
+	var n := (b - a).cross(c - a)
+	if n.length_squared() < 1e-12:
+		return
+	if n.y < 0.0:
+		var t := b
+		b = c
+		c = t
+		var tn := nb
+		nb = nc
+		nc = tn
+	var basis := xf.basis
+	# Godot's front faces wind clockwise.
+	for k in 3:
+		st.set_color(color)
+		st.set_normal((basis * [na, nc, nb][k]).normalized())
+		st.add_vertex([a, c, b][k])
+	_count += 3
+
+
 ## A quad that always faces up, whatever order its corners come in.
 func quad_up(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	if (b - a).cross(c - a).y < 0.0:
