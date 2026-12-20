@@ -26,7 +26,7 @@ const INFO := {
 
 ## What each danger does, for the HUD and the skill tree.
 const DANGERS := {
-	"frost": "Frozen ground: roots here stop drinking on cold nights and the coldest ones die back.",
+	"frost": "Frozen ground: roots here drink nothing on cold nights, and in tundra and ice the cold hurts you.",
 	"heat": "Scorching sand: roots here lose water to the heat by day.",
 	"rot": "Waterlogged ground: roots here slowly rot, hurting the tree's health.",
 	"wildfire": "Dry grass burns: fires start in the dry season and burn shallow roots.",

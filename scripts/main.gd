@@ -66,6 +66,7 @@ var low_graphics := false
 var _soil_refill_time := 0.0
 var _follow := false
 var _biome_check := 0.0
+var hazards: Hazards
 
 
 func _ready() -> void:
@@ -108,6 +109,14 @@ func _ready() -> void:
 	village.discovered_village.connect(_on_village_discovered)
 	village.message.connect(func(text: String): hud.add_message(text))
 	village.announce.connect(func(text: String): hud.show_banner(text))
+
+	hazards = Hazards.new()
+	hazards.setup(self, WORLD_SEED)
+	hazards.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	hazards.roots_lost.connect(func(_m: float):
+		_sight_signature = ""
+		rebuild_perception()
+		evolution.refresh())
 
 	evolution = Evolution.new()
 	add_child(evolution)
@@ -178,7 +187,7 @@ func sim_step(delta: float) -> void:
 	tree.offshoot_count = offshoots.size()
 	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y, delta,
 		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients, roots.version)
-	tree.water += taken.x
+	tree.water += taken.x * (1.0 - hazards.frozen_share(daylight()))
 	tree.nutrients += taken.y
 	if raining and tree.skills.has("dew_catcher"):
 		tree.water = minf(tree.water + 0.25 * tree.skills.level("dew_catcher") * sqrt(tree.leaf_area()) * delta,
@@ -189,6 +198,7 @@ func sim_step(delta: float) -> void:
 		soil.regen(_soil_refill_time, raining)
 		_soil_refill_time = 0.0
 	village.sim_step(delta, sim_time, hour(), raining)
+	hazards.sim_step(delta, daylight(), raining)
 	tree.step(delta, daylight())
 	if tree.broken:
 		_die_back()

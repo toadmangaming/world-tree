@@ -130,6 +130,49 @@ func die_back(fraction: float, keep: Array, keep_radius: float = 1.5) -> float:
 	return lost
 
 
+## Removes every root point within `radius` of `center` (flat distance) and everything growing
+## beyond it, sparing the trunk and roots that lead to the trunks in `keep`. Returns meters lost.
+func cut_area(center: Vector3, radius: float, keep: Array, keep_radius: float = 1.5) -> float:
+	var n := points.size()
+	var removed := PackedByteArray()
+	removed.resize(n)
+	var any := false
+	for i in range(1, n):  # Parents come before children, so one pass carries cuts outward.
+		var p := points[i]
+		var hit := Vector2(p.x - center.x, p.z - center.z).length() < radius
+		if hit or removed[parents[i]] == 1:
+			removed[i] = 1
+			any = true
+	if not any:
+		return 0.0
+	# Never cut the path to an offshoot's trunk.
+	for i in range(1, n):
+		if removed[i] == 0:
+			continue
+		for k in keep:
+			if Vector2(points[i].x - k.x, points[i].z - k.z).length() < keep_radius:
+				var j := i
+				while j > 0 and removed[j] == 1:
+					removed[j] = 0
+					j = parents[j]
+				break
+	var lost := 0.0
+	var remap := PackedInt32Array()
+	remap.resize(n)
+	var new_points := PackedVector3Array()
+	var new_parents := PackedInt32Array()
+	for i in n:
+		if removed[i] == 1:
+			remap[i] = -1
+			lost += points[parents[i]].distance_to(points[i])
+			continue
+		remap[i] = new_points.size()
+		new_points.append(points[i])
+		new_parents.append(-1 if parents[i] < 0 else remap[parents[i]])
+	load_points(new_points, new_parents)
+	return lost
+
+
 ## Replaces the whole network, for loading a save.
 func load_points(new_points: PackedVector3Array, new_parents: PackedInt32Array) -> void:
 	points = new_points
