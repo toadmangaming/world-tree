@@ -74,6 +74,7 @@ func _process(_delta: float) -> bool:
 	var rest := _run(3, 60.0, true)
 	_check(rest[0] < 0.01, "rests while water and nutrients are full (%.2f m)" % rest[0])
 
+	_mesh_cost(roots)
 	print("RESULT: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	return true
 
@@ -98,3 +99,41 @@ func _run(_level: int, seconds: float, full := false, refill := true) -> Array:
 		if tree.energy < before_e:
 			lowest = minf(lowest, tree.energy / tree.energy_cap())
 	return [_main.seeking.grown - before, lowest]
+
+
+## Growing one more root into a big network must stay cheap: it redraws a square or two, and only
+## when the roots are on screen. Afterwards the drawing must match a full redraw.
+func _mesh_cost(roots: RootNetwork) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	while roots.points.size() < 4500:
+		var from := rng.randi_range(0, roots.points.size() - 1)
+		var a := rng.randf() * TAU
+		roots.add_stroke(from, roots.points[from] + Vector3(cos(a), 0, sin(a)) * 6.0, 6.0)
+	roots.visible = true
+	roots.flush_mesh()
+	var t0 := Time.get_ticks_usec()
+	var worst := 0
+	for k in 40:
+		var from := rng.randi_range(0, roots.points.size() - 1)
+		var a := rng.randf() * TAU
+		var t := Time.get_ticks_usec()
+		roots.add_stroke(from, roots.points[from] + Vector3(cos(a), 0, sin(a)) * 2.0, 2.0)
+		roots._process(0.1)  # One frame in root view.
+		worst = maxi(worst, Time.get_ticks_usec() - t)
+	var avg := (Time.get_ticks_usec() - t0) / 40.0 / 1000.0
+	print("one root into %d points, drawn: %.1f ms on average, %.1f ms at worst" % [roots.points.size(), avg, worst / 1000.0])
+	_check(avg < 6.0 and worst < 25000, "growing a root into a big network stays cheap")
+	roots.flush_mesh()
+	var verts_now := _vertex_count(roots)
+	roots.load_points(roots.points, roots.parents, roots.leftovers)
+	roots.flush_mesh()
+	_check(verts_now == _vertex_count(roots), "drawing matches a full redraw (%d vs %d vertices)" % [verts_now, _vertex_count(roots)])
+
+
+func _vertex_count(roots: RootNetwork) -> int:
+	var n := 0
+	for c in roots.get_children():
+		if c is MeshInstance3D and c.mesh != null and not c.is_queued_for_deletion():
+			n += c.mesh.surface_get_array_len(0)
+	return n

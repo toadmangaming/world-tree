@@ -6,7 +6,12 @@ extends Node3D
 const SEGMENT := 1.0
 const DEPTH := 0.35
 const SIDES := 6
-const TILE := 256.0  ## Meters across the square of ground that shares one root mesh.
+const TILE := 64.0  ## Meters across the square of ground that shares one root mesh.
+const FRESH_MAX := 160  ## New pieces a square collects in its small "fresh" mesh before a full redraw.
+const SETTLE_EVERY := 0.25  ## Seconds between full redraws of squares whose roots have thickened.
+## A root piece is redrawn once its thickness has grown by this share since it was last drawn
+## (new roots far out thicken every root back to the trunk a little).
+const REDRAW_GROWTH := 1.08
 
 var points := PackedVector3Array()
 ## What rounding each point's x and z to a Vector3 lost (up to 3 cm at 1,000 km). Drawing adds it
@@ -21,6 +26,18 @@ var _soil: Soil
 var _height_at: Callable
 var _material := StandardMaterial3D.new()
 var _tiles := {}  ## Vector2i tile coords -> MeshInstance3D, with vertices relative to the tile's corner.
+## Drawing is lazy and only happens while the roots are shown (root view). A new root goes into its
+## square's small "fresh" mesh at once; full redraws of a square (to merge the fresh pieces, or
+## because roots there thickened as the network grew) are spread out, one every SETTLE_EVERY.
+var _load := PackedFloat32Array()  ## Points beyond each point, plus itself (thickness).
+var _drawn_load := PackedFloat32Array()  ## _load when that point's piece was last drawn.
+var _tile_pieces := {}  ## Vector2i -> PackedInt32Array of points whose piece (from its parent) is in it.
+var _dirty := {}  ## Squares to redraw in full, when their turn comes.
+var _fresh := {}  ## Vector2i -> PackedInt32Array of new pieces drawn in the square's fresh mesh.
+var _fresh_dirty := {}  ## Squares whose fresh mesh needs rebuilding this frame.
+var _fresh_mi := {}  ## Vector2i -> MeshInstance3D for the fresh pieces.
+var _settle_clock := 0.0
+var _all_dirty := true
 var _rng := RandomNumberGenerator.new()
 
 
@@ -95,7 +112,8 @@ func add_stroke(from_index: int, target: Vector3, max_length: float, leftover :=
 		total_length += seg_len
 		parent = points.size() - 1
 		prev = p
-	_rebuild_mesh()
+	version += 1
+	_grew(from_index, steps)
 	return length
 
 
@@ -213,64 +231,189 @@ func load_points(new_points: PackedVector3Array, new_parents: PackedInt32Array,
 		if cell >= 0:
 			cell_lengths[cell] = cell_lengths.get(cell, 0.0) + seg_len
 		total_length += seg_len
-	_rebuild_mesh()
+	version += 1
+	_all_dirty = true
 
 
 func _depth_at(x: float, z: float) -> float:
 	return _height_at.call(x, z) - DEPTH
 
 
-func _rebuild_mesh() -> void:
-	version += 1
+## `count` new points were just added in a chain from `from_index`: update thicknesses and mark
+## the squares that need redrawing.
+func _grew(from_index: int, count: int) -> void:
+	if _all_dirty:
+		return  # Everything is redrawn anyway.
 	var n := points.size()
-	var load := PackedFloat32Array()
-	load.resize(n)
+	_load.resize(n)
+	_drawn_load.resize(n)
+	for k in count:
+		var i := n - count + k
+		_load[i] = count - k
+		_drawn_load[i] = _load[i]
+		var key := _key_of(parents[i])
+		if not _tile_pieces.has(key):
+			_tile_pieces[key] = PackedInt32Array()
+		_tile_pieces[key].append(i)
+		if not _fresh.has(key):
+			_fresh[key] = PackedInt32Array()
+		_fresh[key].append(i)
+		_fresh_dirty[key] = true
+		if _fresh[key].size() > FRESH_MAX:
+			_dirty[key] = true
+	var j := from_index
+	while j >= 0:
+		_load[j] += count
+		if j > 0 and _load[j] > _drawn_load[j] * REDRAW_GROWTH * REDRAW_GROWTH:  # Radius goes with sqrt(load).
+			_dirty[_key_of(parents[j])] = true
+		j = parents[j]
+
+
+func _key_of(i: int) -> Vector2i:
+	return Vector2i(floori(points[i].x / TILE), floori(points[i].z / TILE))
+
+
+func _process(delta: float) -> void:
+	_settle_clock += delta
+	if not is_visible_in_tree():
+		return
+	if _all_dirty:
+		_rebuild_all()
+		return
+	for key: Vector2i in _fresh_dirty:
+		_build_fresh(key)
+	_fresh_dirty.clear()
+	if not _dirty.is_empty() and _settle_clock >= SETTLE_EVERY:
+		_settle_clock = 0.0
+		var key: Vector2i = _dirty.keys()[0]
+		_dirty.erase(key)
+		_build_tile(key)
+
+
+## Brings the drawn roots fully up to date now (tests and screenshots).
+func flush_mesh() -> void:
+	if _all_dirty:
+		_rebuild_all()
+		return
+	for key: Vector2i in _fresh_dirty:
+		_build_fresh(key)
+	_fresh_dirty.clear()
+	for key: Vector2i in _dirty:
+		_build_tile(key)
+	_dirty.clear()
+
+
+func _rebuild_all() -> void:
+	_all_dirty = false
+	_dirty.clear()
+	_fresh_dirty.clear()
+	for key in _fresh.keys():
+		_fresh.erase(key)
+		_build_fresh(key)
+	var n := points.size()
+	_load = PackedFloat32Array()
+	_load.resize(n)
 	for i in range(n - 1, 0, -1):
-		load[i] += 1.0
-		load[parents[i]] += load[i]
-	var builders := {}  # Tile -> SurfaceTool. Each root piece belongs to the tile its start lies in.
+		_load[i] += 1.0
+		_load[parents[i]] += _load[i]
+	_drawn_load = _load.duplicate()
+	_tile_pieces.clear()
 	for i in range(1, n):
-		var from := points[parents[i]]
-		var key := Vector2i(floori(from.x / TILE), floori(from.z / TILE))
-		var st: SurfaceTool = builders.get(key)
-		if st == null:
-			st = SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			builders[key] = st
-		var a := relative_point(parents[i], key.x * TILE, key.y * TILE)
-		var b := relative_point(i, key.x * TILE, key.y * TILE)
-		var ra := 0.03 + 0.022 * sqrt(load[parents[i]])
-		var rb := 0.03 + 0.022 * sqrt(load[i])
-		_tube(st, a, b, ra, rb)
+		var key := _key_of(parents[i])
+		if not _tile_pieces.has(key):
+			_tile_pieces[key] = PackedInt32Array()
+		_tile_pieces[key].append(i)
 	for key: Vector2i in _tiles.keys():
-		if not builders.has(key):
+		if not _tile_pieces.has(key):
 			_tiles[key].queue_free()
 			_tiles.erase(key)
-	for key: Vector2i in builders:
-		if not _tiles.has(key):
-			var mi := MeshInstance3D.new()
-			mi.material_override = _material
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.position = Vector3(key.x * TILE, 0.0, key.y * TILE)
-			add_child(mi)
-			_tiles[key] = mi
-		_tiles[key].mesh = builders[key].commit()
+	for key: Vector2i in _tile_pieces:
+		_build_tile(key)
 
 
-func _tube(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float) -> void:
-	var axis := (b - a).normalized()
-	var u := axis.cross(Vector3.UP).normalized()
-	if u.length_squared() < 0.5:
-		u = Vector3.RIGHT
-	var v := axis.cross(u).normalized()
-	for i in SIDES:
-		var a0 := TAU * i / SIDES
-		var a1 := TAU * (i + 1) / SIDES
-		var d0 := u * cos(a0) + v * sin(a0)
-		var d1 := u * cos(a1) + v * sin(a1)
-		st.add_vertex(a + d0 * ra)
-		st.add_vertex(b + d0 * rb)
-		st.add_vertex(a + d1 * ra)
-		st.add_vertex(a + d1 * ra)
-		st.add_vertex(b + d0 * rb)
-		st.add_vertex(b + d1 * rb)
+func _build_tile(key: Vector2i) -> void:
+	var pieces: PackedInt32Array = _tile_pieces.get(key, PackedInt32Array())
+	if pieces.is_empty():
+		return
+	if _fresh.has(key):  # The full mesh takes in the fresh pieces.
+		_fresh.erase(key)
+		_fresh_dirty.erase(key)
+		_build_fresh(key)
+	var ox := key.x * TILE
+	var oz := key.y * TILE
+	var mesh := _tube_mesh(pieces, ox, oz)
+	for i in pieces:
+		_drawn_load[i] = _load[i]
+	if not _tiles.has(key):
+		var mi := MeshInstance3D.new()
+		mi.material_override = _material
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(ox, 0.0, oz)
+		add_child(mi)
+		_tiles[key] = mi
+	_tiles[key].mesh = mesh
+
+
+## Rebuilds a square's small mesh of new pieces (or drops it once they are in the full mesh).
+func _build_fresh(key: Vector2i) -> void:
+	var pieces: PackedInt32Array = _fresh.get(key, PackedInt32Array())
+	if pieces.is_empty():
+		if _fresh_mi.has(key):
+			_fresh_mi[key].queue_free()
+			_fresh_mi.erase(key)
+		return
+	var mesh := _tube_mesh(pieces, key.x * TILE, key.y * TILE)
+	var ox := key.x * TILE
+	var oz := key.y * TILE
+	if not _fresh_mi.has(key):
+		var mi := MeshInstance3D.new()
+		mi.material_override = _material
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(ox, 0.0, oz)
+		add_child(mi)
+		_fresh_mi[key] = mi
+	_fresh_mi[key].mesh = mesh
+
+
+const _COS := [1.0, 0.5, -0.5, -1.0, -0.5, 0.5, 1.0]  ## cos(TAU * k / SIDES), k = 0..6.
+const _SIN := [0.0, 0.8660254, 0.8660254, 0.0, -0.8660254, -0.8660254, 0.0]
+
+
+## The pieces' tubes as one mesh (vertices only; the material is unshaded), relative to (ox, oz).
+func _tube_mesh(pieces: PackedInt32Array, ox: float, oz: float) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	verts.resize(pieces.size() * SIDES * 6)
+	var w := 0
+	var ring_a: Array[Vector3] = []
+	var ring_b: Array[Vector3] = []
+	ring_a.resize(SIDES + 1)
+	ring_b.resize(SIDES + 1)
+	for i in pieces:
+		var a := relative_point(parents[i], ox, oz)
+		var b := relative_point(i, ox, oz)
+		var ra := 0.03 + 0.022 * sqrt(_load[parents[i]])
+		var rb := 0.03 + 0.022 * sqrt(_load[i])
+		var axis := (b - a).normalized()
+		var u := axis.cross(Vector3.UP)
+		if u.length_squared() < 0.25:
+			u = Vector3.RIGHT
+		u = u.normalized()
+		var v := axis.cross(u).normalized()
+		for k in SIDES + 1:
+			var d: Vector3 = u * _COS[k] + v * _SIN[k]
+			ring_a[k] = a + d * ra
+			ring_b[k] = b + d * rb
+		for k in SIDES:
+			verts[w] = ring_a[k]
+			verts[w + 1] = ring_b[k]
+			verts[w + 2] = ring_a[k + 1]
+			verts[w + 3] = ring_a[k + 1]
+			verts[w + 4] = ring_b[k]
+			verts[w + 5] = ring_b[k + 1]
+			w += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh

@@ -7,7 +7,9 @@ extends RefCounted
 ## inside the trunks' reach. R turns it on and off.
 
 const EVERY := [0.0, 8.0, 6.0, 4.0]  ## Seconds between steps, per level.
-const STEP := [0.0, 1.0, 1.5, 2.0]  ## Meters per step, per level (times the stage's reach jump).
+## Meters per step, per level, times the square root of the stage's reach jump (so an Elder Tree's
+## roots creep about 3x faster, not 10x: still slow).
+const STEP := [0.0, 1.0, 1.5, 2.0]
 const SEARCH := [0.0, 10.0, 14.0, 18.0]  ## How far from a root it looks for soil, same scale.
 const SAMPLES := 24  ## Spots tried when choosing a new goal.
 const SPARE := 0.5  ## Never spends below this share of the energy store, so the player has plenty left.
@@ -54,7 +56,7 @@ func sim_step(delta: float) -> void:
 	if _tip < 0 or roots.cell_lengths.has(_goal_cell) or not _inside(_goal):
 		if not _choose_goal():
 			return
-	var step: float = STEP[level()] * tree.reach_scale()
+	var step: float = STEP[level()] * sqrt(tree.reach_scale())
 	var start := roots.points[_tip]
 	var flat := Vector2(_goal.x - start.x, _goal.z - start.z)
 	var length := minf(flat.length(), step)
