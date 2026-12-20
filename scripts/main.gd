@@ -17,6 +17,12 @@ const WRITHE_COST := 15.0
 const POWER_COOLDOWN := 6.0
 const OFFSHOOT_COST := Vector2(50.0, 8.0)  ## Energy, nutrients.
 const DIE_BACK_ROOTS := 0.2  ## Share of root length that withers when the tree dies back.
+const OFFSHOOT_FAR := 10000.0  ## An offshoot this far from the trunk costs twice the base.
+## Tyler chose that reaching the capital (46 km) should take about 3 game hours, not 1.4
+## (tests/capital_reach_test.gd). Offshoots take OFFSHOOT_GROW seconds to take root near home,
+## and that much again every OFFSHOOT_GROW_FAR meters farther out.
+const OFFSHOOT_GROW := 10.0
+const OFFSHOOT_GROW_FAR := 2400.0
 const OFFSHOOT_SPACING := 12.0  ## Meters an offshoot must be from the trunk and other offshoots.
 const OFFSHOOT_SIGHT := 9.0
 const RAIN_CALL_COST := 30.0
@@ -52,6 +58,7 @@ var _speed_before_panel := 1
 var dieback_count := 0  ## Times the tree has died back this game.
 var offshoots: Array[Vector3] = []  ## Extra trunks sprouted from roots. Each sees and grows roots.
 var _offshoot_views: Array[Node3D] = []
+var _offshoot_ready: Array[float] = []  ## Game time each offshoot takes root (gets its reach).
 var _perceived_points := 0  ## Root points already added to perception.
 var _trunk_sight := 0.0
 var _rain_left := 0.0  ## Seconds of called rain still to fall.
@@ -371,8 +378,22 @@ func root_cost_mult() -> float:
 	return evolution.root_cost_mult()
 
 
-func offshoot_cost() -> Vector2:
-	return OFFSHOOT_COST * (1.0 - 0.2 * tree.skills.level("root_web")) * evolution.offshoot_cost_mult()
+## What an offshoot costs at `at`: a little more the farther it is from the trunk.
+func offshoot_cost(at := Vector3.ZERO) -> Vector2:
+	var far := 1.0 + WorldLayout.flat_distance(at, Vector3.ZERO) / OFFSHOOT_FAR
+	return OFFSHOOT_COST * far * (1.0 - 0.2 * tree.skills.level("root_web")) * evolution.offshoot_cost_mult()
+
+
+## Game seconds a new offshoot at `at` needs to take root before its own roots can grow: a few
+## near home, minutes far away. This is what paces a march of offshoots across the land (a big
+## tree earns energy far faster than any cost could hold it back).
+func offshoot_grow_time(at: Vector3) -> float:
+	return OFFSHOOT_GROW * (1.0 + WorldLayout.flat_distance(at, Vector3.ZERO) / OFFSHOOT_GROW_FAR)
+
+
+## True once the offshoot at index `i` has taken root.
+func offshoot_ready(i: int) -> bool:
+	return sim_time >= _offshoot_ready[i]
 
 
 func fruit_cost() -> Vector2:
@@ -425,8 +446,9 @@ func try_grow_root(from_index: int, target: Vector3, leftover := Vector2.ZERO) -
 ## Every place roots can grow from: the trunk and each offshoot, with how far they reach.
 func origins() -> Array:
 	var list := [[Vector3.ZERO, tree.root_reach()]]
-	for o in offshoots:
-		list.append([o, tree.offshoot_reach()])
+	for i in offshoots.size():
+		if sim_time >= _offshoot_ready[i]:  # Still taking root: no reach yet.
+			list.append([offshoots[i], tree.offshoot_reach()])
 	return list
 
 
@@ -438,10 +460,10 @@ func plant_offshoot(near: Vector3) -> String:
 	if i < 0:
 		return "Point at one of your roots to sprout an offshoot there"
 	var p := roots.points[i]
-	for o in origins():
-		if WorldLayout.flat_distance(p, o[0]) < OFFSHOOT_SPACING:
+	for o in [Vector3.ZERO] + offshoots:  # Ones still taking root count too.
+		if WorldLayout.flat_distance(p, o) < OFFSHOOT_SPACING:
 			return "Too close to another trunk (%d m apart at least)" % OFFSHOOT_SPACING
-	var cost := offshoot_cost()
+	var cost := offshoot_cost(p)
 	if tree.energy < cost.x or tree.nutrients < cost.y:
 		return "An offshoot needs %d energy and %d nutrients" % [cost.x, cost.y]
 	tree.energy -= cost.x
@@ -450,8 +472,9 @@ func plant_offshoot(near: Vector3) -> String:
 	return ""
 
 
-func _add_offshoot(p: Vector3) -> void:
+func _add_offshoot(p: Vector3, ready_at := -1.0) -> void:
 	offshoots.append(p)
+	_offshoot_ready.append(ready_at if ready_at >= 0.0 else sim_time + offshoot_grow_time(p))
 	perception.add_circle(p, OFFSHOOT_SIGHT)
 	var view := TreeVisual.new()
 	add_child(view)
@@ -467,8 +490,9 @@ func set_offshoots(list: Array) -> void:
 		v.queue_free()
 	_offshoot_views.clear()
 	offshoots.clear()
+	_offshoot_ready.clear()
 	for p in list:
-		_add_offshoot(p)
+		_add_offshoot(p, sim_time)  # Loaded offshoots have taken root already.
 
 
 func set_root_view(enabled: bool) -> void:
@@ -487,8 +511,10 @@ func set_root_view(enabled: bool) -> void:
 func _process(delta: float) -> void:
 	update_origin()
 	tree_visual.show_height(tree.height, delta)
-	for v in _offshoot_views:
-		v.show_height(minf(1.2 + tree.height * 0.15, 4.0), delta)
+	for i in _offshoot_views.size():
+		var full := minf(1.2 + tree.height * 0.15, 4.0)
+		var left := _offshoot_ready[i] - sim_time  # A sprout until it has taken root.
+		_offshoot_views[i].show_height(full * (0.3 if left > 0.0 else 1.0), delta)
 	# The fog and rot windows follow the camera.
 	var fog_level := Perception.level_for(rig.distance)
 	if perception.follow(rig.target, fog_level):
@@ -590,7 +616,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					hud.add_message("Switch to root view (Tab) and point at a root to sprout an offshoot")
 				elif p != null:
 					var why := plant_offshoot(p)
-					hud.add_message(why if why != "" else "A new trunk pushes up from your root. It sees, and its roots can grow.")
+					if why != "":
+						hud.add_message(why)
+					else:
+						var wait: float = _offshoot_ready[_offshoot_ready.size() - 1] - sim_time
+						hud.add_message("A new trunk pushes up from your root. It sees already, and its roots can grow once it takes root in %s." % (
+							"%d seconds" % ceili(wait) if wait < 90.0 else "%d minutes" % ceili(wait / 60.0)))
 			KEY_F3:
 				set_low_graphics(not low_graphics)
 			KEY_SPACE:
