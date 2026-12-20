@@ -16,7 +16,7 @@ extends RefCounted
 ##   leave, houses straggling out along the roads beyond the gates, and fields all around.
 
 const CELL := 24.0  ## Collision grid cell.
-enum { BOX_STREET, BOX_SQUARE, BOX_BUILDING, BOX_OTHER }
+enum { BOX_STREET, BOX_SQUARE, BOX_BUILDING, BOX_OTHER, BOX_CLOSE }
 
 var center := Vector2.ZERO  ## World x, z.
 var tier := 0
@@ -35,6 +35,10 @@ var ids := PackedInt32Array()  ## TownKit variant.
 var spots := PackedVector3Array()  ## Footprint centre (local x, world height, local z).
 var yaws := PackedFloat32Array()  ## Turn about y: the variant's +z front ends up facing this way.
 var stretch := PackedFloat32Array()  ## Scale along the variant's x (wall sections), else 1.
+
+## The church's seat, in the capital only: {pos (local), front (unit, toward the market), size
+## (the walled close: x along the front, y deep)}. Empty elsewhere.
+var seat := {}
 
 var fails := {}  ## Why lots were refused (for tuning).
 
@@ -234,8 +238,8 @@ func _plan_town(s: Dictionary) -> void:
 		gaps.append((a + b) * 0.5)
 	_shuffle(gaps)
 	var big := TownKit.pick(TownKit.CATHEDRAL if city else TownKit.CHURCH, _rng)
-	var placed_big := false
-	for step in 8:
+	var placed_big: bool = s.get("capital", false) and _place_seat(big, gaps, square_r)
+	for step in (0 if placed_big else 8):
 		for gi in gaps.size():
 			var a: float = gaps[gi]
 			var depth: float = TownKit.sizes[big].y
@@ -493,6 +497,93 @@ func _place_near_line(line: PackedVector2Array, id: int, core: float, back: floa
 
 # --- Placing and collisions -----------------------------------------------------------------------
 
+## The capital's cathedral close, the seat of the church: the cathedral facing the market across
+## the close's open front, the cloister and the archbishop's palace behind it, and a low wall
+## round the rest with a gate at the back. Tried in each gap between the main roads, a little
+## farther out each time. Returns false (placing nothing) if there's no room.
+func _place_seat(cathedral: int, gaps: Array, square_r: float) -> bool:
+	var cs: Vector2 = TownKit.sizes[cathedral]
+	var cloister := TownKit.pick(TownKit.CLOISTER, _rng)
+	var palace := TownKit.pick(TownKit.PALACE, _rng)
+	var back := maxf(TownKit.sizes[cloister].y, TownKit.sizes[palace].x) + 6.0  # The palace stands sideways.
+	var size := Vector2(cs.x + 34.0, cs.y + 8.0 + back + 4.0)
+	for step in 12:
+		for a: float in gaps:
+			var out := Vector2.from_angle(a)
+			var front := -out
+			var u := Vector2(front.y, -front.x)  # Along the front, as _try_place turns things.
+			var pc := out * (square_r + 6.0 + size.y * 0.5 + step * 10.0)
+			if _hits(pc, u, size * 0.5 + Vector2(2.0, 2.0)):
+				continue
+			var cc := pc + front * (size.y * 0.5 - 6.0 - cs.y * 0.5)
+			# Behind the cathedral: the cloister on one side, the palace on the other, facing the
+			# path between them if the ground allows, else the market like the cathedral.
+			var row := pc - front * (size.y * 0.5 - 3.0 - back * 0.5)
+			var side := 1.0 if _rng.randf() < 0.5 else -1.0
+			var kc := row + u * side * (size.x * 0.25)
+			var pp := row - u * side * (size.x * 0.25)
+			var pf := u * side
+			if not _fits(palace, pp, pf, 6.0):
+				pp -= u * side * 2.0
+				pf = front
+			if not (_fits(cathedral, cc, front, 8.0) and _fits(cloister, kc, front, 6.0) and _fits(palace, pp, pf, 6.0)):
+				continue
+			_try_place(cathedral, cc, front, 8.0)
+			_try_place(cloister, kc, front, 6.0)
+			_try_place(palace, pp, pf, 6.0)
+			# Graves in the front corners beside the cathedral, and a path from the back gate.
+			for gs: float in [-1.0, 1.0]:
+				var gc := pc + u * gs * (size.x * 0.5 - 8.5) + front * (size.y * 0.5 - 18.0)
+				_try_place(TownKit.pick(TownKit.GRAVEYARD, _rng), gc, front, 3.0)
+			var gate := pc - front * (size.y * 0.5 + 4.0)
+			_add_street(PackedVector2Array([gate, cc - front * (cs.y * 0.5 + 1.0)]), 3.0, 0)
+			# The wall: both sides and the back, with a gate in the back; the front stays open
+			# to the market except for short stretches either side of the cathedral.
+			var h := size * 0.5
+			var fl := pc + front * h.y - u * h.x
+			var fr := pc + front * h.y + u * h.x
+			var bl := pc - front * h.y - u * h.x
+			var br := pc - front * h.y + u * h.x
+			var open := cs.x * 0.5 + 3.0
+			_close_wall(fl, pc + front * h.y - u * open)
+			_close_wall(pc + front * h.y + u * open, fr)
+			_close_wall(fl, bl)
+			_close_wall(fr, br)
+			_close_wall(bl, pc - front * h.y - u * 4.0)
+			_close_wall(pc - front * h.y + u * 4.0, br)
+			_add_box(pc, u, h, BOX_CLOSE)
+			seat = {"pos": cc, "front": front, "size": size, "centre": pc}
+			return true
+	return false
+
+
+## A run of close wall from `a` to `b`, in sections of about WALL_LENGTH.
+func _close_wall(a: Vector2, b: Vector2) -> void:
+	var length := a.distance_to(b)
+	if length < 1.0:
+		return
+	var n := maxi(1, int(round(length / TownKit.WALL_LENGTH)))
+	var d := (b - a) / length
+	var id := TownKit.pick(TownKit.CLOSE_WALL, _rng)
+	for i in n:
+		var c := a + d * (length * (i + 0.5) / n)
+		_place_free(id, c, Vector2(-d.y, d.x), length / n / TownKit.WALL_LENGTH)
+		_add_box(c, d, Vector2(length / n * 0.5, 0.6), BOX_BUILDING)
+
+
+## True if `_try_place` would place this building here (and changes nothing).
+func _fits(id: int, c: Vector2, front: Vector2, tol: float) -> bool:
+	var size: Vector2 = TownKit.sizes[id]
+	front = front.normalized()
+	var x_axis := Vector2(front.y, -front.x)
+	if _hits(c, x_axis, size * 0.5 - Vector2(0.05, 0.05)):
+		return false
+	for rv in _rivers:
+		if c.distance_to(rv[0]) < float(rv[1]) + (size * 0.5).length():
+			return false
+	return not is_nan(_ground_y(c, x_axis, front, size * 0.5, tol))
+
+
 ## Places a building if its footprint is clear, dry and flat enough (corner heights within `tol`).
 ## `front` is the way its +z side faces. `ignore_squares` lets market buildings stand in the square.
 func _try_place(id: int, c: Vector2, front: Vector2, tol: float, in_square := false) -> bool:
@@ -599,7 +690,9 @@ func _add_street_clipped(line: PackedVector2Array, width: float, kind: int) -> A
 		var b := line[i + 1]
 		var d := b - a
 		var length := d.length()
-		var blocked := length > 0.01 and _hits_kind(( a + b) * 0.5, d / length, Vector2(length * 0.5, width * 0.5 + 1.0), BOX_BUILDING)
+		var mid := (a + b) * 0.5
+		var half := Vector2(length * 0.5, width * 0.5 + 1.0)
+		var blocked := length > 0.01 and (_hits_kind(mid, d / length, half, BOX_BUILDING) or _hits_kind(mid, d / length, half, BOX_CLOSE))
 		if blocked:
 			if run.size() >= 2:
 				pieces.append(run)

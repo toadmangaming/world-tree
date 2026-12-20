@@ -61,13 +61,18 @@ func _process(_delta: float) -> bool:
 			var kinds := {}
 			for id in a.ids:
 				kinds[TownKit.kinds[id]] = kinds.get(TownKit.kinds[id], 0) + 1
-			for k in [TownKit.CATHEDRAL, TownKit.CASTLE, TownKit.MARKET_HALL]:
+			for k in [TownKit.CATHEDRAL, TownKit.CASTLE, TownKit.MARKET_HALL, TownKit.CLOISTER, TownKit.PALACE, TownKit.CLOSE_WALL]:
 				if not kinds.has(k):
 					print("FAIL: the capital has no %d" % k)
 					ok = false
 			if kinds.get(TownKit.GATEHOUSE, 0) < 4 or a.building_count() < 3000 or not a.walled:
 				print("FAIL: the capital needs walls with at least 4 gates and 3,000 buildings")
 				ok = false
+			if a.seat.is_empty():
+				print("FAIL: the capital has no seat for the church")
+				ok = false
+			else:
+				print("church seat: cathedral close %.0f x %.0f m, %.0f m from the market" % [a.seat["size"].x, a.seat["size"].y, (a.seat["pos"] as Vector2).length()])
 	# Streaming: go to the capital, check it loads and is detailed near the camera, then leave.
 	var towns: TownStreamer = _main.towns
 	var at := Vector3(cap["pos"].x, heights.height_at(cap["pos"].x, cap["pos"].y) + 200.0, cap["pos"].y)
@@ -106,7 +111,7 @@ func _process(_delta: float) -> bool:
 
 ## Buildings whose footprints overlap (walls, towers and gates are left out: they join up on purpose).
 func _overlaps(plan: TownPlan) -> int:
-	var skip := [TownKit.WALL, TownKit.TOWER, TownKit.GATEHOUSE]
+	var skip := [TownKit.WALL, TownKit.TOWER, TownKit.GATEHOUSE, TownKit.CLOSE_WALL]
 	var grid := {}
 	var count := 0
 	for i in plan.ids.size():

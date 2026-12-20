@@ -110,6 +110,11 @@ func _town_shots() -> Array:
 	shots.append(["town_capital_centre", c + Vector3(40, 0, 30), 260.0])
 	shots.append(["town_capital_street", c + Vector3(120, 0, 60), 70.0])
 	shots.append(["listen_capital", c + Vector3(120, 0, 60), 45.0])
+	var plan_seat: Dictionary = TownPlan.make(cap, _main.terrain.heights).seat
+	if not plan_seat.is_empty():
+		var sc: Vector2 = cap["pos"] + plan_seat["centre"]
+		shots.append(["seat_close", Vector3(sc.x, 0, sc.y), 150.0])
+		shots.append(["seat_close_low", Vector3(sc.x, 0, sc.y) - Vector3(plan_seat["front"].x, 0, plan_seat["front"].y) * 30.0, 70.0])
 	shots.append(["town_capital_wall", c + Vector3(cap["core"] * 0.7, 0, cap["core"] * 0.7), 160.0])
 	var seen := {}
 	for s in st.near(0, 0, 40000.0):

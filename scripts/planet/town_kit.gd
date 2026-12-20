@@ -15,7 +15,7 @@ extends RefCounted
 ## scaled to the variant's size and coloured like its roof.
 
 enum { COTTAGE, LONGHOUSE, TOWNHOUSE, MERCHANT, ALEHOUSE, SMITHY, CHURCH, MANOR, BARN, WELL, CATHEDRAL,
-	CASTLE, MARKET_HALL, MARKET_CROSS, WALL, TOWER, GATEHOUSE }
+	CASTLE, MARKET_HALL, MARKET_CROSS, WALL, TOWER, GATEHOUSE, CLOISTER, PALACE, CLOSE_WALL, GRAVEYARD }
 
 enum { SHAPE_HOUSE, SHAPE_TOWER }
 
@@ -28,6 +28,8 @@ const ROSE := Color(0.80, 0.64, 0.56)
 const WALL_STONE := Color(0.62, 0.59, 0.53)
 const WALL_DARK := Color(0.47, 0.45, 0.41)
 const WINDOW := Color(0.13, 0.12, 0.12)
+const CHURCH_PURPLE := Color(0.40, 0.17, 0.40)  ## The church's colours, on its banners.
+const CHURCH_GOLD := Color(0.86, 0.68, 0.25)
 const WALL_LENGTH := 10.0  ## A wall section's length before it is stretched to fit.
 
 static var meshes: Array[ArrayMesh] = []
@@ -73,6 +75,11 @@ static func build() -> void:
 	_add_mesh(WALL, wall_section(), SHAPE_TOWER, WALL_STONE)
 	_add_mesh(TOWER, wall_tower(), SHAPE_TOWER, WALL_STONE)
 	_add_mesh(GATEHOUSE, gatehouse(), SHAPE_TOWER, WALL_STONE)
+	_add_mesh(CLOISTER, cloister(), SHAPE_HOUSE, SLATE)
+	_add_mesh(PALACE, palace(), SHAPE_HOUSE, SLATE)
+	_add_mesh(CLOSE_WALL, close_wall(), SHAPE_TOWER, WALL_STONE)
+	for i in 2:
+		_add_mesh(GRAVEYARD, graveyard(rng), SHAPE_TOWER, VillageBuilder.STONE)
 	shapes = [_house_shape(), _tower_shape()]
 
 
@@ -408,6 +415,137 @@ static func market_cross() -> ArrayMesh:
 		kit.box(Vector3(0, 0.2 + k * 0.4, 0), Vector3(s, 0.4, s), VillageBuilder.STONE.darkened(k * 0.04))
 	kit.box(Vector3(0, 3.2, 0), Vector3(0.5, 4.0, 0.5), VillageBuilder.STONE)
 	kit.box(Vector3(0, 5.0, 0), Vector3(1.4, 0.35, 0.35), VillageBuilder.STONE)
+	return kit.commit()
+
+
+## The cathedral's cloister: four covered walks round a square lawn with a yew in the middle, and
+## an eight-sided chapter house off the east (+x) walk.
+static func cloister() -> ArrayMesh:
+	var kit := _kit()
+	var stone := Color(0.72, 0.68, 0.60)
+	var dark := stone.darkened(0.18)
+	var roof := SLATE.lightened(0.05)
+	var half := 15.0
+	var walk := 4.0
+	for k in 4:
+		kit.xf = Transform3D(Basis(Vector3.UP, k * PI * 0.5), Vector3.ZERO)
+		# Outer wall, then the arcade of piers on the lawn side, under a lean-to roof.
+		kit.box(Vector3(0, 2.6, -half + 0.4), Vector3(half * 2.0, 5.2, 0.8), stone)
+		var inner := -half + walk
+		for j in 9:
+			var x := -half + walk + j * ((half - walk) * 2.0 / 8.0)
+			kit.box(Vector3(x, 1.7, inner), Vector3(0.7, 3.4, 0.7), dark)
+		kit.box(Vector3(0, 3.7, inner), Vector3((half - walk) * 2.0 + 0.7, 0.6, 0.8), stone)
+		var lo := Vector3(0, 4.0, inner + 0.6)
+		var hi := Vector3(0, 5.6, -half)
+		kit.quad_up(hi + Vector3(-half, 0, 0), hi + Vector3(half, 0, 0), lo + Vector3(half - walk, 0, 0), lo + Vector3(-half + walk, 0, 0), roof)
+		# The walk's floor.
+		kit.quad_up(Vector3(-half, 0.12, -half), Vector3(half, 0.12, -half), Vector3(half - walk, 0.12, inner), Vector3(-half + walk, 0.12, inner), VillageBuilder.STONE)
+	kit.xf = Transform3D.IDENTITY
+	# The lawn (garth) and its yew.
+	var g := half - walk
+	kit.quad_up(Vector3(-g, 0.1, -g), Vector3(g, 0.1, -g), Vector3(g, 0.1, g), Vector3(-g, 0.1, g), Color(0.36, 0.52, 0.26))
+	kit.cylinder(Vector3(0, 0, 0), 0.35, 2.0, Color(0.36, 0.25, 0.17), 6)
+	kit.cylinder(Vector3(0, 1.4, 0), 2.4, 6.5, Color(0.16, 0.30, 0.17), 8, 0.0)
+	# Chapter house.
+	kit.cylinder(Vector3(half + 4.5, 0, 0), 5.2, 8.5, stone, 8)
+	kit.cylinder(Vector3(half + 4.5, 8.5, 0), 5.8, 5.0, roof, 8, 0.0)
+	for k in 5:
+		var a := -PI * 0.5 + PI * (k + 0.5) / 5.0
+		kit.box(Vector3(half + 4.5 + cos(a) * 5.2, 4.5, sin(a) * 5.2), Vector3(0.1, 3.5, 1.1), WINDOW)
+	var mesh := kit.commit()
+	mesh.set_meta("roof", roof)
+	return mesh
+
+
+## The archbishop's palace, the church's seat beside the cathedral: a long stone hall with a cross
+## wing, a tower flying the church's purple and gold, a small chapel behind, and banners on the
+## front (+z).
+static func palace() -> ArrayMesh:
+	var kit := _kit()
+	var stone := Color(0.74, 0.70, 0.62)
+	var dark := stone.darkened(0.2)
+	var roof := SLATE
+	# The hall range.
+	kit.box(Vector3(0, 5.0, 0), Vector3(30.0, 10.0, 11.0), stone)
+	kit.gable_roof(Vector3(0, 0, 0), Vector2(30.4, 11.8), 10.0, 5.5, roof, stone)
+	for i in 7:
+		var x := -12.0 + i * 4.0
+		for y: float in [3.0, 7.2]:
+			kit.box(Vector3(x, y, 5.54), Vector3(1.3, 2.2, 0.1), WINDOW)
+	kit.box(Vector3(2.0, 1.8, 5.6), Vector3(2.2, 3.6, 0.2), VillageBuilder.DOOR)
+	kit.box(Vector3(2.0, 3.9, 6.4), Vector3(4.0, 0.5, 1.8), dark)  # Porch hood.
+	for x: float in [-6.0, 10.0]:  # Banners either side of the door.
+		kit.box(Vector3(x, 6.0, 5.6), Vector3(1.6, 4.6, 0.12), CHURCH_PURPLE)
+		kit.box(Vector3(x, 6.6, 5.68), Vector3(0.4, 3.0, 0.08), CHURCH_GOLD)
+		kit.box(Vector3(x, 8.4, 5.7), Vector3(2.0, 0.2, 0.3), dark)
+	# Cross wing at the west (-x) end, stepping forward toward the court.
+	kit.box(Vector3(-19.0, 6.0, 2.5), Vector3(10.0, 12.0, 21.0), stone)
+	kit.xf = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-19.0, 0, 2.5))
+	kit.gable_roof(Vector3.ZERO, Vector2(21.4, 10.8), 12.0, 5.0, roof, stone)
+	kit.xf = Transform3D.IDENTITY
+	for y: float in [3.0, 7.5]:
+		kit.box(Vector3(-19.0, y, 13.04), Vector3(1.6, 2.4, 0.1), WINDOW)
+	kit.cylinder(Vector3(-19.0, 10.5, 13.05), 1.4, 0.1, WINDOW, 10)
+	# Tower at the east end, with a flag.
+	var tc := Vector3(17.5, 0, 2.0)
+	kit.box(tc + Vector3(0, 10.0, 0), Vector3(7.0, 20.0, 7.0), stone)
+	kit.box(tc + Vector3(0, 20.3, 0), Vector3(7.6, 0.6, 7.6), dark)
+	for k in 4:
+		for j in 3:
+			var off := -2.6 + j * 2.6
+			var p: Vector3 = [Vector3(off, 0, 3.4), Vector3(off, 0, -3.4), Vector3(3.4, 0, off), Vector3(-3.4, 0, off)][k]
+			kit.box(tc + p + Vector3(0, 21.1, 0), Vector3(1.0, 1.0, 1.0), dark)
+	kit.pyramid(tc + Vector3(0, 0, 0), Vector2(5.6, 5.6), 20.6, 6.0, roof)
+	for y: float in [8.0, 14.0]:
+		kit.box(tc + Vector3(0, y, 3.54), Vector3(1.0, 1.8, 0.1), WINDOW)
+	kit.box(tc + Vector3(0, 28.5, 0), Vector3(0.18, 5.0, 0.18), dark)  # Flagpole and flag.
+	kit.box(tc + Vector3(1.6, 30.0, 0), Vector3(3.0, 1.8, 0.08), CHURCH_PURPLE)
+	kit.box(tc + Vector3(1.6, 30.0, 0), Vector3(0.6, 1.8, 0.12), CHURCH_GOLD)
+	# The private chapel behind the hall.
+	kit.box(Vector3(6.0, 4.0, -9.0), Vector3(12.0, 8.0, 7.0), stone)
+	kit.gable_roof(Vector3(6.0, 0, -9.0), Vector2(12.4, 7.6), 8.0, 4.5, roof, stone)
+	kit.box(Vector3(0.6, 12.0, -9.0), Vector3(1.2, 3.0, 1.2), stone)  # Bell-cote on the west gable.
+	kit.pyramid(Vector3(0.6, 0, -9.0), Vector2(1.6, 1.6), 13.5, 2.0, roof)
+	for i in 3:
+		kit.box(Vector3(2.5 + i * 3.5, 4.5, -12.54), Vector3(1.0, 3.2, 0.1), WINDOW)
+	kit.box(Vector3(0, 0.25, 0), Vector3(31.0, 0.5, 12.0), dark)
+	var mesh := kit.commit()
+	mesh.set_meta("roof", roof)
+	return mesh
+
+
+## A patch of the close's burial ground, 12 by 20 m: rows of headstones, a few crosses and a yew.
+static func graveyard(rng: RandomNumberGenerator) -> ArrayMesh:
+	var kit := _kit()
+	var stone := VillageBuilder.STONE
+	for row in 6:
+		for col in 5:
+			if rng.randf() < 0.2:
+				continue
+			var p := Vector3(-4.8 + col * 2.4 + rng.randf_range(-0.3, 0.3), 0, -8.0 + row * 3.0 + rng.randf_range(-0.2, 0.2))
+			var shade := stone.darkened(rng.randf_range(0.0, 0.25))
+			if rng.randf() < 0.2:
+				kit.box(p + Vector3(0, 0.7, 0), Vector3(0.2, 1.4, 0.2), shade)
+				kit.box(p + Vector3(0, 1.05, 0), Vector3(0.8, 0.2, 0.2), shade)
+			else:
+				kit.box(p + Vector3(0, 0.4, 0), Vector3(0.7, 0.8 + rng.randf() * 0.3, 0.16), shade)
+			kit.box(p + Vector3(0, 0.08, 0.9), Vector3(0.8, 0.16, 1.6), Color(0.33, 0.44, 0.24))  # The mound.
+	var yew := Vector3(rng.randf_range(-4.0, 4.0), 0, 9.0)
+	kit.cylinder(yew, 0.4, 1.8, Color(0.36, 0.25, 0.17), 6)
+	kit.cylinder(yew + Vector3(0, 1.2, 0), 2.6, 7.0, Color(0.16, 0.30, 0.17), 8, 0.0)
+	return kit.commit()
+
+
+## One stretch of the low wall round the cathedral close, WALL_LENGTH long along x (stretched to
+## fit). It reaches a meter below ground so it sits on slopes.
+static func close_wall() -> ArrayMesh:
+	var kit := _kit()
+	var stone := Color(0.68, 0.64, 0.56)
+	kit.box(Vector3(0, 1.0, 0), Vector3(WALL_LENGTH, 4.0, 0.8), stone)
+	kit.box(Vector3(0, 3.1, 0), Vector3(WALL_LENGTH + 0.1, 0.25, 1.1), stone.darkened(0.2))
+	for x: float in [-WALL_LENGTH * 0.5, WALL_LENGTH * 0.5]:
+		kit.box(Vector3(x, 1.3, 0), Vector3(1.0, 4.6, 1.2), stone.darkened(0.1))
 	return kit.commit()
 
 

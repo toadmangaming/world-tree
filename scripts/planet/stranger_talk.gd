@@ -39,6 +39,8 @@ const LINES := {
 		"The cathedral bell woke me three times last night. Three!",
 		"My sister wants to come live in {town}. I told her the rent would eat her alive.",
 		"You can walk all day here and never see a field.",
+		"The archbishop rode out with his purple banners again. Off to burn something, I expect.",
+		"They're saying prayers at the cathedral against the wild woods now. Every evening.",
 	],
 	"church": [
 		"The bishop's men were in the square again, asking who still leaves milk out for the old spirits.",
