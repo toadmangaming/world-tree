@@ -12,8 +12,8 @@ const MAX_JOBS := 2
 const STEP := 8.0  ## Meters between ribbon cross-sections (follows the ground).
 const LIFT := 0.42  ## Same height as town streets (TownStreamer.LIFT * 3).
 const COLOR := Color(0.50, 0.42, 0.30)
-## Thornwick's road keeps the valley road's look (Terrain tints that one; this matches it).
-const THORNWICK_COLOR := Color(0.665, 0.61, 0.52)
+## Thornwick's road keeps the valley road's look (Terrain draws that one in this color too).
+const THORNWICK_COLOR := Color(0.40, 0.33, 0.23)
 
 var stats := {"tiles": 0, "jobs": 0}
 var bridge_count := 0  ## Squares drawn with at least one bridge (tests).

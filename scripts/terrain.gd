@@ -440,12 +440,14 @@ func _add_road() -> void:
 		r.y = height_at(r.x, r.z) + 0.28
 		if i > 0:
 			for v in [prev_l, prev_r, l, prev_r, r, l, l, prev_r, prev_l, l, r, prev_r]:
-				st.set_color(Color.WHITE)
+				st.set_color(RoadStreamer.THORNWICK_COLOR)
 				st.set_normal(Vector3.UP)
 				st.add_vertex(v)
 		prev_l = l
 		prev_r = r
-	var mat := FogShading.make(Color(0.40, 0.33, 0.23), 1.0, true)
+	# The color goes in the vertices, not the tint: the Compatibility renderer skips the tint's
+	# sRGB step, and then this road wouldn't match the generated road it joins.
+	var mat := FogShading.make(Color.WHITE, 1.0, true)
 	mat.set_shader_parameter("depth_pull", 0.004)
 	_road.mesh = st.commit()
 	_road.material_override = mat
