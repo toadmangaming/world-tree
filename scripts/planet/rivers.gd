@@ -19,8 +19,9 @@ enum { FLOW, FROZEN, DRY }
 
 const NODE := 4000.0  ## Meters between lattice nodes.
 const TILE_NODES := 16
-const MARGIN := 20  ## Nodes of upstream catchment looked at around a tile.
+const MARGIN := 34  ## Nodes of upstream catchment looked at around a tile.
 const CELL := 1000.0  ## Bucket size for the river pieces.
+const WIDTH_CAP := 90  ## Rivers stop widening here, so tiles that see different catchments still agree.
 const MIN_COUNT := 7  ## Nodes draining through a node before it carries a river.
 const PIECES := 14  ## Pieces per river stretch between two nodes.
 const BED_BASE := 10.0  ## River bed height above the continent field at each node.
@@ -35,6 +36,7 @@ const DRY_BELOW := 0.26  ## Moisture under which rivers dry up.
 var _heights_ref: WeakRef  ## WorldHeight owns this object, so only a weak link back (no cycle).
 var _seed := 0
 var _turn := FastNoiseLite.new()  ## Which way water prefers to wander.
+var _dry := FastNoiseLite.new()  ## Where old riverbeds survive in dry land.
 var _tiles := {}  ## Vector2i tile -> Dictionary of Vector2i cell -> PackedFloat32Array of pieces.
 var _mutex := Mutex.new()
 var _keep := Rect2i()  ## Cells of the tile being built; pieces outside it belong to other tiles.
@@ -48,6 +50,8 @@ func setup(heights: WorldHeight, world_seed: int) -> void:
 	_turn.seed = world_seed + 53
 	_turn.frequency = 1.0 / 60000.0
 	_turn.fractal_octaves = 2
+	_dry.seed = world_seed + 59
+	_dry.frequency = 1.0 / 30000.0
 
 
 # --- Asking about a place -----------------------------------------------------------------------
@@ -164,7 +168,7 @@ func apply(r: PackedFloat32Array, k: int, h: float, detail: float) -> Vector3:
 	if d == INF:
 		return Vector3(h, 0.0, 0.0)
 	var info := Vector4(d, r[k * 4 + 1], r[k * 4 + 2], r[k * 4 + 3])
-	var edge := maxf(detail * 0.5, 1.5)
+	var edge := maxf(detail, 1.5)
 	var half := info.z * 0.5
 	return Vector3(_carved(info, h), 1.0 - smoothstep(half - edge, half + edge, d), info.w)
 
@@ -177,7 +181,7 @@ func sample(p: PackedFloat32Array, x: float, z: float, h: float, detail: float) 
 	var info := _nearest(p, x, z, detail)
 	if info.x == INF:
 		return Vector3(h, 0.0, 0.0)
-	var edge := maxf(detail * 0.5, 1.5)
+	var edge := maxf(detail, 1.5)
 	var half := info.z * 0.5
 	return Vector3(_carved(info, h), 1.0 - smoothstep(half - edge, half + edge, info.x), info.w)
 
@@ -201,12 +205,14 @@ func _carved(info: Vector4, h: float) -> float:
 	var bed := info.y
 	var half := info.z * 0.5
 	var bank := 1.2 if int(info.w) != DRY else 0.5
+	# The channel is always at the bed, so the water only ever runs downhill; where the land is
+	# lower than the river, the banks rise gently into a levee.
 	if d < half:
-		return minf(h, bed)
-	var valley := half + clampf((h - bed) * 4.0, info.z * 2.0 + 40.0, valley_width(info.z))
+		return bed
+	var valley := half + clampf(absf(h - bed) * 4.0, info.z * 2.0 + 40.0, valley_width(info.z))
 	if d >= valley:
 		return h
-	return minf(h, lerpf(bed + bank, h, smoothstep(half, valley, d)))
+	return lerpf(bed + bank, h, smoothstep(half, valley, d))
 
 
 ## (how much of this point is river surface 0..1, state) for ground colours. x < 0: no river.
@@ -220,7 +226,7 @@ func surface_at(x: float, z: float, detail: float = 0.0) -> Vector2:
 	if info.x == INF:
 		return Vector2(-1, 0)
 	var half := info.z * 0.5
-	var edge := maxf(detail * 0.5, 1.5)
+	var edge := maxf(detail, 1.5)
 	return Vector2(1.0 - smoothstep(half - edge, half + edge, info.x), info.w)
 
 
@@ -339,8 +345,16 @@ func _build_tile(tile: Vector2i) -> Dictionary:
 		var d := down[k]
 		if d >= 0:
 			flow[d] += flow[k]
-			if main_up[d] < 0 or flow[k] > flow[main_up[d]]:
+			# Biggest arriving stream, judged on capped flow with a fixed tie-break, so tiles that
+			# see different amounts of the far upstream still pick the same one.
+			var m := main_up[d]
+			if m < 0:
 				main_up[d] = k
+			else:
+				var fk := mini(flow[k], WIDTH_CAP)
+				var fm := mini(flow[m], WIDTH_CAP)
+				if fk > fm or (fk == fm and pot[k] > pot[m]):
+					main_up[d] = k
 	# Cut the river stretches that start inside this tile into pieces, then bucket them.
 	var cells := {}
 	var tile_cells := int(NODE * TILE_NODES / CELL)
@@ -353,7 +367,7 @@ func _build_tile(tile: Vector2i) -> Dictionary:
 			var d := down[k]
 			if d < 0:
 				if bed[k] >= SEA_BED:
-					_add_lake(cells, pos[k], bed[k], flow[k], k)
+					_add_lake(cells, pos[k], bed[k], flow[k], hash(Vector2i(i0 + i, j0 + j)))
 				continue
 			var a := pos[k]
 			var b := pos[d]
@@ -366,7 +380,8 @@ func _build_tile(tile: Vector2i) -> Dictionary:
 				state = FROZEN
 			elif climate.y < DRY_BELOW:
 				# Dry land: no running water, only now and then a dried-out bed.
-				if float(hash(Vector2i(k, _seed)) & 255) / 255.0 > 0.3:
+				# Kept in long runs (a slow noise), so old beds trail on for a while before fading out.
+				if _dry.get_noise_2d(mid.x, mid.y) < 0.15:
 					continue
 				state = DRY
 				dry_keep = 0.6
@@ -379,7 +394,7 @@ func _build_tile(tile: Vector2i) -> Dictionary:
 
 
 static func river_width(nodes: int) -> float:
-	return 4.0 + 6.0 * sqrt(float(mini(nodes, 160)))
+	return 4.0 + 8.0 * sqrt(float(mini(nodes, WIDTH_CAP)))
 
 
 ## One stretch from node a to node b: a smooth curve (Catmull-Rom through the neighbours) with
@@ -410,9 +425,9 @@ func _add_lake(cells: Dictionary, at: Vector2, bed: float, nodes: int, k: int) -
 	var _heights: WorldHeight = _heights_ref.get_ref()
 	var climate := _heights.climate_of(WorldHeight._direction(at.x, at.y), at.x, at.y, maxf(bed, 0.0))
 	var state := FROZEN if climate.x < FREEZE_BELOW else (DRY if climate.y < DRY_BELOW else FLOW)
-	var r := 120.0 + 50.0 * sqrt(float(mini(nodes, 160)))
+	var r := 120.0 + 50.0 * sqrt(float(mini(nodes, WIDTH_CAP)))
 	# A lake is a short, very wide piece: the same carving and colours as a river.
-	var e := Vector2(r * 0.4, 0.0).rotated(float(k % 360))
+	var e := Vector2(r * 0.4, 0.0).rotated(float(k % 360) * 0.0174533)
 	_bucket(cells, PackedFloat32Array([at.x - e.x, at.y - e.y, at.x + e.x, at.y + e.y, bed - 2.0, bed - 2.0,
 		r * 2.0, r * 2.0, state]))
 

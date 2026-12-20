@@ -13,7 +13,7 @@ const WATER_SHADER := preload("res://scripts/water.gdshader")
 const BASE_SIZE := 64.0  ## Meters across the smallest chunk.
 const QUADS := 32  ## Quads along each chunk side (2 m apart in the smallest chunks).
 ## River surface colours by state: flowing water, ice, dried-out bed.
-const RIVER_COLORS := [Color(0.17, 0.34, 0.47), Color(0.80, 0.87, 0.93), Color(0.66, 0.59, 0.46)]
+const RIVER_COLORS := [Color(0.17, 0.34, 0.47), Color(0.80, 0.87, 0.93), Color(0.52, 0.43, 0.31)]
 const CLIMATE_EVERY := 4  ## Vertices between climate lookups when building a chunk.
 const LEVELS := 12  ## Chunk sizes from 64 m up to 131 km.
 const SPLIT := 1.6  ## Split a chunk while the camera is closer than 0.8 chunk widths to it.
