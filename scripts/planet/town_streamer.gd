@@ -101,6 +101,11 @@ func finish_now(focus: Vector3) -> void:
 	update_view(focus)
 
 
+## The towns drawn now (each has .info, the settlement, and .plan).
+func loaded_towns() -> Array:
+	return _towns.values()
+
+
 func town_count() -> int:
 	return _towns.size()
 

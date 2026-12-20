@@ -52,6 +52,8 @@ func _process(_delta: float) -> bool:
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
 				["far_5000km_close", Vector3(4952014, 0, 3387855), 25.0],
 				["home_close", Vector3(6, 0, 4), 25.0]]
+	if OS.get_environment("FLY_ONLY") != "" and _wait == 0:  # Only the shots whose name has this in it.
+		_shots = _shots.filter(func(sh: Array) -> bool: return OS.get_environment("FLY_ONLY") in sh[0])
 	if _shots.is_empty():
 		return true
 	var shot: Array = _shots[0]
@@ -68,9 +70,14 @@ func _process(_delta: float) -> bool:
 			FogShading.set_window(_main.perception.window_origin, _main.perception.window_size())
 		if "reveal" in OS.get_cmdline_user_args():
 			FogShading.set_window(Vector2(-1e7, -1e7), 2e7)  # The white map covers the whole planet.
+			if "towns" in OS.get_cmdline_user_args():
+				_main.perception.add_circle(shot[1], 1500.0)  # So the townsfolk and travellers show.
+				_main.sim_time = _main.DAY_LENGTH * 0.2  # Late morning: busy streets.
 		_main.forest.finish_now(cam_world)
 		_main.towns.finish_now(cam_world)
 		_main.road_view.finish_now(cam_world)
+		_main.crowds.refresh(cam_world, _main.sim_time)
+		print("people: %s" % _main.crowds.stats)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1

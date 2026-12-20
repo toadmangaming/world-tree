@@ -1,0 +1,336 @@
+class_name Crowds
+extends Node3D
+## Ambient life in the generated settlements and on the roads between them: townsfolk walking the
+## streets of towns near the camera, and travellers on foot and carts on the country roads.
+##
+## Nobody here is simulated. Each person is a number: their street or road, where they started
+## and how fast they walk all come from a hash, and where they are now comes from the game clock.
+## So they cost nothing when nobody is looking and are in the same place whenever you come back.
+## Drawn as one MultiMesh per body (a handful of looks) plus one for carts, around an anchor near
+## the camera (so the floating origin only moves that node), and only where the tree can see:
+## they never show through the fog.
+
+const UPDATE := 0.1  ## Seconds between moves (10 a second; they walk about 13 cm in between).
+const TOWN_RANGE := 260.0  ## Streets this close to the camera have people in them (farther they are specks).
+const ROAD_RANGE := 1500.0  ## Road travellers are drawn this close to the camera.
+const MAX_WALKERS := 260  ## Each costs about 10 microseconds an update in GDScript.
+const MAX_CARTS := 60
+const LOOKS := 12
+const PER_METER := [1.0 / 60.0, 1.0 / 25.0, 1.0 / 7.0, 1.0 / 5.0]  ## People per meter of street by day, by tier.
+const PER_KM := [0.6, 1.2, 2.5, 4.0]  ## Travellers per km of road, by the smaller end's tier.
+const CART_SHARE := 0.3  ## Share of road travellers with a cart.
+const WALK := Vector2(1.0, 1.5)  ## m/s
+const CART := Vector2(1.6, 2.4)
+const LIFT := 0.42  ## Streets and roads are drawn this far above the ground.
+
+var stats := {"walkers": 0, "carts": 0, "towns": 0, "roads": 0}
+
+var _main
+var _perception: Perception
+var _heights: WorldHeight
+var _clock := 0.0
+var _body_mm: Array[MultiMeshInstance3D] = []
+var _cart_mm: MultiMeshInstance3D
+var _bufs: Array = []  ## One PackedFloat32Array per look, filled each update.
+var _cart_buf := PackedFloat32Array()
+var _road_scan := Vector3(INF, INF, INF)
+var _streets := {}  ## Settlement id -> per street [running lengths, centre (local), radius].
+var _ground := {}  ## Vector2i (2 m cells) -> ground height, reused while people walk over it.
+var _roads: Array = []  ## Roads near the camera, looked up again when it has moved 300 m.
+
+
+func setup(main, heights: WorldHeight) -> void:
+	_main = main
+	_perception = main.perception
+	_heights = heights
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2024
+	for i in LOOKS:
+		var v := Villager.new()
+		var jobs := [Villager.Job.FARMER, Villager.Job.MERCHANT, Villager.Job.SMITH, Villager.Job.WOODCUTTER,
+			Villager.Job.HERBALIST, Villager.Job.GUARD, Villager.Job.ELDER, Villager.Job.CHILD]
+		v.job = jobs[i % jobs.size()]
+		v.first_name = Names.FEMALE[i % Names.FEMALE.size()] if i % 2 == 1 else Names.MALE[i % Names.MALE.size()]
+		_body_mm.append(_new_mm(VillagerView.build_body(v, rng), VillagerView.shared_material()))
+		_bufs.append(PackedFloat32Array())
+	var wagon: Node3D = VillageBuilder.wagon()
+	var wagon_mesh: Mesh = null
+	var wagon_mat: Material = null
+	for c in wagon.get_children():
+		if c is MeshInstance3D:
+			wagon_mesh = c.mesh
+			wagon_mat = c.material_override
+			break
+	if wagon_mesh == null and wagon is MeshInstance3D:
+		wagon_mesh = (wagon as MeshInstance3D).mesh
+		wagon_mat = (wagon as MeshInstance3D).material_override
+	wagon.free()
+	_cart_mm = _new_mm(wagon_mesh, wagon_mat)
+
+
+func _new_mm(mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if mat != null:
+		mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	return mmi
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	if _clock < UPDATE or _main == null:
+		return
+	_clock = 0.0
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	refresh(FloatingOrigin.to_world(cam.global_position), _main.sim_time)
+
+
+## Puts everyone where they are at game time `t`, around the camera at world position `focus`.
+func refresh(focus: Vector3, t: float) -> void:
+	var anchor := Vector3(snappedf(focus.x, 256.0), 0.0, snappedf(focus.z, 256.0))
+	position = anchor
+	for b in _bufs.size():
+		_bufs[b] = PackedFloat32Array()
+	_cart_buf = PackedFloat32Array()
+	var walkers := 0
+	var carts := 0
+	var f2 := Vector2(focus.x, focus.z)
+	# Night empties the streets.
+	var busy := _busy(_main.hour() if _main.has_method("hour") else 12.0)
+	var us0 := Time.get_ticks_usec()
+	# Townsfolk fill the streets around where the camera looks, as far as it can make them out: a
+	# close camera gets a few busy streets rather than people spread thin over the whole town.
+	var town_range := TOWN_RANGE
+	var look := f2
+	if _main.rig != null:
+		look = Vector2(_main.rig.target_x, _main.rig.target_z)
+		town_range = clampf(_main.rig.distance * 1.3, 70.0, TOWN_RANGE)
+	# Townsfolk: so many per meter of street, on the streets near the camera, nearest first.
+	var towns := 0
+	for t_obj in _main.towns.loaded_towns():
+		var info: Dictionary = t_obj.info
+		var plan: TownPlan = t_obj.plan
+		if look.distance_to(info["pos"]) > town_range + float(info["radius"]):
+			continue
+		towns += 1
+		var tier: int = info["tier"]
+		var streets := plan.streets
+		var c: Vector2 = info["pos"]
+		var cache: Array = _street_cache(info, plan)
+		var order := []
+		for si in streets.size():
+			var sc: Array = cache[si]
+			var gap := look.distance_to(c + sc[1]) - float(sc[2])
+			if gap < town_range:
+				order.append([gap, si])
+		order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for o in order:
+			if walkers >= MAX_WALKERS:
+				break
+			var si: int = o[1]
+			var st: Array = streets[si]
+			var line: PackedVector2Array = st[0]
+			var cum: PackedFloat32Array = cache[si][0]
+			var length := cum[cum.size() - 1]
+			# The stretch of this street near the camera; skip anyone outside it before placing them.
+			var lo := INF
+			var hi := -INF
+			var fl := look - c
+			for i in line.size():
+				if line[i].distance_to(fl) < town_range + 30.0:
+					lo = minf(lo, cum[i])
+					hi = maxf(hi, cum[i])
+			if lo > hi:
+				continue
+			lo -= 30.0
+			hi += 30.0
+			var n := int(length * PER_METER[tier] * busy + 0.5)
+			var street_seed: int = cache[si][3]
+			for k in n:
+				if walkers >= MAX_WALKERS:
+					break
+				var h := _mix(street_seed + k * 0x9E3779B1)
+				var speed := lerpf(WALK.x, WALK.y, float((h >> 8) & 255) / 255.0)
+				var side := (float((h >> 16) & 255) / 255.0 - 0.5) * float(st[1]) * 0.7
+				var u := float((h >> 4) & 1023) / 1023.0 * length * 2.0 + speed * t
+				var s := pingpong(u, length)
+				if s < lo or s > hi:
+					continue
+				var back := fmod(u, length * 2.0) > length
+				var at := _at(line, cum, s)
+				var dir: Vector2 = at[1] * (-1.0 if back else 1.0)
+				var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
+				if look.distance_to(p) > town_range:
+					continue
+				if _place(_bufs[h % LOOKS], p, dir, anchor, 0.0):
+					walkers += 1
+	var us1 := Time.get_ticks_usec()
+	# Travellers on the roads.
+	if focus.distance_to(_road_scan) > 300.0:
+		_road_scan = focus
+		_scan_roads(f2)
+	for rd: Array in _roads:
+		var r: Array = rd[0]
+		var path: PackedVector2Array = r[2]
+		var cum: PackedFloat32Array = rd[1]
+		var near: Vector2 = rd[2]  # The stretch of this road (meters along it) near the camera.
+		var road_seed: int = rd[3]
+		var tier := mini(r[0]["tier"], r[1]["tier"])
+		var length := cum[cum.size() - 1]
+		var hw := Roads.width_of(r[0], r[1]) * 0.25
+		# Four steady streams: walkers and carts, each way. Within a stream everyone keeps the same
+		# pace, spaced `gap` apart (give or take a little), so only those near the camera are worked out.
+		for stream in 4:
+			var cart := stream >= 2
+			var forward := stream % 2 == 0
+			var per_km: float = PER_KM[tier] * busy * 0.5 * (CART_SHARE if cart else 1.0 - CART_SHARE)
+			if per_km <= 0.0:
+				continue
+			var gap := 1000.0 / per_km
+			var lim := CART if cart else WALK
+			var speed := lerpf(lim.x, lim.y, float(_mix(road_seed + stream) & 255) / 255.0)
+			var base := fmod(speed * t + float(_mix(road_seed + 7 * stream) & 4095) / 4095.0 * gap, gap)
+			var lo := near.x if forward else length - near.y
+			var hi := near.y if forward else length - near.x
+			var k0 := floori((lo - base) / gap) - 1
+			var k1 := floori((hi - base) / gap) + 1
+			for k in range(maxi(k0, 0), k1 + 1):
+				var h := _mix(road_seed + stream * 7919 + k * 0x9E3779B1)
+				var along := base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6
+				if along < 0.0 or along > length:
+					continue
+				var s := along if forward else length - along
+				var at := _at(path, cum, s)
+				var p: Vector2 = at[0]
+				if f2.distance_to(p) > ROAD_RANGE:
+					continue
+				var dir: Vector2 = at[1] * (1.0 if forward else -1.0)
+				p += Vector2(-dir.y, dir.x) * hw  # Each way keeps to its own side.
+				if cart:
+					if carts < MAX_CARTS and _place(_cart_buf, p, dir, anchor, 0.0):
+						carts += 1
+						# The carter walks alongside, a step ahead.
+						if walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0):
+							walkers += 1
+				elif walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p, dir, anchor, 0.0):
+					walkers += 1
+	var us2 := Time.get_ticks_usec()
+	for b in _bufs.size():
+		_fill(_body_mm[b].multimesh, _bufs[b])
+	_fill(_cart_mm.multimesh, _cart_buf)
+	stats["walkers"] = walkers
+	stats["carts"] = carts
+	stats["towns"] = towns
+	stats["roads"] = _roads.size()
+	stats["us"] = [us1 - us0, us2 - us1, Time.get_ticks_usec() - us2]  ## Microseconds: towns, roads, drawing.
+
+
+## Looks up the roads around the camera, each as [road, distance along it at every point, the
+## stretch (from, to) in meters along it that comes within ROAD_RANGE].
+func _scan_roads(f2: Vector2) -> void:
+	_roads.clear()
+	var reach := ROAD_RANGE + 300.0
+	for r in _heights.roads.in_rect(Rect2(f2 - Vector2(reach, reach), Vector2(reach, reach) * 2.0)):
+		var path: PackedVector2Array = r[2]
+		var cum := _running(path)
+		var lo := INF
+		var hi := -INF
+		for i in path.size():
+			if path[i].distance_to(f2) < reach:
+				lo = minf(lo, cum[i])
+				hi = maxf(hi, cum[i])
+		if lo <= hi:
+			_roads.append([r, cum, Vector2(lo - Roads.SPACING, hi + Roads.SPACING), hash([r[0]["id"], r[1]["id"]])])
+
+
+func _street_cache(info: Dictionary, plan: TownPlan) -> Array:
+	var cache: Array = _streets.get(info["id"], [])
+	if cache.is_empty():
+		if _streets.size() > 64:
+			_streets.clear()
+		for st in plan.streets:
+			var line: PackedVector2Array = st[0]
+			var lo := line[0]
+			var hi := line[0]
+			for q in line:
+				lo = lo.min(q)
+				hi = hi.max(q)
+			cache.append([_running(line), (lo + hi) * 0.5, (hi - lo).length() * 0.5, hash([info["id"], cache.size()])])
+		_streets[info["id"]] = cache
+	return cache
+
+
+static func _running(line: PackedVector2Array) -> PackedFloat32Array:
+	var cum := PackedFloat32Array()
+	cum.resize(line.size())
+	for i in range(1, line.size()):
+		cum[i] = cum[i - 1] + line[i - 1].distance_to(line[i])
+	return cum
+
+
+## Point and direction `s` meters along `path`, with its running lengths `cum` (binary search).
+static func _at(path: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Array:
+	var i := clampi(cum.bsearch(s) - 1, 0, path.size() - 2)
+	var seg := cum[i + 1] - cum[i]
+	var d := (path[i + 1] - path[i]) / maxf(seg, 0.001)
+	return [path[i] + d * (s - cum[i]), d]
+
+
+## A cheap integer hash (non-negative), for picking each person's look, pace and spot.
+static func _mix(x: int) -> int:
+	x = (x ^ (x >> 16)) * 0x45d9f3b
+	x = (x ^ (x >> 16)) * 0x45d9f3b
+	return (x ^ (x >> 16)) & 0x7fffffff
+
+
+## 1 in the day, fewer at dusk and dawn, a few at night.
+static func _busy(hour: float) -> float:
+	if hour >= 7.0 and hour <= 19.0:
+		return 1.0
+	if hour > 19.0 and hour < 22.0:
+		return lerpf(1.0, 0.04, (hour - 19.0) / 3.0)
+	if hour > 5.0 and hour < 7.0:
+		return lerpf(0.04, 1.0, (hour - 5.0) / 2.0)
+	return 0.04
+
+
+## Adds one instance at world (x, z) facing `dir`, if the tree can see that spot. Returns true if added.
+func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, lift: float) -> bool:
+	var world := Vector3(p.x, 0.0, p.y)
+	if _perception != null and not _perception.sees(world):
+		return false
+	var cell := Vector2i(floori(p.x * 0.5), floori(p.y * 0.5))
+	var ground: Variant = _ground.get(cell)
+	if ground == null:
+		if _ground.size() > 40000:
+			_ground.clear()
+		ground = maxf(_heights.height_at(cell.x * 2.0 + 1.0, cell.y * 2.0 + 1.0), _heights.water_level)
+		_ground[cell] = ground
+	# Turned to face `dir` (a unit vector): the rows of Basis(UP, atan2(dir.x, dir.y)), no trig.
+	var n := buf.size()
+	buf.resize(n + 12)
+	buf[n] = dir.y
+	buf[n + 2] = dir.x
+	buf[n + 3] = p.x - anchor.x
+	buf[n + 5] = 1.0
+	buf[n + 7] = float(ground) + LIFT * 0.5 + lift
+	buf[n + 8] = -dir.x
+	buf[n + 10] = dir.y
+	buf[n + 11] = p.y - anchor.z
+	return true
+
+
+static func _fill(mm: MultiMesh, buf: PackedFloat32Array) -> void:
+	@warning_ignore("integer_division")
+	var n := buf.size() / 12
+	if mm.instance_count != n:
+		mm.instance_count = n
+	if n > 0:
+		mm.buffer = buf

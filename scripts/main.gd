@@ -34,6 +34,7 @@ var terrain: Terrain
 var forest: ForestStreamer  ## Wild forest beyond the valley, streamed around the camera.
 var towns: TownStreamer  ## Generated hamlets, villages, towns and cities, streamed around the camera.
 var road_view: RoadStreamer  ## The roads between them.
+var crowds: Crowds  ## People in their streets and on the roads.
 var roots: RootNetwork
 var tree_visual: TreeVisual
 var rig: CameraRig
@@ -114,6 +115,9 @@ func _ready() -> void:
 	road_view = RoadStreamer.new()
 	add_child(road_view)
 	road_view.setup(terrain.heights)
+	crowds = Crowds.new()
+	add_child(crowds)
+	crowds.setup(self, terrain.heights)
 
 	tree_visual = TreeVisual.new()
 	add_child(tree_visual)
