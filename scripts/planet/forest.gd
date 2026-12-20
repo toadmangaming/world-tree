@@ -10,6 +10,19 @@ const TILE := 512.0
 const RADIUS := 1100.0  ## Tiles whose nearest edge is within this distance of the camera are kept.
 const DENSITY := 0.0034  ## Trees per square meter inside a forest patch.
 const MAX_JOBS := 3
+## Per biome: share of forest tries kept, weights for [pine, fir, oak, rock], tree shape, tint.
+## Temperate woodland keeps its own rules (below) so the land around the valley is unchanged.
+const GROWTH := {
+	Biomes.BOREAL: [1.3, [5, 5, 0, 0.6], Vector3(0.9, 1.15, 0.9), Color(0.85, 0.95, 0.9)],
+	Biomes.TUNDRA: [0.15, [0, 3, 0, 4], Vector3(0.5, 0.5, 0.5), Color(0.9, 0.9, 0.75)],
+	Biomes.ICE: [0.03, [0, 0, 0, 1], Vector3.ONE, Color(1, 1, 1)],
+	Biomes.ALPINE: [0.3, [5, 1, 0, 4], Vector3(0.8, 0.9, 0.8), Color(0.9, 0.95, 0.9)],
+	Biomes.DESERT: [0.06, [0, 0, 2, 7], Vector3(0.5, 0.45, 0.5), Color(1.0, 0.82, 0.5)],
+	Biomes.STEPPE: [0.18, [0, 1, 5, 2], Vector3(0.7, 0.6, 0.7), Color(1.0, 0.92, 0.6)],
+	Biomes.SAVANNA: [0.22, [0, 0, 9, 1], Vector3(1.5, 0.6, 1.5), Color(1.0, 0.9, 0.55)],
+	Biomes.JUNGLE: [1.6, [0, 0, 10, 0.3], Vector3(1.3, 1.4, 1.3), Color(0.65, 0.92, 0.55)],
+	Biomes.SWAMP: [0.6, [0, 3, 6, 0.3], Vector3(1.0, 0.85, 1.0), Color(0.75, 0.82, 0.62)],
+}
 
 var _heights: WorldHeight
 var _seed := 0
@@ -150,6 +163,11 @@ func build_buffers(key: Vector2i) -> Array:
 	var bufs: Array = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 	var tries := int(TILE * TILE * DENSITY)
 	var water := _heights.water_level
+	# Climate barely changes across a tile: take it once at the centre, then correct for height.
+	var cx := (key.x + 0.5) * TILE
+	var cz := (key.y + 0.5) * TILE
+	var ch := _heights.height_at(cx, cz)
+	var climate := _heights.climate_at(cx, cz, ch)
 	for i in tries:
 		var x := (key.x + rng.randf()) * TILE
 		var z := (key.y + rng.randf()) * TILE
@@ -160,28 +178,54 @@ func build_buffers(key: Vector2i) -> Array:
 		# Thick forest hugs the valley, then breaks into patches with meadows between.
 		var patch := smoothstep(0.0, 0.25, _mask.get_noise_2d(x, z) + 0.05)
 		var near_valley := 1.0 - smoothstep(WorldHeight.VALLEY_KEEP + 40.0, 600.0, d)
-		if roll > maxf(patch, near_valley * 0.9):
-			continue
-		var y := _heights.height_at(x, z)
-		if y < water + 0.4 or y > 700.0:
+		var y := 0.0
+		var biome := Biomes.TEMPERATE
+		if d > WorldHeight.HOME_RADIUS:  # Inside this the land is always temperate woodland.
+			y = _heights.height_at(x, z)
+			biome = Biomes.classify(climate.x - WorldHeight.LAPSE * (y - maxf(ch, 0.0)), climate.y, y, water)
+			var keep: float = GROWTH.get(biome, [1.0])[0]
+			if biome == Biomes.JUNGLE:
+				patch = maxf(patch, 0.8)
+			if roll > patch * keep:
+				continue
+		else:
+			if roll > maxf(patch, near_valley * 0.9):
+				continue
+			y = _heights.height_at(x, z)
+		if y < water + 0.4:
 			continue
 		var slope := absf(_heights.height_at(x + 2.0, z) - y) + absf(_heights.height_at(x, z + 2.0) - y)
 		if slope > 2.6:
 			continue
 		var kind := 0
 		var r2 := rng.randf()
-		if rng.randf() < 0.06:
-			kind = 3  # A boulder.
-		elif y > 220.0 or r2 < 0.45:
-			kind = 0
-		elif r2 < 0.65:
-			kind = 1
+		var scale := Vector3.ONE
+		var tint := Color(1, 1, 1)
+		if biome == Biomes.TEMPERATE:
+			if rng.randf() < 0.06:
+				kind = 3  # A boulder.
+			elif y > 220.0 or r2 < 0.45:
+				kind = 0
+			elif r2 < 0.65:
+				kind = 1
+			else:
+				kind = 2
 		else:
-			kind = 2
+			var g: Array = GROWTH[biome]
+			var w: Array = g[1]  # Weights for pine, fir, oak, rock.
+			var pick: float = rng.randf() * (w[0] + w[1] + w[2] + w[3])
+			kind = 0 if pick < w[0] else (1 if pick < w[0] + w[1] else (2 if pick < w[0] + w[1] + w[2] else 3))
+			scale = g[2]
+			tint = g[3]
 		var s := rng.randf_range(0.9, 2.2) if kind != 3 else rng.randf_range(0.3, 1.6)
-		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.1), s))
-		var tint := Color(0.9, 0.94, 0.88).lerp(Color(1.0, 1.0, 0.92), rng.randf())
+		if kind == 3:
+			scale = Vector3.ONE
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(
+			Vector3(s * scale.x, s * scale.y * rng.randf_range(0.9, 1.1), s * scale.z))
+		var shade := Color(0.9, 0.94, 0.88).lerp(Color(1.0, 1.0, 0.92), rng.randf())
+		if kind != 3:
+			shade *= tint
 		var o := Vector3(x, y - 0.1, z)
 		bufs[kind].append_array(PackedFloat32Array([basis.x.x, basis.y.x, basis.z.x, o.x, basis.x.y, basis.y.y,
-			basis.z.y, o.y, basis.x.z, basis.y.z, basis.z.z, o.z, tint.r, tint.g, tint.b, 1.0]))
+			basis.z.y, o.y, basis.x.z, basis.y.z, basis.z.z, o.z, shade.r, shade.g, shade.b, 1.0]))
 	return bufs

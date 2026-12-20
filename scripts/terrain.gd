@@ -12,6 +12,7 @@ const WATER_SHADER := preload("res://scripts/water.gdshader")
 
 const BASE_SIZE := 64.0  ## Meters across the smallest chunk.
 const QUADS := 32  ## Quads along each chunk side (2 m apart in the smallest chunks).
+const CLIMATE_EVERY := 4  ## Vertices between climate lookups when building a chunk.
 const LEVELS := 12  ## Chunk sizes from 64 m up to 131 km.
 const SPLIT := 1.6  ## Split a chunk while the camera is closer than 0.8 chunk widths to it.
 const UPLOAD_BUDGET_MS := 3.0
@@ -262,7 +263,18 @@ func build_arrays(key: Vector3i) -> Array:
 	verts.resize(count)
 	normals.resize(count)
 	colors.resize(count)
+	# Climate changes slowly: look it up on a coarse grid (at sea level) and blend between, then
+	# cool each vertex for its own height. A full lookup per vertex doubled build times.
+	var cn := QUADS / CLIMATE_EVERY + 1
+	var climate := PackedVector2Array()
+	climate.resize(cn * cn)
+	for cz in cn:
+		for cx in cn:
+			climate[cz * cn + cx] = heights.climate_at(ox + cx * CLIMATE_EVERY * step, oz + cz * CLIMATE_EVERY * step, 0.0)
 	for zi in n:
+		@warning_ignore("integer_division")
+		var cz0 := mini(zi / CLIMATE_EVERY, cn - 2)
+		var fz := (zi - cz0 * CLIMATE_EVERY) / float(CLIMATE_EVERY)
 		for xi in n:
 			var gi := (zi + 1) * g + xi + 1
 			var h := hs[gi]
@@ -270,7 +282,14 @@ func build_arrays(key: Vector3i) -> Array:
 			var i := zi * n + xi
 			verts[i] = Vector3(xi * step, h, zi * step)
 			normals[i] = normal
-			colors[i] = heights.color_at(ox + xi * step, oz + zi * step, h, normal.y)
+			@warning_ignore("integer_division")
+			var cx0 := mini(xi / CLIMATE_EVERY, cn - 2)
+			var fx := (xi - cx0 * CLIMATE_EVERY) / float(CLIMATE_EVERY)
+			var c0 := climate[cz0 * cn + cx0].lerp(climate[cz0 * cn + cx0 + 1], fx)
+			var c1 := climate[(cz0 + 1) * cn + cx0].lerp(climate[(cz0 + 1) * cn + cx0 + 1], fx)
+			var cl := c0.lerp(c1, fz)
+			cl.x -= WorldHeight.LAPSE * maxf(h, 0.0)
+			colors[i] = heights.color_at(ox + xi * step, oz + zi * step, h, normal.y, cl)
 	# Skirts: a strip hanging down from each edge hides cracks between chunks of different detail.
 	var edges := _edge_indices(n)
 	var indices := PackedInt32Array()

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Screenshots of the streamed ground at noon, from the valley out to 100 km away, and one from high above.
-## Run: xvfb-run godot --path . --rendering-driver opengl3 --script res://tests/flyover_shot.gd -- <outdir>
+## Run: xvfb-run godot --path . --rendering-driver opengl3 --script res://tests/flyover_shot.gd -- <outdir> [reveal] [biomes]
+## "biomes" adds a shot of the nearest stretch of each far biome.
 
 var _main: Node
 var _frame := 0
@@ -27,6 +28,7 @@ func _process(_delta: float) -> bool:
 		_main.process_mode = Node.PROCESS_MODE_DISABLED
 		_main.sim_time = _main.DAY_LENGTH * 0.23  # Late morning.
 		_main.sim_step(0.01)
+		_main._process(0.016)  # Moves the sun to the new time (the main node is paused).
 		_main.rig.bounds = INF
 		_main.terrain.process_mode = Node.PROCESS_MODE_ALWAYS
 		_main.rig.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -38,6 +40,9 @@ func _process(_delta: float) -> bool:
 			var tex := ImageTexture.create_from_image(white)
 			for m in FogShading._made:
 				m.set_shader_parameter("fog_map", tex)
+		if "biomes" in OS.get_cmdline_user_args():
+			_shots.clear()  # Only the biome shots.
+			_add_biome_shots()
 	if _shots.is_empty():
 		return true
 	var shot: Array = _shots[0]
@@ -64,3 +69,23 @@ func _process(_delta: float) -> bool:
 	print("saved %s: %d chunks" % [shot[0], _main.terrain.stats["chunks"]])
 	_shots.pop_front()
 	return _shots.is_empty()
+
+
+## Finds the nearest place of each far biome (50 km grid search) and queues a shot there.
+func _add_biome_shots() -> void:
+	var heights: WorldHeight = _main.terrain.heights
+	var want := [Biomes.BOREAL, Biomes.DESERT, Biomes.SAVANNA, Biomes.JUNGLE, Biomes.ALPINE, Biomes.TUNDRA,
+		Biomes.SWAMP, Biomes.STEPPE]
+	var found := {}
+	for ring in range(1, 60):
+		for k in ring * 8:
+			var a := TAU * k / (ring * 8)
+			var p := Vector2(cos(a), sin(a)) * ring * 50000.0
+			var b := heights.biome_at(p.x, p.y)
+			if b in want and not found.has(b):
+				found[b] = p
+	for b in found:
+		var p: Vector2 = found[b]
+		print("%s near %.0f, %.0f km" % [Biomes.name_of(b), p.x / 1000.0, p.y / 1000.0])
+		_shots.append(["biome_" + Biomes.name_of(b).to_lower().replace(" ", "_"),
+			Vector3(p.x, maxf(heights.height_at(p.x, p.y), 0.0), p.y), 300.0])

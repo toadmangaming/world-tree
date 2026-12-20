@@ -19,6 +19,10 @@ const SPAWN_LIFT := 0.16
 const OFFSET_TRIES := 64
 const OCEAN_SHARE := 0.5  ## Tyler chose half the planet under water.
 const PROBE_SAMPLES := 2000
+## Climate. The spawn sits at SPAWN_LATITUDE north; north is -z on the local map.
+const SPAWN_LATITUDE := 45.0
+const LAPSE := 0.012  ## Degrees C lost per meter of height (steeper than Earth's, for snowy peaks).
+const SPAWN_MOISTURE := 0.55
 
 var water_level := -0.6
 var _noise := FastNoiseLite.new()  ## The valley's rolling ground.
@@ -26,6 +30,10 @@ var _detail := FastNoiseLite.new()
 var _hills := FastNoiseLite.new()
 var _swells := FastNoiseLite.new()
 var _continent := FastNoiseLite.new()
+var _moist_regional := FastNoiseLite.new()
+var _moist_detail := FastNoiseLite.new()
+var _temp_noise := FastNoiseLite.new()
+var _moist_at_spawn := 0.0
 var _continent_offset := Vector3.ZERO
 var _continent_cut := 0.0  ## Continent value at the coastline's base (T).
 var _plains_slope := 230.0  ## Meters of land per unit of continent value near the coast (P).
@@ -49,6 +57,16 @@ func setup(world_seed: int) -> void:
 	_continent.frequency = 1.0
 	_continent.fractal_octaves = 5
 	_place_continents(world_seed)
+	_moist_regional.seed = world_seed + 31
+	_moist_regional.frequency = 1.0 / 40000.0
+	_moist_regional.fractal_octaves = 3
+	_moist_detail.seed = world_seed + 37
+	_moist_detail.frequency = 1.0 / 6000.0
+	_moist_detail.fractal_octaves = 2
+	_temp_noise.seed = world_seed + 41
+	_temp_noise.frequency = 1.0 / 60000.0
+	_moist_at_spawn = 0.0
+	_moist_at_spawn = _raw_moisture(0.0, 0.0, Vector3.UP)
 	_plateau = maxf(_valley_raw(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
 
 
@@ -67,13 +85,14 @@ func open_height(x: float, z: float) -> float:
 	var hills := (_hills.get_noise_2d(x, z) + 0.35) * 55.0
 	var swells := _swells.get_noise_2d(x, z) * 7.0
 	var bumps := _noise.get_noise_2d(x, z) * 3.2 + _detail.get_noise_2d(x, z) * 0.35
-	return continent_height(_direction(x, z)) + hills + swells + bumps
+	var inv := 1.0 / sqrt(x * x + RADIUS * RADIUS + z * z)  # _direction, inlined: this runs per vertex.
+	return continent_height(Vector3(x * inv, RADIUS * inv, z * inv)) + hills + swells + bumps
 
 
 ## Large-scale ground height for a direction from the planet's center (unit vector, spawn at +Y):
 ## oceans below zero, coastal plains, mountains deep inland. At the spawn it is OPEN_LAND.
 func continent_height(dir: Vector3) -> float:
-	var e := _continent_at(dir) - _continent_cut
+	var e := _continent.get_noise_3dv(dir * (RADIUS / CONTINENT_SCALE) + _continent_offset) - _continent_cut
 	var h := _plains_slope * e
 	if e < -0.08:  # Past the shelf the sea floor drops away.
 		h -= 5000.0 * (-e - 0.08)
@@ -191,20 +210,89 @@ func _valley_raw(x: float, z: float) -> float:
 	return lerpf(0.4, base + 0.4, flat) + rim
 
 
-## Ground colour at a point, from its height and slope (normal.y).
-func color_at(x: float, z: float, h: float, normal_y: float) -> Color:
+# --- Climate and biomes -------------------------------------------------------------------------
+
+## Latitude in degrees (+ north) of a direction from the planet's center.
+static func latitude(dir: Vector3) -> float:
+	var axis := Vector3(0.0, sin(deg_to_rad(SPAWN_LATITUDE)), -cos(deg_to_rad(SPAWN_LATITUDE)))
+	return rad_to_deg(asin(clampf(dir.dot(axis), -1.0, 1.0)))
+
+
+## (temperature in deg C, moisture 0..1) at a point whose ground height is `h`.
+## Warm at the equator and cold at the poles, colder with height; wet along the equator, near coasts
+## and in the mid-latitudes, dry in the subtropics and deep inland. The spawn is pinned to a mild,
+## moderately wet climate so the starting valley stays temperate woodland on every seed.
+func climate_at(x: float, z: float, h: float) -> Vector2:
+	return climate_of(_direction(x, z), x, z, h)
+
+
+## climate_at for any direction on the planet; (nx, nz) only place the small-scale noise.
+func climate_of(dir: Vector3, nx: float, nz: float, h: float) -> Vector2:
+	var lat := absf(latitude(dir))
+	var temp := 28.0 - 55.0 * pow(lat / 90.0, 2.0) - LAPSE * maxf(h, 0.0) + _temp_noise.get_noise_2d(nx, nz) * 3.0
+	var moist := clampf(SPAWN_MOISTURE + _raw_moisture(nx, nz, dir) - _moist_at_spawn, 0.0, 1.0)
+	return Vector2(temp, moist)
+
+
+func _raw_moisture(x: float, z: float, dir: Vector3) -> float:
+	var lat := absf(latitude(dir))
+	var bands := 0.25 * exp(-pow(lat / 10.0, 2.0)) - 0.32 * exp(-pow((lat - 27.0) / 9.0, 2.0)) \
+		+ 0.1 * exp(-pow((lat - 55.0) / 12.0, 2.0))
+	var inland := _continent_at(dir) - _continent_cut  # Small near the coast, large deep inland.
+	var coast := 0.18 * (1.0 - smoothstep(0.0, 0.25, inland))
+	return bands + coast + _moist_regional.get_noise_2d(x, z) * 0.35 + _moist_detail.get_noise_2d(x, z) * 0.12
+
+
+## Within this distance of the spawn all dry land is temperate woodland, so the valley and its
+## surroundings play the same on every seed.
+const HOME_RADIUS := 2000.0
+
+
+func biome_at(x: float, z: float) -> int:
+	var h := height_at(x, z)
+	if x * x + z * z < HOME_RADIUS * HOME_RADIUS:
+		return Biomes.SEA if h < water_level else Biomes.TEMPERATE
+	var c := climate_at(x, z, h)
+	return Biomes.classify(c.x, c.y, h, water_level)
+
+
+## Ground colour at a point, from its height and slope (normal.y). Pass `climate` (climate_at's
+## result) when it is already known; otherwise it is looked up.
+func color_at(x: float, z: float, h: float, normal_y: float, climate := Vector2.INF) -> Color:
 	var grass_a := Color(0.32, 0.45, 0.20)
 	var grass_b := Color(0.46, 0.52, 0.24)
 	var slope := 1.0 - normal_y
 	var c := grass_a.lerp(grass_b, clampf(_detail.get_noise_2d(x * 0.7, z * 0.7) * 0.5 + 0.5, 0.0, 1.0))
 	c = c.lerp(Color(0.42, 0.33, 0.22), smoothstep(0.08, 0.25, slope))
 	c = c.lerp(Color(0.48, 0.46, 0.43), smoothstep(0.25, 0.45, slope))
+	if x * x + z * z > VALLEY_KEEP * VALLEY_KEEP:  # The climate barely changes across the valley.
+		if climate.x == INF:
+			climate = climate_at(x, z, h)
+		# Mild and moderately wet, like the valley: every climate blend would be zero.
+		if climate.x < 9.0 or climate.x > 15.0 or climate.y < 0.42 or climate.y > 0.8:
+			c = _climate_tint(c, climate, h, slope)
 	c = c.lerp(Color(0.62, 0.56, 0.40), 1.0 - smoothstep(water_level, water_level + 0.5, h))
-	if h > 420.0:  # High ground turns to bare rock, then snow.
-		c = c.lerp(Color(0.5, 0.49, 0.47), smoothstep(420.0, 650.0, h))
-		c = c.lerp(Color(0.92, 0.93, 0.95), smoothstep(800.0, 950.0, h) * smoothstep(0.35, 0.0, slope))
 	if absf(x - WorldLayout.VILLAGE_CENTER.x) < 30.0 and absf(z - WorldLayout.VILLAGE_CENTER.z) < 30.0:
 		# Thornwick's green: short, grazed, brighter grass.
 		var green := WorldLayout.flat_distance(Vector3(x, 0, z), WorldLayout.village_point(0.0, 11.0))
 		c = c.lerp(Color(0.44, 0.56, 0.26), (1.0 - smoothstep(4.0, 8.0, green)) * 0.7)
+	return c
+
+
+## Shifts the temperate ground colour toward the local climate: sand and dry grass where it is dry,
+## dark conifer floor and tundra where it is cold, lush green in the tropics, rock and snow up high.
+## At the spawn's climate every blend is zero, so the valley keeps its colours.
+func _climate_tint(c: Color, climate: Vector2, h: float, slope: float) -> Color:
+	var temp := climate.x
+	var moist := climate.y
+	var warm := smoothstep(15.0, 22.0, temp)
+	c = c.lerp(Color(0.24, 0.42, 0.14), warm * smoothstep(0.55, 0.8, moist))  # Jungle.
+	c = c.lerp(Color(0.66, 0.60, 0.30), warm * smoothstep(0.56, 0.42, moist))  # Savanna grass.
+	c = c.lerp(Color(0.62, 0.57, 0.30), smoothstep(0.42, 0.25, moist) * smoothstep(4.0, 10.0, temp))  # Dry grass.
+	c = c.lerp(Color(0.82, 0.70, 0.46), smoothstep(0.26, 0.12, moist) * smoothstep(4.0, 10.0, temp))  # Sand.
+	c = c.lerp(Color(0.27, 0.31, 0.20), smoothstep(0.8, 0.9, moist) * smoothstep(80.0, 20.0, h))  # Bog.
+	c = c.lerp(Color(0.25, 0.36, 0.22), smoothstep(9.0, 5.0, temp))  # Conifer floor.
+	c = c.lerp(Color(0.55, 0.52, 0.42), smoothstep(3.0, -1.0, temp))  # Tundra.
+	c = c.lerp(Color(0.50, 0.49, 0.47), smoothstep(5.0, 1.0, temp) * smoothstep(500.0, 900.0, h))  # Bare rock.
+	c = c.lerp(Color(0.92, 0.93, 0.95), smoothstep(-3.0, -7.0, temp) * smoothstep(0.45, 0.1, slope))  # Snow.
 	return c

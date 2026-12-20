@@ -30,12 +30,13 @@ class Chunk:
 	## is next read, so idle soil costs nothing however much of it there is.
 	var stamp := PackedFloat64Array()
 	var dirty := true  ## Changed since its root-view picture was made.
+	var refill_k := 1.0  ## How fast water seeps back here compared with the valley (the biome's).
 
 	# Access goes through methods: inside the class the arrays change in place, without a copy.
 	func sync(i: int, refill: float) -> void:
 		var st := stamp[i]
 		if st != refill:
-			water[i] = cap[i] - (cap[i] - water[i]) * exp(st - refill)
+			water[i] = cap[i] - (cap[i] - water[i]) * exp((st - refill) * refill_k)
 			stamp[i] = refill
 
 	func sync_all(refill: float) -> void:
@@ -69,6 +70,8 @@ class Chunk:
 var chunks := {}  ## Vector2i chunk coords -> Chunk.
 var image: Image  ## R = water fill, G = nutrients, B = water capacity, for the root view's window.
 var window_origin := Vector2(-512, -512)
+## Where biomes come from. Without it (some tests) all soil is temperate valley soil.
+var heights: WorldHeight
 var _water_noise := FastNoiseLite.new()
 var _nutrient_noise := FastNoiseLite.new()
 var _tiles := {}  ## Chunk coords -> Image of its soil, for the root view.
@@ -190,19 +193,56 @@ func _generate(key: Vector2i) -> Chunk:
 	var w := ch.water
 	var cap := ch.cap
 	var nu := ch.nutrients
+	# The biome scales water and nutrients, blended between the chunk's corners so borders are soft.
+	var corners := _corner_biomes(key)
+	ch.refill_k = (Biomes.refill_mult(corners[0]) + Biomes.refill_mult(corners[1]) + Biomes.refill_mult(corners[2])
+		+ Biomes.refill_mult(corners[3])) * 0.25
+	var uniform := corners[0] == corners[1] and corners[1] == corners[2] and corners[2] == corners[3]
+	var wm := Vector4(Biomes.water_cap_mult(corners[0]), Biomes.water_cap_mult(corners[1]),
+		Biomes.water_cap_mult(corners[2]), Biomes.water_cap_mult(corners[3]))
+	var nm := Vector4(Biomes.nutrient_mult(corners[0]), Biomes.nutrient_mult(corners[1]),
+		Biomes.nutrient_mult(corners[2]), Biomes.nutrient_mult(corners[3]))
 	for y in CHUNK:
+		var fy := (y + 0.5) / CHUNK
 		for x in CHUNK:
 			var gx := key.x * CHUNK + x + NOISE_OFFSET
 			var gy := key.y * CHUNK + y + NOISE_OFFSET
 			var i := y * CHUNK + x
-			cap[i] = clampf(_water_noise.get_noise_2d(gx, gy) * 1.8 + 0.35, 0.05, 1.0) * MAX_WATER
+			var water_mult := wm.x
+			var nutrient_mult := nm.x
+			if not uniform:
+				var fx := (x + 0.5) / CHUNK
+				water_mult = lerpf(lerpf(wm.x, wm.y, fx), lerpf(wm.z, wm.w, fx), fy)
+				nutrient_mult = lerpf(lerpf(nm.x, nm.y, fx), lerpf(nm.z, nm.w, fx), fy)
+			cap[i] = clampf((_water_noise.get_noise_2d(gx, gy) * 1.8 + 0.35) * water_mult, 0.05, 1.0) * MAX_WATER
 			w[i] = cap[i]
 			var nv := _nutrient_noise.get_noise_2d(gx, gy)
-			nu[i] = 0.4 + clampf((nv - 0.2) * 5.0, 0.0, 1.0) * (MAX_NUTRIENTS - 0.4)
+			nu[i] = (0.4 + clampf((nv - 0.2) * 5.0, 0.0, 1.0) * (MAX_NUTRIENTS - 0.4)) * nutrient_mult
 	ch.water = w
 	ch.cap = cap
 	ch.nutrients = nu
 	return ch
+
+
+## Biomes at a chunk's four corners: top-left, top-right, bottom-left, bottom-right.
+func _corner_biomes(key: Vector2i) -> PackedInt32Array:
+	var out := PackedInt32Array([Biomes.TEMPERATE, Biomes.TEMPERATE, Biomes.TEMPERATE, Biomes.TEMPERATE])
+	if heights == null:
+		return out
+	for c in 4:
+		var x := (key.x + (c & 1)) * CHUNK_M
+		var z := (key.y + (c >> 1)) * CHUNK_M
+		var b := heights.biome_at(x, z)
+		out[c] = Biomes.TEMPERATE if b == Biomes.SEA else b
+	return out
+
+
+## The biome a soil cell lies in.
+func biome_of(id: int) -> int:
+	if heights == null:
+		return Biomes.TEMPERATE
+	var c := cell_center(id)
+	return heights.biome_at(c.x, c.z)
 
 
 # --- Simulation --------------------------------------------------------------------------------

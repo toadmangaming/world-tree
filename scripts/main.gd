@@ -65,6 +65,7 @@ var speed := 1  ## Simulation steps per physics tick.
 var low_graphics := false
 var _soil_refill_time := 0.0
 var _follow := false
+var _biome_check := 0.0
 
 
 func _ready() -> void:
@@ -82,6 +83,7 @@ func _ready() -> void:
 	terrain = Terrain.new()
 	add_child(terrain)
 	terrain.setup(WORLD_SIZE, WORLD_SEED, _soil_texture)
+	soil.heights = terrain.heights
 	var height_at := Callable(terrain, "height_at")
 
 	var decor := Decor.new()
@@ -230,9 +232,18 @@ func _perceive_new_roots() -> void:
 	_perceived_points = roots.points.size()
 
 
-func root_cost_per_m() -> float:
+## Energy per meter of new root ending at `at`: hard ground (frozen, rocky) costs more, sand less.
+func root_cost_per_m(at := Vector3.ZERO) -> float:
 	return ROOT_COST_PER_M * (1.0 - 0.2 * tree.skills.level("root_runners")) * evolution.root_cost_mult() \
-		/ tree.reach_scale()
+		/ tree.reach_scale() * Biomes.root_cost_mult(biome_at(at))
+
+
+## The biome at a point; the sea counts as the shore's land for roots.
+func biome_at(p: Vector3) -> int:
+	if p.x * p.x + p.z * p.z < WorldHeight.HOME_RADIUS * WorldHeight.HOME_RADIUS:
+		return Biomes.TEMPERATE
+	var b := terrain.heights.biome_at(p.x, p.z)
+	return Biomes.TEMPERATE if b == Biomes.SEA else b
 
 
 func max_stroke() -> float:
@@ -315,11 +326,12 @@ func try_grow_root(from_index: int, target: Vector3) -> float:
 	var start := roots.points[from_index]
 	var to := _clamp_to_reach(target, start)
 	var dist := Vector2(to.x - start.x, to.z - start.z).length()
-	var length := minf(dist, minf(max_stroke(), tree.energy / root_cost_per_m()))
+	var cost_per_m := root_cost_per_m(to)
+	var length := minf(dist, minf(max_stroke(), tree.energy / cost_per_m))
 	if length < 0.25:
 		return 0.0
 	var added := roots.add_stroke(from_index, to, length)
-	tree.energy -= added * root_cost_per_m()
+	tree.energy -= added * cost_per_m
 	_perceive_new_roots()
 	return added
 
@@ -420,6 +432,13 @@ func _process(delta: float) -> void:
 	var life := rain_h / 20.0 + 0.1
 	if absf(_rain.lifetime - life) > 0.15:
 		_rain.lifetime = life
+	_biome_check -= get_process_delta_time()
+	if _biome_check <= 0.0:
+		_biome_check = 0.5
+		var b := biome_at(rig.target)
+		var danger := Biomes.danger_of(b)
+		hud.biome_line = "" if b == Biomes.TEMPERATE else "Here: %s%s" % [Biomes.name_of(b),
+			"" if danger == "" else "   ·   danger: " + danger]
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
 	hud.show_villager(village, village.selected)
@@ -646,7 +665,7 @@ func _draw_overlay() -> void:
 		var to := _clamp_to_reach(p, start)
 		var dist := Vector2(to.x - start.x, to.z - start.z).length()
 		var length := minf(dist, max_stroke())
-		var cost := length * root_cost_per_m()
+		var cost := length * root_cost_per_m(to)
 		var ok := cost <= tree.energy
 		var dir := Vector2(to.x - start.x, to.z - start.z).normalized()
 		var end_xz := Vector2(start.x, start.z) + dir * length
@@ -656,6 +675,9 @@ func _draw_overlay() -> void:
 		_overlay_mesh.surface_set_color(col)
 		_overlay_mesh.surface_add_vertex(Vector3(end_xz.x, terrain.height_at(end_xz.x, end_xz.y) + 0.1, end_xz.y))
 		hint = "%.1f m root, %.0f energy" % [length, cost]
+		var biome := biome_at(to)
+		if biome != Biomes.TEMPERATE:
+			hint += "  ·  %s" % Biomes.name_of(biome)
 		if not ok:
 			hint += " (too costly, will stop short)"
 		hud.show_hint(hint, mouse, col)

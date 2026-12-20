@@ -13,6 +13,7 @@ var _energy := ProgressBar.new()
 var _water := ProgressBar.new()
 var _nutrients := ProgressBar.new()
 var _status := Label.new()
+var biome_line := ""  ## The biome under the camera, when it is not the home woodland.
 var _help := Label.new()
 var _banner := Label.new()
 var _hint := Label.new()
@@ -164,6 +165,8 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	var lines := PackedStringArray()
 	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Root" if root_view else "Surface"])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
+	if biome_line != "":
+		lines.append(biome_line)
 	if tree.health < TreeState.HEALTH_CAP * 0.8:
 		lines.append("Wounded! Growing at %d%% speed." % int(tree.health_factor() * 100.0) if tree.health > 0.0
 			else "Your trunk is broken. You cannot grow until it heals.")
