@@ -24,7 +24,7 @@ func _initialize() -> void:
 		if absf(w.continent_height(Vector3.UP) - WorldHeight.OPEN_LAND) > 0.01:
 			print("  FAIL: open land at the spawn moved")
 			ok = false
-		# Tyler chose a few wild patches (swamp, heath, rocky upland) within an Elder Tree's reach.
+		# Tyler chose a few wild patches (swamp, heath, rocky upland) an Elder Tree can reach with offshoots.
 		for patch in w._patches:
 			var c: Vector2 = patch[0]
 			if w.biome_at(c.x, c.y) != patch[2] or c.length() > 3300.0:

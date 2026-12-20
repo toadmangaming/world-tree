@@ -115,7 +115,7 @@ func _process(_delta: float) -> bool:
 				_main.skill_panel.visible = true
 				_main.skill_panel.refresh()
 				var evo: String = _main.tree.skills.evolution()
-				_main.skill_panel._hover = evo if evo != "" else "broad_leaves"
+				_main.skill_panel._hover = OS.get_environment("HOVER") if OS.get_environment("HOVER") != "" else (evo if evo != "" else "broad_leaves")
 		elif phase == 29:
 			var args := OS.get_cmdline_user_args()
 			var out := args[1] if args.size() > 1 else "user://"

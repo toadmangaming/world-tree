@@ -14,7 +14,10 @@ const STAGES := [
 const GOAL_STAGE := 2  ## First goal shown to the player: reach Sapling.
 ## Tyler chose: root reach jumps with each growth stage (meters as a sapling, then kilometers, later
 ## whole countries). Multiplies reach and the length of one root drag, and divides the cost per meter.
-const STAGE_REACH := [1.0, 1.0, 1.0, 4.0, 20.0]
+## Tyler asked for slower root reach (2026-12-20): smaller jumps (were 4x and 20x) and 3 m of reach
+## per meter of height instead of 4.
+const STAGE_REACH := [1.0, 1.0, 1.0, 3.0, 10.0]
+const REACH_PER_HEIGHT := 3.0
 ## How far the camera may pull back at each stage, so the view widens with the roots.
 const STAGE_VIEW := [260.0, 260.0, 260.0, 700.0, 3000.0]
 
@@ -26,6 +29,7 @@ var broken := false  ## Health hit 0 this step; the game makes the tree die back
 var grace := 0.0  ## Seconds after dying back when nothing can hurt the tree.
 var health := 100.0  ## Axes and thirst wear it down; rest, lightning (Storm Oak) and Sanctuary heal it.
 var auto_grow := true
+var seeking_roots := true  ## Seeking Roots grow on their own while this is on (R); only with the skill.
 var hydration := 1.0  ## 0..1, how much of the last tick's water need was met.
 ## A share of every bit of sunlight goes straight to growing taller, so spending
 ## on roots can slow growth but never stop it.
@@ -94,7 +98,7 @@ func nutrient_cap() -> float:
 
 
 func root_reach() -> float:
-	return (4.0 + height * 4.0) * (1.0 + 0.25 * skills.level("long_roots")) * reach_scale()
+	return (4.0 + height * REACH_PER_HEIGHT) * (1.0 + 0.25 * skills.level("long_roots")) * reach_scale()
 
 
 ## The current stage's reach multiplier (STAGE_REACH).

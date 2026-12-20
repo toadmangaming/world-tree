@@ -17,7 +17,8 @@ static func save(main, path: String = PATH) -> bool:
 		"version": 3,  # 3: soil saved as touched chunks only.
 		"sim_time": main.sim_time,
 		"tree": {"height": tree.height, "health": tree.health, "energy": tree.energy, "water": tree.water,
-			"nutrients": tree.nutrients, "stage": tree.stage, "auto_grow": tree.auto_grow},
+			"nutrients": tree.nutrients, "stage": tree.stage, "auto_grow": tree.auto_grow,
+			"seeking_roots": tree.seeking_roots},
 		"roots": {"points": pts, "parents": Array(roots.parents)},
 		"soil": soil.to_dict(),
 		"village": main.village.to_dict(),
@@ -50,6 +51,7 @@ static func load_into(main, path: String = PATH) -> bool:
 	tree.stage = int(t.get("stage", tree.stage))
 	main.rig.max_distance = TreeState.STAGE_VIEW[tree.stage]
 	tree.auto_grow = bool(t.get("auto_grow", true))
+	tree.seeking_roots = bool(t.get("seeking_roots", true))
 	var s: Dictionary = data.get("soil", {})
 	var soil: Soil = main.soil
 	if not s.is_empty():

@@ -123,7 +123,7 @@ func _ready() -> void:
 	add_child(_log)
 
 	_help.text = "You only see and hear near your roots.   Tab  root view: drag from a root to grow it, O offshoot   Click a person to listen in (F follow)   K skill tree\n" \
-		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   Space pause   +/- speed   F3 graphics   Ctrl+S save   Ctrl+L load"
+		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -176,6 +176,8 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 		lines.append("Out of nutrients. Find gold soil.")
 	if not tree.auto_grow:
 		lines.append("Auto-grow paused (G)")
+	if tree.skills.has("seeking_roots") and not tree.seeking_roots:
+		lines.append("Seeking Roots paused (R)")
 	if tree.skills.points > 0:
 		lines.append("%d skill point%s to spend (K)" % [tree.skills.points, "" if tree.skills.points == 1 else "s"])
 	_skills_button.text = "Skill Tree (K)" if tree.skills.points == 0 else "Skill Tree (K)  ●%d" % tree.skills.points

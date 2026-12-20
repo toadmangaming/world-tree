@@ -37,6 +37,8 @@ const DEFS := {
 		"desc": "You feel footsteps through the ground: sense 2 m farther around every root per level. At level 2 you are warned whenever someone sets out for you with an axe."},
 	"grafting": {"branch": "Roots", "name": "Grafting", "max": 2, "cost": 1, "needs": "root_web", "at": Vector2(1010, 960),
 		"desc": "Every offshoot adds 4% more energy from sunlight per level."},
+	"seeking_roots": {"branch": "Roots", "name": "Seeking Roots", "max": 3, "cost": 2, "needs": "mineral_taste", "at": Vector2(430, 1085),
+		"desc": "Your roots grow on their own, slowly, toward water and nutrients nearby. New roots can branch off any root you already have. They only use spare energy and stay out of dangerous land. Each level makes them faster and lets them look farther. Press R to turn this on or off."},
 	"root_memory": {"branch": "Roots", "name": "Root Memory", "max": 1, "cost": 2, "needs": "offshoot", "at": Vector2(1220, 850),
 		"desc": "When you die back you keep every root and lose only half as much height."},
 	# --- Canopy --------------------------------------------------------------------------------

@@ -68,6 +68,7 @@ var _soil_refill_time := 0.0
 var _follow := false
 var _biome_check := 0.0
 var hazards: Hazards
+var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
 
 
 func _ready() -> void:
@@ -117,6 +118,7 @@ func _ready() -> void:
 
 	hazards = Hazards.new()
 	hazards.setup(self, WORLD_SEED)
+	seeking.setup(self, WORLD_SEED)
 	hazards.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	hazards.roots_lost.connect(func(_m: float):
 		_sight_signature = ""
@@ -205,6 +207,7 @@ func sim_step(delta: float) -> void:
 	village.sim_step(delta, sim_time, hour(), raining)
 	hazards.sim_step(delta, daylight(), raining)
 	tree.step(delta, daylight())
+	seeking.sim_step(delta)
 	if tree.broken:
 		_die_back()
 	_power_cooldown -= delta
@@ -494,6 +497,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			KEY_G:
 				tree.auto_grow = not tree.auto_grow
+			KEY_R:
+				if not tree.skills.has("seeking_roots"):
+					hud.add_message("Learn Seeking Roots in the skill tree first (K)")
+				else:
+					tree.seeking_roots = not tree.seeking_roots
+					hud.add_message("Seeking Roots on. Your roots will find food and water by themselves."
+						if tree.seeking_roots else "Seeking Roots off. Your roots will wait for you.")
 			KEY_1:
 				use_power("fruit")
 			KEY_2:

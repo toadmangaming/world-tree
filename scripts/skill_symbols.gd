@@ -18,7 +18,7 @@ const FOR_SKILL := {
 	"waxy_leaves": "gloss", "sunreach": "vessel", "thornbark": "thorns", "lullaby": "moon",
 	"heartwood": "rings", "old_soul": "candle", "blight_wind": "wind", "bone_harvest": "bone",
 	"eye_of_storm": "cyclone", "ball_lightning": "orb", "solar_crown": "corona", "radiance": "rays",
-	"hyphal_net": "net", "puffballs": "puff",
+	"hyphal_net": "net", "puffballs": "puff", "seeking_roots": "seeker",
 }
 
 static var _cache := {}
@@ -188,6 +188,13 @@ static func _build() -> void:
 
 ## Symbols for the second wave of skills.
 static func _build_more(s: Dictionary) -> void:
+	s["seeker"] = [  # A root branching on its way down to a drop of something good.
+		[Vector2(-0.1, -0.95), Vector2(-0.15, -0.35), Vector2(0.15, 0.2), Vector2(0.3, 0.42)],
+		[Vector2(-0.15, -0.35), Vector2(-0.65, -0.05), Vector2(-0.8, 0.35)],
+		[Vector2(0.15, 0.2), Vector2(-0.2, 0.55)],
+		_circle(Vector2(0.5, 0.65), 0.24, 0, TAU, 12),
+		[Vector2(-0.8, 0.55), Vector2(-0.8, 0.62)], [Vector2(-0.2, 0.75), Vector2(-0.2, 0.82)],
+	]
 	s["crystal"] = [[Vector2(0, -0.95), Vector2(0.6, -0.35), Vector2(0, 0.95), Vector2(-0.6, -0.35), Vector2(0, -0.95)],
 		[Vector2(-0.6, -0.35), Vector2(0.6, -0.35)], [Vector2(-0.25, -0.35), Vector2(0, 0.95), Vector2(0.25, -0.35)],
 		[Vector2(-0.25, -0.35), Vector2(0, -0.95), Vector2(0.25, -0.35)]]
