@@ -10,8 +10,9 @@ static func save(main, path: String = PATH) -> bool:
 	var roots: RootNetwork = main.roots
 	var soil: Soil = main.soil
 	var pts := []
-	for p in roots.points:
-		pts.append([p.x, p.y, p.z])
+	for i in roots.points.size():
+		var p := roots.points[i]
+		pts.append([p.x + roots.leftovers[i].x, p.y, p.z + roots.leftovers[i].y])
 	var data := {
 		"version": 3,  # 3: soil saved as touched chunks only.
 		"sim_time": main.sim_time,
@@ -56,12 +57,15 @@ static func load_into(main, path: String = PATH) -> bool:
 	var r: Dictionary = data.get("roots", {})
 	if r.has("points"):
 		var pts := PackedVector3Array()
+		var leftovers := PackedVector2Array()
 		for p in r["points"]:
-			pts.append(Vector3(p[0], p[1], p[2]))
+			var v := Vector3(p[0], p[1], p[2])
+			pts.append(v)
+			leftovers.append(Vector2(p[0] - v.x, p[2] - v.z))
 		var parents := PackedInt32Array()
 		for p in r["parents"]:
 			parents.append(int(p))
-		main.roots.load_points(pts, parents)
+		main.roots.load_points(pts, parents, leftovers)
 	main.village.from_dict(data.get("village", {}))
 	# Older saves have no skills: points for height already grown are handed out again.
 	tree.skills.from_dict(data.get("skills", {}))

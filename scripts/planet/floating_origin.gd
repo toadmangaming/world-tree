@@ -27,6 +27,12 @@ static func to_world(p: Vector3) -> Vector3:
 	return Vector3(p.x + x, p.y, p.z + z)
 
 
+## What to_world() had to round off in x and z (a Vector3 only holds steps of 6 cm at 1,000 km).
+static func world_leftover(p: Vector3) -> Vector2:
+	var w := to_world(p)
+	return Vector2(p.x + x - w.x, p.z + z - w.z)
+
+
 ## Drawn position of a 2D world point (x, z), exact even far from the start.
 static func to_render_2d(p: Vector2) -> Vector2:
 	return Vector2(p.x - x, p.y - z)

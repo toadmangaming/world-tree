@@ -25,6 +25,7 @@ func _process(_delta: float) -> bool:
 		var before := FloatingOrigin.offset()
 		rig.target = Vector3(spot.x, 0, spot.y)
 		rig.distance = 60.0
+		rig.bounds = INF
 		rig._apply()
 		var s := Time.get_ticks_usec()
 		_main.update_origin()
@@ -52,6 +53,34 @@ func _process(_delta: float) -> bool:
 			miss = Vector2(hit.x - spot.x, hit.z - spot.y).length()
 			if miss > 2.0:
 				notes.append("screen middle hits %.1f m from the target" % miss)
+		# Small pans move the camera by exactly that much, not in the 6 cm steps a Vector3 holds out there.
+		var from_x: float = rig.camera.global_position.x + FloatingOrigin.x
+		var from_z: float = rig.camera.global_position.z + FloatingOrigin.z
+		var jolt := 0.0  # Biggest change in climb between two steps: the camera shaking up and down.
+		var climb := INF
+		for i in 100:
+			var y_before: float = rig.target_y
+			rig._pan(Vector2(0.01, 0.0))
+			rig._apply()
+			if climb != INF:
+				jolt = maxf(jolt, absf(rig.target_y - y_before - climb))
+			climb = rig.target_y - y_before
+		if jolt > 0.005:
+			notes.append("camera height jolts by %.3f m" % jolt)
+		var gone := Vector2(rig.camera.global_position.x + FloatingOrigin.x - from_x,
+			rig.camera.global_position.z + FloatingOrigin.z - from_z)
+		if gone.distance_to(Vector2(cos(rig.yaw), -sin(rig.yaw))) > 0.005:
+			notes.append("a 1 m pan moved the camera %s" % gone)
+		# A root grown to a clicked spot ends there.
+		var roots: RootNetwork = _main.roots
+		var drawn_hit: Vector3 = rig.ground_under(mid + Vector2(37, 23))
+		var aim := FloatingOrigin.to_world(drawn_hit)
+		roots.load_points(PackedVector3Array([Vector3(spot.x, 0, spot.y)]), PackedInt32Array([-1]))
+		roots.add_stroke(0, aim, 100.0, FloatingOrigin.world_leftover(drawn_hit))
+		var tip := roots.relative_point(roots.points.size() - 1, FloatingOrigin.x, FloatingOrigin.z)
+		var tip_miss := Vector2(tip.x - drawn_hit.x, tip.z - drawn_hit.z).length()
+		if tip_miss > 0.005:
+			notes.append("root ends %.3f m from the click" % tip_miss)
 		# Fog window: materials get it in drawn positions, small numbers near the camera.
 		if _main.perception.follow(rig.target, Perception.level_for(rig.distance)):
 			FogShading.set_window(_main.perception.window_origin, _main.perception.window_size())

@@ -18,6 +18,7 @@ const CLIMATE_EVERY := 4  ## Vertices between climate lookups when building a ch
 const LEVELS := 12  ## Chunk sizes from 64 m up to 131 km.
 const SPLIT := 1.6  ## Split a chunk while the camera is closer than 0.8 chunk widths to it.
 const UPLOAD_BUDGET_MS := 3.0
+const EXACT_RANGE := 16384.0  ## Within this many meters of the start, heights are smooth to 2 mm.
 const MAX_JOBS := 6  ## Chunk builds running on worker threads at once.
 
 var world_size := 400.0
@@ -39,6 +40,9 @@ var _jobs := {}  ## key -> WorkerThreadPool task id.
 var _results := {}  ## key -> mesh arrays, built and waiting to upload.
 var _mutex := Mutex.new()
 var _last_focus := Vector3(INF, INF, INF)
+var _cell_x := INF  ## The grid cell height_at() used last, and the heights of its corners.
+var _cell_z := INF
+var _cell_heights := Vector4.ZERO
 var stats := {"chunks": 0, "uploads": 0, "built": 0}
 
 
@@ -57,8 +61,23 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 	finish_now()
 
 
+## Ground height for everything standing on it, the camera and the mouse (main thread only). Far out
+## the height noise only tells spots a few cm apart from each other, so its height comes in small
+## jumps and the camera would shake up and down. There this blends between the corners of the 2 m grid the ground is drawn on instead.
 func height_at(x: float, z: float) -> float:
-	return heights.height_at(x, z)
+	if maxf(absf(x), absf(z)) < EXACT_RANGE:
+		return heights.height_at(x, z)
+	var step := BASE_SIZE / QUADS
+	var gx := floorf(x / step)
+	var gz := floorf(z / step)
+	if gx != _cell_x or gz != _cell_z:  # Neighbouring lookups mostly land in the same cell.
+		_cell_x = gx
+		_cell_z = gz
+		_cell_heights = Vector4(heights.height_at(gx * step, gz * step), heights.height_at((gx + 1.0) * step, gz * step),
+			heights.height_at(gx * step, (gz + 1.0) * step), heights.height_at((gx + 1.0) * step, (gz + 1.0) * step))
+	var fx := x / step - gx
+	var fz := z / step - gz
+	return lerpf(lerpf(_cell_heights.x, _cell_heights.y, fx), lerpf(_cell_heights.z, _cell_heights.w, fx), fz)
 
 
 ## Where the root view's soil map sits (it has its own window, always at full detail).

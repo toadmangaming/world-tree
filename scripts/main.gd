@@ -334,22 +334,26 @@ func daylight() -> float:
 
 ## Moves the floating origin with the camera so what is drawn stays near (0, 0, 0).
 func update_origin() -> void:
-	if FloatingOrigin.follow(rig.target.x, rig.target.z):
+	if FloatingOrigin.follow(rig.target_x, rig.target_z):
 		position = -FloatingOrigin.offset()
+		rig._apply()
 		FogShading.origin_moved()
 		terrain.origin_moved()
 
 
 ## Grows a root from an existing root point toward `target`. Clamped by reach and energy.
-func try_grow_root(from_index: int, target: Vector3) -> float:
+## `leftover` is what rounding `target` to a Vector3 lost (see FloatingOrigin.world_leftover).
+func try_grow_root(from_index: int, target: Vector3, leftover := Vector2.ZERO) -> float:
 	var start := roots.points[from_index]
 	var to := _clamp_to_reach(target, start)
-	var dist := Vector2(to.x - start.x, to.z - start.z).length()
+	if to != target:
+		leftover = Vector2.ZERO
+	var dist := roots.flat_to(from_index, to, leftover).length()
 	var cost_per_m := root_cost_per_m(to)
 	var length := minf(dist, minf(max_stroke(), tree.energy / cost_per_m))
 	if length < 0.25:
 		return 0.0
-	var added := roots.add_stroke(from_index, to, length)
+	var added := roots.add_stroke(from_index, to, length, leftover)
 	tree.energy -= added * cost_per_m
 	_perceive_new_roots()
 	return added
@@ -538,12 +542,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					else:
 						hud.add_message("No save found")
 	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var p = rig.screen_to_ground(event.position)
+		var drawn = rig.ground_under(event.position)
+		var p = null if drawn == null else FloatingOrigin.to_world(drawn)
 		if event.pressed:
 			_drag_from = roots.nearest_point(p, 2.0 + rig.distance * 0.04) if p != null else -1
 		else:
 			if _drag_from >= 0 and p != null:
-				var added := try_grow_root(_drag_from, p)
+				var added := try_grow_root(_drag_from, p, FloatingOrigin.world_leftover(drawn))
 				if added <= 0.0 and tree.energy < root_cost_per_m():
 					hud.show_banner("Not enough energy for roots")
 			_drag_from = -1
@@ -662,6 +667,8 @@ func _clamp_to_reach(target: Vector3, start: Vector3) -> Vector3:
 
 
 func _draw_overlay() -> void:
+	# Lines are built in drawn coordinates, which stay exact far out.
+	_overlay.position = FloatingOrigin.offset()
 	_overlay_mesh.clear_surfaces()
 	_overlay_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 	# Reach circles, one per trunk.
@@ -675,25 +682,28 @@ func _draw_overlay() -> void:
 				var x := c.x + cos(ang) * reach
 				var z := c.z + sin(ang) * reach
 				_overlay_mesh.surface_set_color(Color(0.9, 0.95, 1.0, 0.6))
-				_overlay_mesh.surface_add_vertex(Vector3(x, terrain.height_at(x, z) + 0.05, z))
+				_overlay_mesh.surface_add_vertex(Vector3(x - FloatingOrigin.x, terrain.height_at(x, z) + 0.05,
+					z - FloatingOrigin.z))
 	# Drag preview.
 	var hint := ""
 	var mouse := get_viewport().get_mouse_position()
-	var p = rig.screen_to_ground(mouse)
+	var drawn = rig.ground_under(mouse)
+	var p = null if drawn == null else FloatingOrigin.to_world(drawn)
 	if _drag_from >= 0 and p != null:
 		var start := roots.points[_drag_from]
 		var to := _clamp_to_reach(p, start)
-		var dist := Vector2(to.x - start.x, to.z - start.z).length()
-		var length := minf(dist, max_stroke())
+		var flat := roots.flat_to(_drag_from, to, FloatingOrigin.world_leftover(drawn) if to == p else Vector2.ZERO)
+		var length := minf(flat.length(), max_stroke())
 		var cost := length * root_cost_per_m(to)
 		var ok := cost <= tree.energy
-		var dir := Vector2(to.x - start.x, to.z - start.z).normalized()
-		var end_xz := Vector2(start.x, start.z) + dir * length
+		var from := roots.relative_point(_drag_from, FloatingOrigin.x, FloatingOrigin.z)
+		var end_xz := Vector2(from.x, from.z) + flat.normalized() * length
 		var col := Color(0.5, 1.0, 0.5) if ok else Color(1.0, 0.45, 0.35)
 		_overlay_mesh.surface_set_color(col)
-		_overlay_mesh.surface_add_vertex(start + Vector3(0, 0.3, 0))
+		_overlay_mesh.surface_add_vertex(from + Vector3(0, 0.3, 0))
 		_overlay_mesh.surface_set_color(col)
-		_overlay_mesh.surface_add_vertex(Vector3(end_xz.x, terrain.height_at(end_xz.x, end_xz.y) + 0.1, end_xz.y))
+		_overlay_mesh.surface_add_vertex(Vector3(end_xz.x,
+			terrain.height_at(end_xz.x + FloatingOrigin.x, end_xz.y + FloatingOrigin.z) + 0.1, end_xz.y))
 		hint = "%.1f m root, %.0f energy" % [length, cost]
 		var biome := biome_at(to)
 		if biome != Biomes.TEMPERATE:

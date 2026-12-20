@@ -7,7 +7,18 @@ const MIN_DISTANCE := 3.0
 const MAX_DISTANCE := 260.0
 
 var camera := Camera3D.new()
-var target := Vector3.ZERO
+## The world point the camera looks at. Kept as separate 64-bit numbers, because a Vector3 only holds
+## steps of 6 cm at 1,000 km from the start and panning would shake.
+var target_x := 0.0
+var target_y := 0.0
+var target_z := 0.0
+var target: Vector3:  ## The same point, rounded to a Vector3.
+	get:
+		return Vector3(target_x, target_y, target_z)
+	set(v):
+		target_x = v.x
+		target_y = v.y
+		target_z = v.z
 var yaw := 0.7
 var pitch := deg_to_rad(-52.0)
 var distance := 9.0
@@ -20,6 +31,7 @@ var _attributes := CameraAttributesPractical.new()
 
 
 func _ready() -> void:
+	top_level = true  # Placed straight in drawn coordinates, not as a world position under Main.
 	camera.fov = 38.0
 	camera.near = 0.05
 	camera.far = 2000.0
@@ -75,23 +87,28 @@ func zoom_to(goal: float) -> void:
 	_distance_goal = clampf(goal, MIN_DISTANCE, max_distance)
 
 
-## Where the mouse ray meets the ground, or null.
+## Where the mouse ray meets the ground in world coordinates, or null.
 func screen_to_ground(screen_pos: Vector2) -> Variant:
-	# The ray comes in drawn coordinates; the ground is looked up (and returned) in world ones.
-	var origin := FloatingOrigin.to_world(camera.project_ray_origin(screen_pos))
+	var drawn = ground_under(screen_pos)
+	return null if drawn == null else FloatingOrigin.to_world(drawn)
+
+
+## Where the mouse ray meets the ground in drawn coordinates, which stay exact far out, or null.
+func ground_under(screen_pos: Vector2) -> Variant:
+	var origin := camera.project_ray_origin(screen_pos)
 	var dir := camera.project_ray_normal(screen_pos)
 	var t := 0.0
 	var step := maxf(distance * 0.02, 0.1)
 	var prev_t := 0.0
 	while t < distance * 6.0:
 		var p := origin + dir * t
-		if p.y <= height_at.call(p.x, p.z):
+		if p.y <= height_at.call(p.x + FloatingOrigin.x, p.z + FloatingOrigin.z):
 			var lo := prev_t
 			var hi := t
 			for i in 16:
 				var mid := (lo + hi) * 0.5
 				var q := origin + dir * mid
-				if q.y <= height_at.call(q.x, q.z):
+				if q.y <= height_at.call(q.x + FloatingOrigin.x, q.z + FloatingOrigin.z):
 					hi = mid
 				else:
 					lo = mid
@@ -104,16 +121,19 @@ func screen_to_ground(screen_pos: Vector2) -> Variant:
 func _pan(screen_move: Vector2) -> void:
 	var forward := Vector3(-sin(yaw), 0, -cos(yaw))
 	var right := Vector3(cos(yaw), 0, -sin(yaw))
-	target += right * screen_move.x - forward * screen_move.y
-	var flat := Vector2(target.x, target.z).limit_length(bounds)
-	target.x = flat.x
-	target.z = flat.y
+	var step := right * screen_move.x - forward * screen_move.y
+	target_x += step.x
+	target_z += step.z
+	var far := sqrt(target_x * target_x + target_z * target_z)
+	if far > bounds:
+		target_x *= bounds / far
+		target_z *= bounds / far
 
 
 func _apply() -> void:
 	if height_at.is_valid():
-		target.y = height_at.call(target.x, target.z)
-	position = target
+		target_y = height_at.call(target_x, target_z)
+	position = Vector3(target_x - FloatingOrigin.x, target_y, target_z - FloatingOrigin.z)
 	rotation = Vector3(pitch, yaw, 0.0)
 	camera.position = Vector3(0, 0, distance)
 	# Keep the far/near ratio small (about 40,000) so depth stays precise however far out we zoom.
