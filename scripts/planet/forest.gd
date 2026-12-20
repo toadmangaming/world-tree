@@ -158,6 +158,16 @@ func _add_tile(key: Vector2i, bufs: Array) -> void:
 
 ## Instance buffers for one tile: pines, firs, oaks, rocks. 16 floats per instance (3 x 4 transform,
 ## then colour). Runs on worker threads.
+## True where people have cleared the land: the houses and the fields around a settlement, where
+## only an odd hedgerow tree is left standing.
+static func _cleared(towns: Array, x: float, z: float) -> bool:
+	for t in towns:
+		var dist := Vector2(x, z).distance_to(t["pos"])
+		if dist < float(t["radius"]):
+			return dist < float(t["core"]) * 1.3 + 30.0 or fposmod(sin(x * 12.9898 + z * 78.233) * 43758.5453, 1.0) > 0.05
+	return false
+
+
 func build_buffers(key: Vector2i) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(key.x, key.y, _seed))
@@ -170,12 +180,15 @@ func build_buffers(key: Vector2i) -> Array:
 	var ch := _heights.height_at(cx, cz)
 	var climate := _heights.climate_at(cx, cz, ch)
 	var pieces := _heights.rivers.pieces_in(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
+	var towns := _heights.settlements.in_rect(Rect2(key.x * TILE, key.y * TILE, TILE, TILE))
 	for i in tries:
 		var x := (key.x + rng.randf()) * TILE
 		var z := (key.y + rng.randf()) * TILE
 		var roll := rng.randf()
 		var d := sqrt(x * x + z * z)
 		if d < WorldHeight.VALLEY_KEEP:
+			continue
+		if not towns.is_empty() and _cleared(towns, x, z):
 			continue
 		# Thick forest hugs the valley, then breaks into patches with meadows between.
 		var patch := smoothstep(0.0, 0.25, _mask.get_noise_2d(x, z) + 0.05)

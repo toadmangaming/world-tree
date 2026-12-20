@@ -2,6 +2,7 @@ extends SceneTree
 ## Screenshots of the streamed ground at noon, from the valley out to 100 km away, and one from high above.
 ## Run: xvfb-run godot --path . --rendering-driver opengl3 --script res://tests/flyover_shot.gd -- <outdir> [reveal] [biomes]
 ## "biomes" adds a shot of the nearest stretch of each far biome.
+## "towns" shows the capital, a town, a village and a hamlet from high up and close in.
 ## "far" shows close-ups 1,000 and 5,000 km out, where the ground would shake without the floating origin.
 
 var _main: Node
@@ -44,6 +45,8 @@ func _process(_delta: float) -> bool:
 		if "biomes" in OS.get_cmdline_user_args():
 			_shots.clear()  # Only the biome shots.
 			_add_biome_shots()
+		if "towns" in OS.get_cmdline_user_args():
+			_shots = _town_shots()
 		if "far" in OS.get_cmdline_user_args():
 			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
@@ -66,6 +69,7 @@ func _process(_delta: float) -> bool:
 		if "reveal" in OS.get_cmdline_user_args():
 			FogShading.set_window(Vector2(-1e7, -1e7), 2e7)  # The white map covers the whole planet.
 		_main.forest.finish_now(cam_world)
+		_main.towns.finish_now(cam_world)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1
@@ -80,6 +84,27 @@ func _process(_delta: float) -> bool:
 
 
 ## Finds the nearest place of each far biome (50 km grid search) and queues a shot there.
+func _town_shots() -> Array:
+	var st: Settlements = _main.terrain.heights.settlements
+	var shots := []
+	var cap: Dictionary = st.capital
+	var c := Vector3(cap["pos"].x, 0, cap["pos"].y)
+	shots.append(["town_capital_high", c, 2200.0])
+	shots.append(["town_capital_centre", c + Vector3(40, 0, 30), 260.0])
+	shots.append(["town_capital_street", c + Vector3(120, 0, 60), 70.0])
+	shots.append(["town_capital_wall", c + Vector3(cap["core"] * 0.7, 0, cap["core"] * 0.7), 160.0])
+	var seen := {}
+	for s in st.near(0, 0, 40000.0):
+		var key: String = Settlements.TIER_NAMES[s["tier"]].to_lower()
+		if seen.has(key) or s["capital"]:
+			continue
+		seen[key] = true
+		var p := Vector3(s["pos"].x, 0, s["pos"].y)
+		shots.append(["town_%s_high" % key, p, maxf(float(s["core"]) * 3.0, 250.0)])
+		shots.append(["town_%s_close" % key, p + Vector3(15, 0, 10), 60.0])
+	return shots
+
+
 func _add_biome_shots() -> void:
 	var heights: WorldHeight = _main.terrain.heights
 	var want := [Biomes.BOREAL, Biomes.DESERT, Biomes.SAVANNA, Biomes.JUNGLE, Biomes.ALPINE, Biomes.TUNDRA,

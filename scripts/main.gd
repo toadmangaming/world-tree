@@ -29,6 +29,7 @@ var soil: Soil
 var tree: TreeState
 var terrain: Terrain
 var forest: ForestStreamer  ## Wild forest beyond the valley, streamed around the camera.
+var towns: TownStreamer  ## Generated hamlets, villages, towns and cities, streamed around the camera.
 var roots: RootNetwork
 var tree_visual: TreeVisual
 var rig: CameraRig
@@ -95,6 +96,9 @@ func _ready() -> void:
 	add_child(forest)
 	forest.setup(terrain.heights, WORLD_SEED)
 	forest.finish_now(Vector3(0, 10, 0))
+	towns = TownStreamer.new()
+	add_child(towns)
+	towns.setup(terrain.heights)
 
 	tree_visual = TreeVisual.new()
 	add_child(tree_visual)

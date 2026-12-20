@@ -35,6 +35,7 @@ var _moist_detail := FastNoiseLite.new()
 var _temp_noise := FastNoiseLite.new()
 var _moist_at_spawn := 0.0
 var rivers := Rivers.new()
+var settlements := Settlements.new()
 var _continent_offset := Vector3.ZERO
 var _continent_cut := 0.0  ## Continent value at the coastline's base (T).
 var _plains_slope := 230.0  ## Meters of land per unit of continent value near the coast (P).
@@ -70,6 +71,7 @@ func setup(world_seed: int) -> void:
 	_moist_at_spawn = 0.0
 	_moist_at_spawn = _raw_moisture(0.0, 0.0, Vector3.UP)
 	rivers.setup(self, world_seed)
+	settlements.setup(self, world_seed)
 	_plateau = maxf(_valley_raw(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z), water_level + 0.9)
 
 
