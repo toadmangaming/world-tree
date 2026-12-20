@@ -1,104 +1,318 @@
 class_name Soil
 extends RefCounted
-## Underground resources on a grid of cells.
-## Water refills slowly when dry and quickly when it rains.
+## Underground resources in 2 m cells. Water refills slowly when dry and quickly when it rains.
 ## Nutrients are finite deposits, so the roots have to keep spreading.
+##
+## Stored sparsely in chunks of 64 x 64 cells (128 m). A chunk only exists once something has
+## touched it; until then its soil is exactly what the seed gives, so the rest of the planet costs
+## nothing and saves hold only the chunks that changed. A cell is named by one int id that encodes
+## its global cell coordinates, valid anywhere on the planet.
 
 const CELL_SIZE := 2.0
+const CHUNK := 64
+const CHUNK_M := CELL_SIZE * CHUNK
 const DRY_REFILL := 0.006  ## Share of missing water restored per second.
 const RAIN_REFILL := 0.08
 const MAX_WATER := 4.0
 const MAX_NUTRIENTS := 8.0
+const BIAS := 1 << 30  ## Keeps cell ids positive.
+const SPAN := 1 << 31
+## The original 400 m map's cell (0, 0) was at (-200, -200); noise keeps using those coordinates
+## so the soil around the tree is unchanged.
+const NOISE_OFFSET := 100
 
-var cells: int
-var world_size: float
-var water: PackedFloat32Array
-var water_cap: PackedFloat32Array
-var nutrients: PackedFloat32Array
-var image: Image  ## R = water fill, G = nutrients. Drawn by the root view.
+## One 128 m chunk of soil. A class, so its arrays are changed in place.
+class Chunk:
+	var water := PackedFloat32Array()
+	var cap := PackedFloat32Array()
+	var nutrients := PackedFloat32Array()
+	## Each cell's refill stamp: water seeps back lazily, worked out from the stamp whenever the cell
+	## is next read, so idle soil costs nothing however much of it there is.
+	var stamp := PackedFloat64Array()
+	var dirty := true  ## Changed since its root-view picture was made.
+
+	# Access goes through methods: inside the class the arrays change in place, without a copy.
+	func sync(i: int, refill: float) -> void:
+		var st := stamp[i]
+		if st != refill:
+			water[i] = cap[i] - (cap[i] - water[i]) * exp(st - refill)
+			stamp[i] = refill
+
+	func sync_all(refill: float) -> void:
+		for i in stamp.size():
+			sync(i, refill)
+
+	func get_water(i: int, refill: float) -> float:
+		sync(i, refill)
+		return water[i]
+
+	func put_water(i: int, v: float, refill: float) -> void:
+		sync(i, refill)
+		water[i] = v
+		dirty = true
+
+	func put_nutrients(i: int, v: float) -> void:
+		nutrients[i] = v
+		dirty = true
+
+	## Takes up to `w` water and `n` nutrients from cell `i`. Returns what it took.
+	func take(i: int, w: float, n: float, refill: float) -> Vector2:
+		sync(i, refill)
+		var tw := minf(water[i], w)
+		var tn := minf(nutrients[i], n)
+		water[i] -= tw
+		nutrients[i] -= tn
+		dirty = true
+		return Vector2(tw, tn)
 
 
-func _init(p_world_size: float, world_seed: int) -> void:
-	world_size = p_world_size
-	cells = int(world_size / CELL_SIZE)
-	var n := cells * cells
-	water.resize(n)
-	water_cap.resize(n)
-	nutrients.resize(n)
+var chunks := {}  ## Vector2i chunk coords -> Chunk.
+var image: Image  ## R = water fill, G = nutrients, B = water capacity, for the root view's window.
+var window_origin := Vector2(-512, -512)
+var _water_noise := FastNoiseLite.new()
+var _nutrient_noise := FastNoiseLite.new()
+var _tiles := {}  ## Chunk coords -> Image of its soil, for the root view.
+var _last_key := Vector2i(1 << 30, 0)  ## The chunk used last: most lookups hit the same one.
+var _last_chunk: Chunk
+## Total refill so far, as -log of the share of missing water still missing. Grows with time,
+## faster in rain; each cell catches up to it when it is next touched.
+var _refill := 0.0
 
-	var water_noise := FastNoiseLite.new()
-	water_noise.seed = world_seed + 11
-	water_noise.frequency = 0.045
-	var nutrient_noise := FastNoiseLite.new()
-	nutrient_noise.seed = world_seed + 23
-	nutrient_noise.frequency = 0.09
 
-	for y in cells:
-		for x in cells:
-			var i := y * cells + x
-			var w := clampf(water_noise.get_noise_2d(x, y) * 1.8 + 0.35, 0.05, 1.0)
-			water_cap[i] = w * MAX_WATER
-			water[i] = water_cap[i]
-			var nv := nutrient_noise.get_noise_2d(x, y)
-			nutrients[i] = 0.4 + clampf((nv - 0.2) * 5.0, 0.0, 1.0) * (MAX_NUTRIENTS - 0.4)
+func _init(_unused_world_size: float, world_seed: int) -> void:
+	_water_noise.seed = world_seed + 11
+	_water_noise.frequency = 0.045
+	_nutrient_noise.seed = world_seed + 23
+	_nutrient_noise.frequency = 0.09
+	var px := CHUNK * Perception.WINDOW_CHUNKS
+	image = Image.create(px, px, false, Image.FORMAT_RGB8)
 
-	image = Image.create(cells, cells, false, Image.FORMAT_RGB8)
-	refresh_image()
 
+# --- Cell ids ----------------------------------------------------------------------------------
 
 func index_at(pos: Vector3) -> int:
-	var half := world_size * 0.5
-	var x := int(floor((pos.x + half) / CELL_SIZE))
-	var y := int(floor((pos.z + half) / CELL_SIZE))
-	if x < 0 or y < 0 or x >= cells or y >= cells:
-		return -1
-	return y * cells + x
+	return id_of(int(floor(pos.x / CELL_SIZE)), int(floor(pos.z / CELL_SIZE)))
 
 
-func cell_center(i: int) -> Vector3:
-	var half := world_size * 0.5
+static func id_of(gx: int, gy: int) -> int:
+	return (gx + BIAS) * SPAN + (gy + BIAS)
+
+
+static func cell_of(id: int) -> Vector2i:
 	@warning_ignore("integer_division")
-	var y := i / cells
-	var x := i % cells
-	return Vector3(x * CELL_SIZE - half + CELL_SIZE * 0.5, 0.0, y * CELL_SIZE - half + CELL_SIZE * 0.5)
+	return Vector2i(id / SPAN - BIAS, id % SPAN - BIAS)
 
 
-## Pull water and nutrients through roots. `cell_lengths` maps cell index to meters of root in it.
+func cell_center(id: int) -> Vector3:
+	var c := cell_of(id)
+	return Vector3((c.x + 0.5) * CELL_SIZE, 0.0, (c.y + 0.5) * CELL_SIZE)
+
+
+## The id of the cell `dx`, `dy` cells away.
+static func neighbor(id: int, dx: int, dy: int) -> int:
+	return id + dx * SPAN + dy
+
+
+## Every cell id within `radius` meters of `center`.
+func cells_near(center: Vector3, radius: float) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	var x0 := int(floor((center.x - radius) / CELL_SIZE))
+	var x1 := int(floor((center.x + radius) / CELL_SIZE))
+	var y0 := int(floor((center.z - radius) / CELL_SIZE))
+	var y1 := int(floor((center.z + radius) / CELL_SIZE))
+	for gy in range(y0, y1 + 1):
+		for gx in range(x0, x1 + 1):
+			var dx := (gx + 0.5) * CELL_SIZE - center.x
+			var dz := (gy + 0.5) * CELL_SIZE - center.z
+			if dx * dx + dz * dz <= radius * radius:
+				out.append(id_of(gx, gy))
+	return out
+
+
+# --- Reading and writing cells ----------------------------------------------------------------
+
+func water(id: int) -> float:
+	return _chunk_of_id(id).get_water(_slot_of_id(id), _refill)
+
+
+func water_cap(id: int) -> float:
+	return _chunk_of_id(id).cap[_slot_of_id(id)]
+
+
+func nutrients(id: int) -> float:
+	return _chunk_of_id(id).nutrients[_slot_of_id(id)]
+
+
+func set_water(id: int, value: float) -> void:
+	_chunk_of_id(id).put_water(_slot_of_id(id), value, _refill)
+
+
+func set_nutrients(id: int, value: float) -> void:
+	_chunk_of_id(id).put_nutrients(_slot_of_id(id), value)
+
+
+## Takes up to `amount` water from a cell. Returns what it took.
+func take_water(id: int, amount: float) -> float:
+	return _chunk_of_id(id).take(_slot_of_id(id), amount, 0.0, _refill).x
+
+
+## The cell's slot inside its chunk. CHUNK is 64, so bit masks give the positive remainder.
+static func _slot_of_id(id: int) -> int:
+	@warning_ignore("integer_division")
+	var gx := id / SPAN - BIAS
+	var gy := id % SPAN - BIAS
+	return (gy & (CHUNK - 1)) * CHUNK + (gx & (CHUNK - 1))
+
+
+## The chunk holding a cell, generated from the seed the first time anything touches it.
+func _chunk_of_id(id: int) -> Chunk:
+	@warning_ignore("integer_division")
+	var key := Vector2i((id / SPAN - BIAS) >> 6, (id % SPAN - BIAS) >> 6)
+	if key == _last_key:
+		return _last_chunk
+	var ch: Chunk = chunks.get(key)
+	if ch == null:
+		ch = _generate(key)
+		chunks[key] = ch
+	_last_key = key
+	_last_chunk = ch
+	return ch
+
+
+func _generate(key: Vector2i) -> Chunk:
+	var n := CHUNK * CHUNK
+	var ch := Chunk.new()
+	ch.water.resize(n)
+	ch.cap.resize(n)
+	ch.nutrients.resize(n)
+	ch.stamp.resize(n)
+	ch.stamp.fill(_refill)
+	var w := ch.water
+	var cap := ch.cap
+	var nu := ch.nutrients
+	for y in CHUNK:
+		for x in CHUNK:
+			var gx := key.x * CHUNK + x + NOISE_OFFSET
+			var gy := key.y * CHUNK + y + NOISE_OFFSET
+			var i := y * CHUNK + x
+			cap[i] = clampf(_water_noise.get_noise_2d(gx, gy) * 1.8 + 0.35, 0.05, 1.0) * MAX_WATER
+			w[i] = cap[i]
+			var nv := _nutrient_noise.get_noise_2d(gx, gy)
+			nu[i] = 0.4 + clampf((nv - 0.2) * 5.0, 0.0, 1.0) * (MAX_NUTRIENTS - 0.4)
+	ch.water = w
+	ch.cap = cap
+	ch.nutrients = nu
+	return ch
+
+
+# --- Simulation --------------------------------------------------------------------------------
+
+## Pull water and nutrients through roots. `cell_lengths` maps cell id to meters of root in it.
 ## Takes no more than `water_room` and `nutrient_room`. Returns (water, nutrients) taken.
 func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, delta: float,
 		water_room: float, nutrient_room: float) -> Vector2:
 	var want_w := 0.0
 	var want_n := 0.0
-	for i: int in cell_lengths:
-		var meters: float = cell_lengths[i]
-		want_w += minf(water[i], water_rate * meters * delta)
-		want_n += minf(nutrients[i], nutrient_rate * meters * delta)
+	for id: int in cell_lengths:
+		var meters: float = cell_lengths[id]
+		want_w += minf(water(id), water_rate * meters * delta)
+		want_n += minf(nutrients(id), nutrient_rate * meters * delta)
 	var scale_w := 1.0 if want_w <= water_room else maxf(water_room, 0.0) / want_w
 	var scale_n := 1.0 if want_n <= nutrient_room else maxf(nutrient_room, 0.0) / want_n
 	var got_w := 0.0
 	var got_n := 0.0
-	for i: int in cell_lengths:
-		var meters: float = cell_lengths[i]
-		var tw := minf(water[i], water_rate * meters * delta) * scale_w
-		var tn := minf(nutrients[i], nutrient_rate * meters * delta) * scale_n
-		water[i] -= tw
-		nutrients[i] -= tn
-		got_w += tw
-		got_n += tn
+	for id: int in cell_lengths:
+		var meters: float = cell_lengths[id]
+		var ch := _chunk_of_id(id)
+		var s := _slot_of_id(id)
+		var got := ch.take(s, minf(ch.water[s], water_rate * meters * delta) * scale_w,
+			minf(ch.nutrients[s], nutrient_rate * meters * delta) * scale_n, _refill)
+		got_w += got.x
+		got_n += got.y
 	return Vector2(got_w, got_n)
 
 
+## Water seeps back everywhere. Only the running total moves; cells catch up when next touched.
 func regen(delta: float, raining: bool) -> void:
-	var rate := minf((RAIN_REFILL if raining else DRY_REFILL) * delta, 1.0)
-	for i in water.size():
-		water[i] += (water_cap[i] - water[i]) * rate
+	var rate := minf((RAIN_REFILL if raining else DRY_REFILL) * delta, 0.999)
+	_refill += -log(1.0 - rate)
+	for key in chunks:
+		chunks[key].dirty = true
 
 
+# --- Root view window --------------------------------------------------------------------------
+
+## Rebuilds the root view's soil window around `window_origin` (kept in step with the fog window).
 func refresh_image() -> void:
+	var base := Vector2i(int(round(window_origin.x / CHUNK_M)), int(round(window_origin.y / CHUNK_M)))
+	for ly in Perception.WINDOW_CHUNKS:
+		for lx in Perception.WINDOW_CHUNKS:
+			var key := base + Vector2i(lx, ly)
+			var tile: Image = _tiles.get(key)
+			var ch: Chunk = chunks.get(key)
+			if tile == null or (ch != null and ch.dirty):
+				tile = _make_tile(key)
+				_tiles[key] = tile
+				if ch != null:
+					ch.dirty = false
+			image.blit_rect(tile, Rect2i(0, 0, CHUNK, CHUNK), Vector2i(lx, ly) * CHUNK)
+	if _tiles.size() > 400:  # Forget far-away tiles; they are cheap to make again.
+		for key: Vector2i in _tiles.keys():
+			var local := key - base
+			if local.x < -2 or local.y < -2 or local.x > Perception.WINDOW_CHUNKS + 2 or local.y > Perception.WINDOW_CHUNKS + 2:
+				_tiles.erase(key)
+
+
+func _make_tile(key: Vector2i) -> Image:
+	# An untouched chunk is generated just for its picture and not kept.
+	var ch: Chunk = chunks.get(key)
+	if ch == null:
+		ch = _generate(key)
+	ch.sync_all(_refill)
+	var w := ch.water
+	var cap := ch.cap
+	var nu := ch.nutrients
 	var data := PackedByteArray()
-	data.resize(cells * cells * 3)
-	for i in water.size():
-		data[i * 3] = int(clampf(water[i] / MAX_WATER, 0.0, 1.0) * 255.0)
-		data[i * 3 + 1] = int(clampf(nutrients[i] / MAX_NUTRIENTS, 0.0, 1.0) * 255.0)
-		data[i * 3 + 2] = int(clampf(water_cap[i] / MAX_WATER, 0.0, 1.0) * 255.0)
-	image.set_data(cells, cells, false, Image.FORMAT_RGB8, data)
+	data.resize(CHUNK * CHUNK * 3)
+	for i in w.size():
+		data[i * 3] = int(clampf(w[i] / MAX_WATER, 0.0, 1.0) * 255.0)
+		data[i * 3 + 1] = int(clampf(nu[i] / MAX_NUTRIENTS, 0.0, 1.0) * 255.0)
+		data[i * 3 + 2] = int(clampf(cap[i] / MAX_WATER, 0.0, 1.0) * 255.0)
+	return Image.create_from_data(CHUNK, CHUNK, false, Image.FORMAT_RGB8, data)
+
+
+# --- Saves -------------------------------------------------------------------------------------
+
+## Only the chunks that have been touched.
+func to_dict() -> Dictionary:
+	var out := {}
+	for key: Vector2i in chunks:
+		var ch: Chunk = chunks[key]
+		ch.sync_all(_refill)
+		out["%d,%d" % [key.x, key.y]] = {"water": Array(ch.water), "nutrients": Array(ch.nutrients)}
+	return {"chunks": out}
+
+
+func from_dict(d: Dictionary) -> void:
+	chunks.clear()
+	_tiles.clear()
+	_last_key = Vector2i(1 << 30, 0)
+	_last_chunk = null
+	if d.has("chunks"):
+		var saved: Dictionary = d["chunks"]
+		for k: String in saved:
+			var parts := k.split(",")
+			var key := Vector2i(int(parts[0]), int(parts[1]))
+			var ch := _generate(key)
+			ch.water = PackedFloat32Array(saved[k]["water"])
+			ch.nutrients = PackedFloat32Array(saved[k]["nutrients"])
+			chunks[key] = ch
+	elif d.has("water"):
+		# Save version 2: one 200 x 200 grid over the old 400 m map.
+		var w: Array = d["water"]
+		var nu: Array = d["nutrients"]
+		for i in w.size():
+			@warning_ignore("integer_division")
+			var id := id_of(i % 200 - NOISE_OFFSET, i / 200 - NOISE_OFFSET)
+			set_water(id, w[i])
+			set_nutrients(id, nu[i])

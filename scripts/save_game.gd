@@ -5,7 +5,7 @@ extends RefCounted
 const PATH := "user://save.json"
 
 
-static func save(main) -> bool:
+static func save(main, path: String = PATH) -> bool:
 	var tree: TreeState = main.tree
 	var roots: RootNetwork = main.roots
 	var soil: Soil = main.soil
@@ -13,28 +13,28 @@ static func save(main) -> bool:
 	for p in roots.points:
 		pts.append([p.x, p.y, p.z])
 	var data := {
-		"version": 2,
+		"version": 3,  # 3: soil saved as touched chunks only.
 		"sim_time": main.sim_time,
 		"tree": {"height": tree.height, "health": tree.health, "energy": tree.energy, "water": tree.water,
 			"nutrients": tree.nutrients, "stage": tree.stage, "auto_grow": tree.auto_grow},
 		"roots": {"points": pts, "parents": Array(roots.parents)},
-		"soil": {"water": Array(soil.water), "nutrients": Array(soil.nutrients)},
+		"soil": soil.to_dict(),
 		"village": main.village.to_dict(),
 		"skills": tree.skills.to_dict(),
 		"evolution": main.evolution.to_dict(),
 		"offshoots": main.offshoots.map(func(o: Vector3): return [o.x, o.z]),
 	}
-	var f := FileAccess.open(PATH, FileAccess.WRITE)
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(data))
 	return true
 
 
-static func load_into(main) -> bool:
-	if not FileAccess.file_exists(PATH):
+static func load_into(main, path: String = PATH) -> bool:
+	if not FileAccess.file_exists(path):
 		return false
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return false
 	var data: Dictionary = parsed
@@ -50,9 +50,8 @@ static func load_into(main) -> bool:
 	tree.auto_grow = bool(t.get("auto_grow", true))
 	var s: Dictionary = data.get("soil", {})
 	var soil: Soil = main.soil
-	if s.has("water"):
-		soil.water = PackedFloat32Array(s["water"])
-		soil.nutrients = PackedFloat32Array(s["nutrients"])
+	if not s.is_empty():
+		soil.from_dict(s)
 	var r: Dictionary = data.get("roots", {})
 	if r.has("points"):
 		var pts := PackedVector3Array()

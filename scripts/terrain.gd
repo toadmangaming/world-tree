@@ -46,7 +46,6 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 	_root_material.shader = ROOT_VIEW_SHADER
 	_root_material.set_shader_parameter("fog_map", FogShading.fog_texture)
 	_root_material.set_shader_parameter("soil_map", soil_texture)
-	_root_material.set_shader_parameter("world_size", world_size)
 	FogShading.register(_root_material)
 	_add_water()
 	_add_road()

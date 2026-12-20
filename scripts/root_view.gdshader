@@ -3,7 +3,6 @@ render_mode unshaded;
 
 // Root view: the ground seen as soil. Blue = water, gold = nutrients.
 uniform sampler2D soil_map : filter_linear, repeat_disable;
-uniform float world_size = 400.0;  // The soil map covers the valley, centred on the tree.
 uniform vec2 map_origin = vec2(-512.0);
 uniform float map_size = 1024.0;
 uniform sampler2D fog_map : filter_linear, repeat_disable;
@@ -22,7 +21,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = (world_pos.xz + world_size * 0.5) / world_size;
+	vec2 uv = (world_pos.xz - map_origin) / map_size;  // The soil map shares the fog window.
 	vec3 s = texture(soil_map, uv).rgb;
 	vec3 col = vec3(0.13, 0.09, 0.07);
 	col = mix(col, vec3(0.10, 0.36, 0.78), s.r * 0.9);
@@ -31,8 +30,6 @@ void fragment() {
 	vec2 g = abs(fract(world_pos.xz / 2.0) - 0.5);
 	float line = 1.0 - smoothstep(0.47, 0.5, max(g.x, g.y));
 	col *= mix(0.82, 1.0, line);
-	// Fade toward the valley rim.
-	float d = length(world_pos.xz);
 	// Soil the roots can't sense stays dark: you have to explore to know what's there.
 	float seen = seen_at(world_pos.xz);
 	ALBEDO = mix(vec3(0.05, 0.045, 0.05) + col * 0.12, col, seen);

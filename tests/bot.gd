@@ -17,22 +17,19 @@ static func grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwork) -> 
 	var origins: Array = main.origins()
 	var best := -1
 	var best_score := -INF
-	for i in soil.water.size():
+	var candidates := {}
+	for o in origins:
+		for i in soil.cells_near(o[0], o[1]):
+			candidates[i] = true
+	for i: int in candidates:
 		var c := soil.cell_center(i)
 		if roots.cell_lengths.has(i):
-			continue
-		var inside := false
-		for o in origins:
-			if WorldLayout.flat_distance(c, o[0]) <= o[1]:
-				inside = true
-				break
-		if not inside:
 			continue
 		var near := roots.nearest_point(c, 50.0)
 		if near < 0:
 			continue
 		var d := Vector2(c.x - roots.points[near].x, c.z - roots.points[near].z).length()
-		var score := soil.water[i] * 0.8 + soil.nutrients[i] * 1.2 - d * 0.6
+		var score := soil.water(i) * 0.8 + soil.nutrients(i) * 1.2 - d * 0.6
 		if score > best_score:
 			best_score = score
 			best = i

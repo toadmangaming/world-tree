@@ -201,8 +201,8 @@ func _fungus_eat(seconds: float) -> void:
 	var total := 0.0
 	var room := FUNGUS_MAX_GAIN * seconds
 	for c in _fungus_cells:
-		var t := minf(soil.nutrients[c], want)
-		soil.nutrients[c] -= t
+		var t := minf(soil.nutrients(c), want)
+		soil.set_nutrients(c, soil.nutrients(c) - t)
 		total += t
 		if total >= room:
 			break
@@ -334,8 +334,7 @@ func _enrich_soil(center: Vector3, radius: float, amount: float) -> void:
 	for dx in range(-int(radius), int(radius) + 1, 2):
 		for dz in range(-int(radius), int(radius) + 1, 2):
 			var cell := soil.index_at(center + Vector3(dx, 0, dz))
-			if cell >= 0:
-				soil.nutrients[cell] += amount
+			soil.set_nutrients(cell, soil.nutrients(cell) + amount)
 
 
 # --- The risen dead ----------------------------------------------------------------------------

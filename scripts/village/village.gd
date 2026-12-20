@@ -261,8 +261,7 @@ func _water_capacity_around(p: Vector3, radius: float) -> float:
 	for dx in range(-2, 3):
 		for dz in range(-2, 3):
 			var cell := _soil.index_at(p + Vector3(dx, 0, dz) * radius * 0.5)
-			if cell >= 0:
-				total += _soil.water_cap[cell]
+			total += _soil.water_cap(cell)
 	return total
 
 
@@ -414,9 +413,8 @@ func _grow_crops(delta: float) -> void:
 		var taken := 0.0
 		var want := 0.0
 		for cell: int in f["cells"]:
-			var t := minf(_soil.water[cell], CROP_WATER_RATE * delta)
+			var t := _soil.take_water(cell, CROP_WATER_RATE * delta)
 			want += CROP_WATER_RATE * delta
-			_soil.water[cell] -= t
 			if rotting and _rot.at(_soil.cell_center(cell)) > 0.3:
 				t *= 0.1  # Rotting ground grows nothing.
 			taken += t
@@ -599,14 +597,10 @@ func _chore_effect(v: Villager, effect: String) -> void:
 		"water":
 			# A bucket soaks the ground around where it's poured.
 			var c := _soil.index_at(v.pos)
-			if c < 0:
-				return
-			var n := _soil.cells
 			for dy in range(-1, 2):
 				for dx in range(-1, 2):
-					var i := c + dy * n + dx
-					if i >= 0 and i < _soil.water.size():
-						_soil.water[i] = minf(_soil.water[i] + BUCKET_WATER / 9.0, _soil.water_cap[i])
+					var i := Soil.neighbor(c, dx, dy)
+					_soil.set_water(i, minf(_soil.water(i) + BUCKET_WATER / 9.0, _soil.water_cap(i)))
 		"tend":
 			var p := villagers[int(parts[1])]
 			if p.sick:
@@ -859,8 +853,8 @@ func dry_point_in_field(fi: int, rng: RandomNumberGenerator) -> Vector3:
 	for i in 6:
 		var p := field_point(fi, rng)
 		var c := _soil.index_at(p)
-		if c >= 0 and _soil.water[c] < best_w:
-			best_w = _soil.water[c]
+		if _soil.water(c) < best_w:
+			best_w = _soil.water(c)
 			best = p
 	return best
 
@@ -871,8 +865,8 @@ func field_dryness(fi: int) -> float:
 	var w := 0.0
 	var cap := 0.0
 	for cell: int in f["cells"]:
-		w += _soil.water[cell]
-		cap += _soil.water_cap[cell]
+		w += _soil.water(cell)
+		cap += _soil.water_cap(cell)
 	return 1.0 - w / cap if cap > 0.0 else 0.0
 
 

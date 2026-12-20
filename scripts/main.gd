@@ -387,6 +387,7 @@ func _process(delta: float) -> void:
 	# The fog and rot windows follow the camera.
 	if perception.follow(rig.target):
 		rot.follow(rig.target)
+		soil.window_origin = perception.window_origin
 		FogShading.set_window(perception.window_origin, Perception.WINDOW)
 	perception.flush()
 	rot.flush()
@@ -652,8 +653,7 @@ func _draw_overlay() -> void:
 		hud.show_hint(hint, mouse, col)
 	elif p != null:
 		var cell := soil.index_at(p)
-		if cell >= 0:
-			hint = "water %.1f   nutrients %.1f" % [soil.water[cell], soil.nutrients[cell]]
+		hint = "water %.1f   nutrients %.1f" % [soil.water(cell), soil.nutrients(cell)]
 		hud.show_hint(hint, mouse, Color(1, 1, 1, 0.85))
 	_overlay_mesh.surface_end()
 
