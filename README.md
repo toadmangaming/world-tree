@@ -38,7 +38,7 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | 4 / 5 / 6 | Call the Rain / Whisper to the selected person / Bloom (each needs its skill) |
 | Ctrl+S / Ctrl+L | Save / load |
 | Space | Pause / resume |
-| F3 | Switch between high and low graphics (low renders at 75% and skips the blur) |
+| F3 | Switch between high and low graphics (low renders at 75%, without shadows or the blur) |
 | + / - (or the buttons at the top) | Game speed: 1x, 2x, 4x, 8x, 10x |
 
 ## How it plays
@@ -145,6 +145,21 @@ godot --path . --rendering-driver opengl3 --script res://tests/model_gallery.gd 
 Lays every model (the world tree at five heights, forest trees, rocks, buildings, the wagon, sheep and one
 villager of each job) out in daylight, saves close-up shots to `<out_dir>` and prints each model's triangle
 and draw-call count. Needs a window (or `xvfb-run` on Linux).
+
+```
+godot --headless --path . --script res://tests/perf_bench.gd
+```
+
+Times each system's per-frame work on the main thread (simulation, streaming, HUD and so on) in a few
+situations: a fresh seed, a grown tree beside Thornwick at 1x and 10x, the root view, panning fast over the wild
+and flying over the capital. Prints the average and worst milliseconds per frame for each.
+
+```
+xvfb-run godot --path . --script res://tests/render_stats.gd [-- <out_dir> [breakdown]]
+```
+
+Prints how many objects, draw calls and triangles the GPU draws in typical views. `breakdown` re-draws each view
+with one group (decor, forest, towns, village, terrain, tree, shadows) left out, to show what costs the most.
 
 ## Layout
 

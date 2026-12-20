@@ -248,6 +248,13 @@ func commit_into(mesh: ArrayMesh) -> void:
 		st.commit(mesh)
 
 
+## The mesh arrays, for building on a worker thread (empty if nothing was added).
+func arrays() -> Array:
+	if _count == 0:
+		return []
+	return st.commit_to_arrays()
+
+
 func commit() -> ArrayMesh:
 	if _count == 0:
 		return null

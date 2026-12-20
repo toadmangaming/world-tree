@@ -24,6 +24,9 @@ const BLOOM_COST := 35.0
 const WHISPER_COST := 12.0
 const SPEEDS := [0, 1, 2, 4, 8, 10]  ## Game speed choices. 0 is paused.
 const SOIL_REFILL_EVERY := 0.5  ## Seconds of game time between soil refills (cheaper than every tick).
+## Seconds of game time between root drinks. Drinking visits every root cell, so at 60 ticks a
+## second (and 10 per frame at 10x) doing it each tick was most of the game's CPU time.
+const ABSORB_EVERY := 0.1
 
 var soil: Soil
 var tree: TreeState
@@ -66,6 +69,13 @@ var _power_cooldown := 0.0
 var speed := 1  ## Simulation steps per physics tick.
 var low_graphics := false
 var _soil_refill_time := 0.0
+var _absorb_time := 0.0
+var _mouse_view := []  ## Mouse position and camera when the ground under the mouse was last found.
+var _mouse_ground: Variant = null
+var _rings_mesh := ArrayMesh.new()
+var _rings_view := MeshInstance3D.new()
+var _rings_sig := []
+var _rings := {}  ## Vector3(x, z, reach) -> reach circle points, for the root view.
 var _follow := false
 var _biome_check := 0.0
 var hazards: Hazards
@@ -144,6 +154,9 @@ func _ready() -> void:
 	_overlay.mesh = _overlay_mesh
 	_overlay.material_override = _overlay_material
 	add_child(_overlay)
+	_rings_view.mesh = _rings_mesh
+	_rings_view.material_override = _overlay_material
+	_overlay.add_child(_rings_view)
 
 	_setup_environment()
 	_setup_rain()
@@ -171,10 +184,12 @@ func _physics_process(delta: float) -> void:
 		sim_step(delta)
 
 
-## Low graphics: render at 75% resolution and skip depth-of-field blur. Much faster on laptops.
+## Low graphics: render at 75% resolution, no sun shadows and no depth-of-field blur. Much faster
+## on laptops (shadows alone are a third or more of what the GPU draws near the tree and in towns).
 func set_low_graphics(enabled: bool) -> void:
 	low_graphics = enabled
 	get_viewport().scaling_3d_scale = 0.75 if enabled else 1.0
+	_sun.shadow_enabled = not enabled
 	rig.set_depth_of_field(not enabled)
 	hud.add_message("Graphics: %s (F3 to switch)" % ("low" if enabled else "high"))
 
@@ -196,8 +211,12 @@ func sim_step(delta: float) -> void:
 	var evo := evolution.absorb_mult(raining)
 	evo.y *= 1.0 + 0.3 * tree.skills.level("mineral_taste")
 	tree.offshoot_count = offshoots.size()
-	var taken := soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y, delta,
-		tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients, roots.version)
+	var taken := Vector2.ZERO
+	_absorb_time += delta
+	if _absorb_time >= ABSORB_EVERY - 1e-6:
+		taken = soil.absorb(roots.cell_lengths, WATER_RATE * deep * evo.x, NUTRIENT_RATE * deep * evo.y,
+			_absorb_time, tree.water_cap() - tree.water, tree.nutrient_cap() - tree.nutrients, roots.version)
+		_absorb_time = 0.0
 	tree.water += taken.x * (1.0 - hazards.frozen_share(daylight()))
 	tree.nutrients += taken.y
 	if raining and tree.skills.has("dew_catcher"):
@@ -428,7 +447,7 @@ func set_root_view(enabled: bool) -> void:
 		if child is Decor or child is ForestStreamer:
 			child.visible = not enabled
 	if enabled:
-		soil.refresh_image()
+		soil.refresh_image(4.0, true)
 		_soil_texture.update(soil.image)
 
 
@@ -484,9 +503,9 @@ func _process(delta: float) -> void:
 		rig.target = rig.target.lerp(v.pos, clampf(delta * 4.0, 0.0, 1.0))
 	if root_view:
 		_soil_refresh -= delta
-		if _soil_refresh <= 0.0:
-			_soil_refresh = 0.5
-			soil.refresh_image()
+		if _soil_refresh <= 0.0 or soil.tiles_pending():
+			_soil_refresh = 0.25
+			soil.refresh_image(2.0, true)  # A few chunks at a time, so the root view doesn't hitch.
 			_soil_texture.update(soil.image)
 		_draw_overlay()
 	else:
@@ -688,24 +707,15 @@ func _draw_overlay() -> void:
 	# Lines are built in drawn coordinates, which stay exact far out.
 	_overlay.position = FloatingOrigin.offset()
 	_overlay_mesh.clear_surfaces()
-	_overlay_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
-	# Reach circles, one per trunk.
-	for o in origins():
-		var c: Vector3 = o[0]
-		var reach: float = o[1]
-		var segs := 96
-		for i in segs:
-			for a: int in [i, i + 1]:
-				var ang := TAU * a / segs
-				var x := c.x + cos(ang) * reach
-				var z := c.z + sin(ang) * reach
-				_overlay_mesh.surface_set_color(Color(0.9, 0.95, 1.0, 0.6))
-				_overlay_mesh.surface_add_vertex(Vector3(x - FloatingOrigin.x, terrain.height_at(x, z) + 0.05,
-					z - FloatingOrigin.z))
+	_update_rings()
 	# Drag preview.
 	var hint := ""
 	var mouse := get_viewport().get_mouse_position()
-	var drawn = rig.ground_under(mouse)
+	var view := [mouse, rig.camera.global_transform, FloatingOrigin.offset()]
+	if view != _mouse_view:  # Finding the ground under the mouse marches along a ray: only when it moves.
+		_mouse_view = view
+		_mouse_ground = rig.ground_under(mouse)
+	var drawn = _mouse_ground
 	var p = null if drawn == null else FloatingOrigin.to_world(drawn)
 	if _drag_from >= 0 and p != null:
 		var start := roots.points[_drag_from]
@@ -717,11 +727,13 @@ func _draw_overlay() -> void:
 		var from := roots.relative_point(_drag_from, FloatingOrigin.x, FloatingOrigin.z)
 		var end_xz := Vector2(from.x, from.z) + flat.normalized() * length
 		var col := Color(0.5, 1.0, 0.5) if ok else Color(1.0, 0.45, 0.35)
+		_overlay_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 		_overlay_mesh.surface_set_color(col)
 		_overlay_mesh.surface_add_vertex(from + Vector3(0, 0.3, 0))
 		_overlay_mesh.surface_set_color(col)
 		_overlay_mesh.surface_add_vertex(Vector3(end_xz.x,
 			terrain.height_at(end_xz.x + FloatingOrigin.x, end_xz.y + FloatingOrigin.z) + 0.1, end_xz.y))
+		_overlay_mesh.surface_end()
 		hint = "%.1f m root, %.0f energy" % [length, cost]
 		var biome := biome_at(to)
 		if biome != Biomes.TEMPERATE:
@@ -733,7 +745,55 @@ func _draw_overlay() -> void:
 		var cell := soil.index_at(p)
 		hint = "water %.1f   nutrients %.1f" % [soil.water(cell), soil.nutrients(cell)]
 		hud.show_hint(hint, mouse, Color(1, 1, 1, 0.85))
-	_overlay_mesh.surface_end()
+
+
+## The reach circles, one per trunk, as one line mesh redrawn only when a trunk, a reach or the
+## floating origin changes (drawing them vertex by vertex each frame cost about half a millisecond).
+func _update_rings() -> void:
+	var list := origins()
+	var sig := [list, FloatingOrigin.offset()]
+	if sig == _rings_sig:
+		return
+	_rings_sig = sig
+	var verts := PackedVector3Array()
+	for o in list:
+		var c: Vector3 = o[0]
+		var cx: float = c.x - FloatingOrigin.x
+		var cz: float = c.z - FloatingOrigin.z
+		var ring := _reach_ring(c, o[1])
+		for i in ring.size() - 1:
+			for a: int in [i, i + 1]:
+				var q: Vector3 = ring[a]
+				verts.append(Vector3(cx + q.x, q.y, cz + q.z))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var colors := PackedColorArray()
+	colors.resize(verts.size())
+	colors.fill(Color(0.9, 0.95, 1.0, 0.6))
+	arrays[Mesh.ARRAY_COLOR] = colors
+	_rings_mesh.clear_surfaces()
+	if not verts.is_empty():
+		_rings_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+
+
+## Points of a reach circle on the ground, as offsets from its trunk. The ground's height takes the most time, so each
+## circle is kept until its trunk or reach changes.
+func _reach_ring(c: Vector3, reach: float) -> Array:
+	var key := Vector3(c.x, c.z, reach)
+	if _rings.has(key):
+		return _rings[key]
+	if _rings.size() > 64:
+		_rings.clear()
+	var segs := 96
+	var ring := []
+	for a in segs + 1:
+		var ang := TAU * a / segs
+		var x := c.x + cos(ang) * reach
+		var z := c.z + sin(ang) * reach
+		ring.append(Vector3(cos(ang) * reach, terrain.height_at(x, z) + 0.05, sin(ang) * reach))  # Offsets: exact far out.
+	_rings[key] = ring
+	return ring
 
 
 func _on_stage_changed(stage_index: int) -> void:
@@ -773,6 +833,9 @@ func _setup_environment() -> void:
 
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_max_distance = 90.0
+	# Two shadow splits, not four: from above, 90 m of shadow needs no more, and every split draws
+	# every shadow caster in it again.
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.light_color = Color(1.0, 0.95, 0.85)
 	add_child(_sun)
 

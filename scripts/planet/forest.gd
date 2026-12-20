@@ -77,9 +77,27 @@ func update_view(focus: Vector3) -> void:
 				break
 			_jobs[key] = WorkerThreadPool.add_task(_build_job.bind(key))
 		_wanted = wanted
+		_update_shadows(flat)
 
 
 var _wanted := {}
+
+
+## Only tiles near the camera cast shadows: shadows end 90 m from it, and a far tile would still
+## draw all its trees into the shadow map whenever its box touched the shadowed stretch.
+const SHADOW_GAP := 120.0
+
+
+func _update_shadows(flat: Vector2) -> void:
+	for key: Vector2i in _tiles:
+		_set_shadows(key, _gap(key, flat) < SHADOW_GAP)
+
+
+func _set_shadows(key: Vector2i, on: bool) -> void:
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for inst: MultiMeshInstance3D in _tiles[key]:
+		if inst.multimesh.mesh != _meshes[3]:  # Rocks never cast shadows.
+			inst.cast_shadow = mode
 
 
 func _gap(key: Vector2i, flat: Vector2) -> float:
@@ -154,6 +172,7 @@ func _add_tile(key: Vector2i, bufs: Array) -> void:
 		add_child(inst)
 		insts.append(inst)
 	_tiles[key] = insts
+	_set_shadows(key, _gap(key, _last) < SHADOW_GAP)
 
 
 ## Instance buffers for one tile: pines, firs, oaks, rocks. 16 floats per instance (3 x 4 transform,
