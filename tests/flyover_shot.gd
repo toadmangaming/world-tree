@@ -145,7 +145,8 @@ func _mood_shots() -> Array:
 	_main.towns.set_rules(_main.town_life.rules())
 	var p := Vector3(c.x, 0, c.y)
 	var sq: Array = TownPlan.make(town, _main.terrain.heights).squares
-	var flag := p if sq.is_empty() else p + Vector3(sq[0][0].x, 0, sq[0][0].y)
+	# The pole stands to one side of the green (TownStreamer._raise_banners); aim at its cloth.
+	var flag := p if sq.is_empty() else p + Vector3(sq[0][0].x + float(sq[0][1]) * 0.55 + 4.0, 0, sq[0][0].y)
 	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0], ["banner_close", flag, 40.0], ["banner_town", flag, 160.0]]
 
 
