@@ -246,11 +246,12 @@ static func _ground_arrays(plan: TownPlan, heights: WorldHeight, bridge_kit: Mes
 			world.append(q + plan.center)
 		var bridges := Bridges.find(heights, world)
 		for br in bridges:
-			Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], st[1], st[1] >= Roads.WIDTH[Settlements.TOWN], plan.center)
+			Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], st[1], st[1] >= Roads.WIDTH[Settlements.TOWN], plan.center,
+				br[5], br[6], LIFT * 3.0)
 		var skip := Callable()
 		if not bridges.is_empty():
 			var centre := plan.center
-			skip = func(p0: Vector2, p1: Vector2) -> bool: return Bridges.covers(bridges, (p0 + p1) * 0.5 + centre, hw + 1.0)
+			skip = func(p0: Vector2, p1: Vector2) -> bool: return Bridges.covers(bridges, p0 + centre, hw + 1.0) and Bridges.covers(bridges, p1 + centre, hw + 1.0)
 		Ribbon.add(kit, line, hw, 4.0, h, LIFT * 3.0, col, Vector2.ZERO, skip)
 	return [kit.st.commit_to_arrays() if kit._count > 0 else [], kit_arrays]
 

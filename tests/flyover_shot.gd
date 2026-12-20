@@ -224,6 +224,8 @@ func _town_shots() -> Array:
 			if inside:
 				continue
 			shots.append(["bridge_%d" % found, Vector3(bc.x, 0, bc.y), 40.0 + br[0].distance_to(br[1]) * 0.6])
+			for end: Vector2 in [br[0], br[1]]:  # Close on each end, where the road meets the deck.
+				shots.append(["bridge_%d_end_%d" % [found, int(end == br[1])], Vector3(end.x, 0, end.y), 16.0])
 			found += 1
 			break
 	return shots

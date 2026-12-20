@@ -7,6 +7,7 @@ extends RefCounted
 const FINE := 4.0  ## Meters between checks across a river.
 const BANK := 6.0  ## How far past the water's edge each end of the bridge rests.
 const CLEAR := 2.2  ## Deck height above the river bed, at least.
+const DECK_LIFT := 0.55  ## Deck top above the higher bank: over the road ribbon (0.42) that runs under its ends.
 const MAX_SPAN := 140.0  ## Longest stretch of water a bridge crosses.
 const TIMBER := Color(0.46, 0.34, 0.22)
 const TIMBER_DARK := Color(0.34, 0.25, 0.17)
@@ -14,8 +15,8 @@ const STONE := Color(0.62, 0.60, 0.55)
 const STONE_DARK := Color(0.50, 0.48, 0.44)
 
 
-## Crossings along `line` (world x, z), each [start, end, deck height, bed height]. `start` and
-## `end` sit BANK meters beyond the water on each side.
+## Crossings along `line` (world x, z), each [start, end, deck height, bed height, river width,
+## ground at start, ground at end]. `start` and `end` sit BANK meters beyond the water on each side.
 static func find(heights: WorldHeight, line: PackedVector2Array) -> Array:
 	var out := []
 	var rivers := heights.rivers
@@ -57,8 +58,10 @@ static func find(heights: WorldHeight, line: PackedVector2Array) -> Array:
 					continue
 				# A road running along the water rather than across it gets no bridge.
 				if s - wet_from <= MAX_SPAN and not _wet(rivers, p0):
-					var deck := maxf(maxf(heights.height_at(p0.x, p0.y), heights.height_at(p1.x, p1.y)) + 0.25, bed + CLEAR)
-					out.append([p0, p1, deck, bed, wide])
+					var h0 := heights.height_at(p0.x, p0.y)
+					var h1 := heights.height_at(p1.x, p1.y)
+					var deck := maxf(maxf(h0, h1) + DECK_LIFT, bed + CLEAR)
+					out.append([p0, p1, deck, bed, wide, h0, h1])
 				# Carry on from the far end.
 				i = _segment_at(line, i, s)
 				moved = true
@@ -72,9 +75,11 @@ static func find(heights: WorldHeight, line: PackedVector2Array) -> Array:
 
 
 ## Builds a bridge from `a` to `b` (world x, z) with its deck top at `deck` and the river bed at
-## `bed`, for a road `width` meters wide, into `kit` with positions relative to `origin`.
+## `bed`, for a road `width` meters wide, into `kit` with positions relative to `origin`. `ha` and
+## `hb` are the ground heights at each end: where the deck stands above the road there, a short
+## ramp leads up onto it.
 static func add(kit: MeshKit, a: Vector2, b: Vector2, deck: float, bed: float, width: float, stone: bool,
-		origin: Vector2) -> void:
+		origin: Vector2, ha := NAN, hb := NAN, road_lift := 0.42) -> void:
 	var length := a.distance_to(b)
 	if length < 1.0:
 		return
@@ -87,6 +92,25 @@ static func add(kit: MeshKit, a: Vector2, b: Vector2, deck: float, bed: float, w
 	var dark := STONE_DARK if stone else TIMBER_DARK
 	var thick := 0.9 if stone else 0.4
 	kit.box(Vector3(0, deck - thick * 0.5, 0), Vector3(length, thick, w), main, true, true)
+	for end in [[-1.0, ha], [1.0, hb]]:
+		var g: float = end[1]
+		if is_nan(g):
+			continue
+		var rise := deck - (g + road_lift)
+		if rise < 0.12:
+			continue
+		var x0: float = end[0] * length * 0.5
+		var x1: float = x0 + end[0] * clampf(rise * 10.0, 1.5, 10.0)  # Gentle, so the deck's shadow doesn't fall on it.
+		var hw := width * 0.5
+		var top0 := Vector3(x0, deck, -hw)
+		var top1 := Vector3(x0, deck, hw)
+		var low0 := Vector3(x1, g + road_lift, -hw)
+		var low1 := Vector3(x1, g + road_lift, hw)
+		var foot0 := Vector3(x0, g + road_lift, -hw)
+		var foot1 := Vector3(x0, g + road_lift, hw)
+		kit.quad_up(top0, top1, low1, low0, main)
+		kit.quad(foot0, low0, top0, top0, dark)
+		kit.quad(foot1, top1, low1, low1, dark)
 	if stone:
 		# Parapets along both sides, and piers down to the bed.
 		for side in [-1.0, 1.0]:
@@ -117,7 +141,8 @@ static func add(kit: MeshKit, a: Vector2, b: Vector2, deck: float, bed: float, w
 
 
 ## True if the point (x, z) lies on one of `bridges` (as returned by find), within `margin` of its
-## centre line; used to leave the road ribbon out under the deck.
+## centre line. Ribbons leave out a piece only when both its ends are on the deck, so the road
+## runs on under each end of the bridge instead of stopping short of it.
 static func covers(bridges: Array, p: Vector2, margin: float) -> bool:
 	for br in bridges:
 		var a: Vector2 = br[0]

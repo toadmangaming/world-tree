@@ -170,10 +170,10 @@ static func build_tile(key: Vector2i, heights: WorldHeight) -> Array:
 			var bm: Vector2 = (br[0] + br[1]) * 0.5
 			if rect.has_point(bm):
 				Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], hw * 2.0, hw * 2.0 >= Roads.WIDTH[Settlements.TOWN],
-					rect.position)
+					rect.position, br[5], br[6], LIFT)
 		var skip := Callable()
 		if not bridges.is_empty():
-			skip = func(c0: Vector2, c1: Vector2) -> bool: return Bridges.covers(bridges, (c0 + c1) * 0.5, hw + 1.0)
+			skip = func(c0: Vector2, c1: Vector2) -> bool: return Bridges.covers(bridges, c0, hw + 1.0) and Bridges.covers(bridges, c1, hw + 1.0)
 		# The pieces whose middles are in this square, as runs of joined points. A run is capped
 		# round where the road hands over to a settlement's streets, and mitred to meet the
 		# neighbouring square's run where it crosses into it.
