@@ -22,15 +22,21 @@ func _process(_delta: float) -> bool:
 	var targets := {Biomes.DESERT: "heat", Biomes.SWAMP: "rot", Biomes.TUNDRA: "frost",
 		Biomes.SAVANNA: "wildfire", Biomes.ALPINE: "rockslide"}
 	var found := {}
+	var t_search := Time.get_ticks_msec()
 	for ring in range(1, 60):
+		if found.size() == targets.size():
+			break
 		for k in ring * 8:
 			var a := TAU * k / (ring * 8)
 			var p := Vector2(cos(a), sin(a)) * ring * 50000.0
-			var b := heights.biome_at(p.x, p.y)
+			# Ground without rivers first: every point is a new 64 km river tile, which is slow.
+			var b := _land_biome(heights, p.x, p.y)
 			if targets.has(b) and not found.has(b):
-				# Only a spot whose whole patch is in that biome.
-				if heights.biome_at(p.x + 40, p.y + 40) == b and heights.biome_at(p.x - 40, p.y - 40) == b:
+				# Only a spot whose whole patch is in that biome (rivers and all).
+				if heights.biome_at(p.x, p.y) == b and heights.biome_at(p.x + 40, p.y + 40) == b \
+						and heights.biome_at(p.x - 40, p.y - 40) == b:
 					found[b] = p
+	print("biome search: %.1f s" % ((Time.get_ticks_msec() - t_search) / 1000.0))
 	# Baseline: roots only at home, no dangers at all.
 	_main.hazards.sim_step(DT, 1.0, false)
 	if not _main.hazards.share.is_empty():
@@ -48,6 +54,16 @@ func _process(_delta: float) -> bool:
 			ok = false
 	print("RESULT: %s" % ("PASS" if ok else "FAIL"))
 	return true
+
+
+## WorldHeight.biome_at without the rivers.
+static func _land_biome(heights: WorldHeight, x: float, z: float) -> int:
+	var h := heights.land_height(x, z)
+	var pw := heights.patch_at(x, z)
+	if pw.y > 0.5:
+		return int(pw.x)
+	var c := heights.climate_at(x, z, h)
+	return Biomes.classify(c.x, c.y, h, heights.water_level)
 
 
 ## Gives the tree a patch of roots at `at` (the long link home is left out of the shares) and plays
