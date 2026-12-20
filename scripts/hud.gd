@@ -229,6 +229,28 @@ func show_villager(village: Village, index: int) -> void:
 	_inspector_text.text = "\n".join(lines)
 
 
+## The panel for someone in a generated town or on a road (see Crowds.describe): nobody there is
+## simulated, so it's only who they are, where they're going and what the tree overhears.
+func show_stranger(info: Dictionary) -> void:
+	_inspector.visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var lines := PackedStringArray()
+	lines.append("[b][font_size=20]%s[/font_size][/b]" % info["name"])
+	lines.append(String(info["job"]).capitalize())
+	lines.append("Doing: %s" % info["doing"])
+	lines.append("")
+	lines.append("[b]Overheard[/b]")
+	var heard: PackedStringArray = info["lines"]
+	if heard.is_empty():
+		lines.append("[color=#aaaaaa]Nothing yet. Keep listening.[/color]")
+	for t in heard:
+		lines.append("[color=#e8e2cc]\"%s\"[/color]" % t)
+	lines.append("")
+	lines.append("[color=#aaaaaa]F follow   Esc let go[/color]")
+	_inspector_text.text = "\n".join(lines)
+
+
 func _activity_words(v: Villager) -> String:
 	match v.activity:
 		"home":

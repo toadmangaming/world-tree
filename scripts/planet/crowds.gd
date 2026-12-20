@@ -38,6 +38,20 @@ var _streets := {}  ## Settlement id -> per street [running lengths, centre (loc
 var _ground := {}  ## Vector2i (2 m cells) -> ground height, reused while people walk over it.
 var _roads: Array = []  ## Roads near the camera, looked up again when it has moved 300 m.
 
+## Who was put where on the last update, so a click can find them: world position, seed, and an
+## index into `_ctxs` (the town they walk in, or the road and which way they're going).
+var _who_pos := PackedVector3Array()
+var _who_seed := PackedInt64Array()
+var _who_ctx := PackedInt32Array()
+var _ctxs: Array = []
+
+## The person the player clicked on (their seed), or -1. Followed from update to update while
+## they stay in view; dropped once they walk out of it.
+var selected := -1
+var selected_pos := Vector3.ZERO
+var selected_ctx := {}
+var _ring := MeshInstance3D.new()
+
 
 func setup(main, heights: WorldHeight) -> void:
 	_main = main
@@ -66,6 +80,19 @@ func setup(main, heights: WorldHeight) -> void:
 		wagon_mat = (wagon as MeshInstance3D).material_override
 	wagon.free()
 	_cart_mm = _new_mm(wagon_mesh, wagon_mat)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.42
+	ring.outer_radius = 0.52
+	ring.rings = 24
+	ring.ring_segments = 4
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.albedo_color = Color(1.0, 0.9, 0.4)
+	ring.material = ring_mat
+	_ring.mesh = ring
+	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ring.visible = false
+	add_child(_ring)
 
 
 func _new_mm(mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
@@ -99,6 +126,11 @@ func refresh(focus: Vector3, t: float) -> void:
 	for b in _bufs.size():
 		_bufs[b] = PackedFloat32Array()
 	_cart_buf = PackedFloat32Array()
+	_who_pos.clear()
+	_who_seed.clear()
+	_who_ctx.clear()
+	_ctxs.clear()
+	var capital_name: String = _heights.settlements.capital.get("name", "the capital") if _heights.settlements != null else "the capital"
 	var walkers := 0
 	var carts := 0
 	var f2 := Vector2(focus.x, focus.z)
@@ -120,6 +152,9 @@ func refresh(focus: Vector3, t: float) -> void:
 		if look.distance_to(info["pos"]) > town_range + float(info["radius"]):
 			continue
 		towns += 1
+		var ctx_i := _ctxs.size()
+		_ctxs.append({"town": info["name"], "capital": capital_name, "in_capital": info.get("capital", false),
+			"tier": info["tier"]})
 		var tier: int = info["tier"]
 		var streets := plan.streets
 		var c: Vector2 = info["pos"]
@@ -169,7 +204,7 @@ func refresh(focus: Vector3, t: float) -> void:
 				var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
 				if look.distance_to(p) > town_range:
 					continue
-				if _place(_bufs[h % LOOKS], p, dir, anchor, 0.0):
+				if _place(_bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
 					walkers += 1
 	var us1 := Time.get_ticks_usec()
 	# Travellers on the roads.
@@ -190,6 +225,11 @@ func refresh(focus: Vector3, t: float) -> void:
 		for stream in 4:
 			var cart := stream >= 2
 			var forward := stream % 2 == 0
+			var a: Dictionary = r[0] if forward else r[1]
+			var b: Dictionary = r[1] if forward else r[0]
+			var ctx_i := _ctxs.size()
+			_ctxs.append({"from": a["name"], "to": b["name"], "town": a["name"], "capital": capital_name,
+				"cart": cart, "tier": tier})
 			var per_km: float = PER_KM[tier] * busy * 0.5 * (CART_SHARE if cart else 1.0 - CART_SHARE)
 			if per_km <= 0.0:
 				continue
@@ -217,11 +257,12 @@ func refresh(focus: Vector3, t: float) -> void:
 					if carts < MAX_CARTS and _place(_cart_buf, p, dir, anchor, 0.0):
 						carts += 1
 						# The carter walks alongside, a step ahead.
-						if walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0):
+						if walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0, h, ctx_i):
 							walkers += 1
-				elif walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p, dir, anchor, 0.0):
+				elif walkers < MAX_WALKERS and _place(_bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
 					walkers += 1
 	var us2 := Time.get_ticks_usec()
+	_track_selected(anchor)
 	for b in _bufs.size():
 		_fill(_body_mm[b].multimesh, _bufs[b])
 	_fill(_cart_mm.multimesh, _cart_buf)
@@ -301,8 +342,71 @@ static func _busy(hour: float) -> float:
 	return 0.04
 
 
-## Adds one instance at world (x, z) facing `dir`, if the tree can see that spot. Returns true if added.
-func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, lift: float) -> bool:
+## The nearest person within `radius` of world position `at`, selected and returned as
+## {seed, pos, ctx}; or an empty dictionary (and nobody selected) if there's no one there.
+func pick(at: Vector3, radius: float) -> Dictionary:
+	var best := -1
+	var best_d := radius * radius
+	var a2 := Vector2(at.x, at.z)
+	for i in _who_pos.size():
+		var q := _who_pos[i]
+		var d := a2.distance_squared_to(Vector2(q.x, q.z))
+		if d < best_d:
+			best_d = d
+			best = i
+	if best < 0:
+		deselect()
+		return {}
+	selected = _who_seed[best]
+	selected_pos = _who_pos[best]
+	selected_ctx = _ctxs[_who_ctx[best]]
+	_ring.visible = true
+	_ring.position = selected_pos - position + Vector3(0.0, LIFT * 0.5 + 0.03, 0.0)
+	return {"seed": selected, "pos": selected_pos, "ctx": selected_ctx}
+
+
+func deselect() -> void:
+	selected = -1
+	selected_ctx = {}
+	_ring.visible = false
+
+
+## Who the selected person is and what they're doing, for the panel: {name, job, doing, lines}.
+## `t` is game time and `hour` the hour of day (what they say depends on both).
+func describe(t: float, hour: float) -> Dictionary:
+	if selected < 0:
+		return {}
+	var ctx := selected_ctx
+	var on_road := ctx.has("to")
+	var person := StrangerTalk.who(selected, on_road, ctx.get("cart", false))
+	var doing := ""
+	if on_road:
+		doing = ("driving a cart from %s to %s" if ctx.get("cart", false) else "walking from %s to %s") % [ctx["from"], ctx["to"]]
+	elif person["job"] == "child":
+		doing = "running about the streets of %s" % ctx["town"]
+	else:
+		doing = "out in the streets of %s" % ctx["town"]
+	person["doing"] = doing
+	person["lines"] = StrangerTalk.overheard(selected, person, ctx, t, hour)
+	return person
+
+
+## Moves the selection ring onto the selected person, or lets them go if they weren't placed.
+func _track_selected(anchor: Vector3) -> void:
+	if selected < 0:
+		return
+	for i in _who_seed.size():
+		if _who_seed[i] == selected:
+			selected_pos = _who_pos[i]
+			_ring.position = selected_pos - anchor + Vector3(0.0, LIFT * 0.5 + 0.03, 0.0)
+			_ring.visible = true
+			return
+	deselect()  # Walked out of sight (or out of range).
+
+
+## Adds one instance at world (x, z) facing `dir`, if the tree can see that spot. Returns true if
+## added. `seed` and `ctx` (if given) record who it is, so a click can find them.
+func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, lift: float, seed := -1, ctx := -1) -> bool:
 	var world := Vector3(p.x, 0.0, p.y)
 	if _perception != null and not _perception.sees(world):
 		return false
@@ -324,6 +428,10 @@ func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, 
 	buf[n + 8] = -dir.x
 	buf[n + 10] = dir.y
 	buf[n + 11] = p.y - anchor.z
+	if seed >= 0:
+		_who_pos.append(Vector3(p.x, float(ground) + LIFT * 0.5 + lift, p.y))
+		_who_seed.append(seed)
+		_who_ctx.append(ctx)
 	return true
 
 

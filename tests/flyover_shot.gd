@@ -78,6 +78,15 @@ func _process(_delta: float) -> bool:
 		_main.road_view.finish_now(cam_world)
 		_main.crowds.refresh(cam_world, _main.sim_time)
 		print("people: %s" % _main.crowds.stats)
+		if shot[0].begins_with("listen"):  # Click whoever is nearest the middle and show what they say.
+			_main.crowds.pick(shot[1], 60.0)
+			if _main.crowds.selected >= 0:
+				_main.rig.target = _main.crowds.selected_pos
+				_main.rig._apply()
+				_main.crowds.refresh(FloatingOrigin.to_world(_main.rig.camera.global_position), _main.sim_time)
+			var info: Dictionary = _main.crowds.describe(_main.sim_time + 40.0, _main.hour())
+			print("listening to: %s (seed %d, t %.0f, hour %.1f)" % [info, _main.crowds.selected, _main.sim_time + 40.0, _main.hour()])
+			_main.hud.show_stranger(info)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1
@@ -100,6 +109,7 @@ func _town_shots() -> Array:
 	shots.append(["town_capital_high", c, 2200.0])
 	shots.append(["town_capital_centre", c + Vector3(40, 0, 30), 260.0])
 	shots.append(["town_capital_street", c + Vector3(120, 0, 60), 70.0])
+	shots.append(["listen_capital", c + Vector3(120, 0, 60), 45.0])
 	shots.append(["town_capital_wall", c + Vector3(cap["core"] * 0.7, 0, cap["core"] * 0.7), 160.0])
 	var seen := {}
 	for s in st.near(0, 0, 40000.0):

@@ -1,0 +1,137 @@
+class_name StrangerTalk
+extends RefCounted
+## Who a passer-by in a generated town or on a road is, and what the tree overhears them say.
+## Everything comes from the person's seed (Crowds hands it over) and the game clock, so the same
+## person always has the same name and says the same thing at the same hour. Tokens in {braces}:
+## {town} where they are or live, {from} and {to} the ends of their road, {capital} the kingdom's
+## seat, {name} a neighbour's first name.
+
+const SAY_EVERY := 9.0  ## Game seconds between overheard lines.
+const KEEP := 4  ## Lines shown in the panel.
+
+const JOBS_TOWN := ["baker", "cooper", "weaver", "tanner", "chandler", "fishwife", "carpenter", "mason",
+	"servant", "apprentice", "watchman", "beggar", "brewer", "merchant", "priest's clerk", "child"]
+const JOBS_ROAD := ["carter", "pedlar", "drover", "pilgrim", "farmhand", "tinker", "messenger", "minstrel"]
+
+const LINES := {
+	"market": [
+		"Eggs went up a penny again. A penny! For eggs.",
+		"If the baker shorts me one more loaf I'll be having words with his mother.",
+		"Fresh herring, they said. Fresh last Tuesday, maybe.",
+		"I'll give you four for the lot and you'll thank me for it.",
+		"Market's thin today. Everyone's saving for the fair.",
+	],
+	"town": [
+		"The well on Cooper's Row tastes of rust again. Nobody listens.",
+		"{name} owes me two shillings and crosses the street whenever I come by.",
+		"They're mending the wall by the north gate. Took them three years to notice.",
+		"My feet ache. This town has too many hills for one pair of boots.",
+		"Did you hear about {name}'s daughter? No? Well, I can't say. But you'll hear.",
+	],
+	"capital": [
+		"My cousin went to {capital} for work and came back with a cough and no money.",
+		"In {capital} they eat off silver and still complain about the soup.",
+		"The king's tax man was in {town} again. Took half my wool and smiled about it.",
+		"Everyone in {capital} is in a hurry and none of them get anywhere.",
+	],
+	"seat": [
+		"Half this city works for the palace and the other half sells them pies.",
+		"The cathedral bell woke me three times last night. Three!",
+		"My sister wants to come live in {town}. I told her the rent would eat her alive.",
+		"You can walk all day here and never see a field.",
+	],
+	"church": [
+		"The bishop's men were in the square again, asking who still leaves milk out for the old spirits.",
+		"Father says the wild woods are full of devils. Father says a lot of things.",
+		"Candles cost more than bread now. The saints must be doing well.",
+		"Mass ran long. I counted the roof beams twice.",
+	],
+	"tree": [
+		"A shepherd swore he saw a tree move out in the wild. He'd been at the ale.",
+		"There's talk of a tree that grew taller than a church in one summer. Nonsense, surely.",
+		"My gran used to say the old trees listen. I keep my voice down in the woods, just in case.",
+		"Someone left bread at the foot of the big oak again. Who are they feeding?",
+	],
+	"road": [
+		"They say the bridge past {from} washed out last spring. Let's hope they fixed it.",
+		"Keep walking. We sleep in {to} tonight or we sleep in a ditch.",
+		"I left {from} before dawn and my legs have been arguing with me since.",
+		"If {to} hasn't got a bed for us, I'm sleeping in their church.",
+	],
+	"cart": [
+		"We'll make {to} by dark if the axle holds.",
+		"Watch the ruts here. Lost a wheel on this stretch once.",
+		"Come on, you lazy beast. There's oats in {to}.",
+		"Hauled this load all the way from {from} and they'll haggle me down to nothing.",
+	],
+	"child": [
+		"Race you to the well!",
+		"Mam says I'm not to go past the gate. I'm only going a little bit past it.",
+		"I saw a rat as big as a cat. Bigger. As big as a dog!",
+		"When I'm grown I'll be a knight and never wash.",
+	],
+	"night": [
+		"Hurry home. The watch is out and they're in a mood.",
+		"Mind the gutter. Somebody emptied a pot out the window.",
+		"One more cup, then home. I mean it this time.",
+	],
+}
+
+
+## The person behind a seed: {name, first, job}. `on_road` picks a traveller's job, and `cart`
+## makes them the carter walking beside a cart.
+static func who(seed: int, on_road: bool, cart := false) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var female := rng.randf() < 0.5
+	var first: String = (Names.FEMALE if female else Names.MALE)[rng.randi() % (Names.FEMALE if female else Names.MALE).size()]
+	var family: String = Names.FAMILIES[rng.randi() % Names.FAMILIES.size()]
+	var jobs: Array = JOBS_ROAD if on_road else JOBS_TOWN
+	var job: String = jobs[rng.randi() % jobs.size()]
+	if cart:
+		job = "carter"
+	elif on_road and job == "carter":
+		job = "pedlar"  # Carters walk beside their carts.
+	return {"name": "%s %s" % [first, family], "first": first, "job": job}
+
+
+## What they've said lately, oldest first, as of game time `t`. `hour` picks night talk.
+static func overheard(seed: int, person: Dictionary, ctx: Dictionary, t: float, hour: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	var slot := int(floor(t / SAY_EVERY))
+	for s in range(slot - KEEP + 1, slot + 1):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = Crowds._mix(Crowds._mix(seed) + s * 0x9E3779B1)
+		rng.randi()  # The first draw after seeding follows the seed too closely.
+		if rng.randf() < 0.3:
+			continue  # Quiet for a while.
+		var topic := _topic(person, ctx, hour, rng)
+		var lines: Array = LINES[topic]
+		var k := rng.randi() % lines.size()
+		var line := _fill(lines[k], ctx, rng)
+		if out.has(line):  # Nobody says the same thing twice in a row.
+			line = _fill(lines[(k + 1) % lines.size()], ctx, rng)
+		if not out.has(line):
+			out.append(line)
+	return out
+
+
+static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: RandomNumberGenerator) -> String:
+	if person["job"] == "child":
+		return "child"
+	if hour < 6.0 or hour > 21.0:
+		return "night"
+	if ctx.has("to"):  # On the road.
+		if person["job"] == "carter" and rng.randf() < 0.5:
+			return "cart"
+		return "road" if rng.randf() < 0.6 else ["capital", "church", "tree"][rng.randi() % 3]
+	var pool := ["market", "market", "town", "town", "capital", "church", "tree"]
+	if ctx.get("in_capital", false):
+		pool = ["market", "market", "town", "town", "seat", "church", "church", "tree"]
+	return pool[rng.randi() % pool.size()]
+
+
+static func _fill(text: String, ctx: Dictionary, rng: RandomNumberGenerator) -> String:
+	var neighbour: String = (Names.MALE + Names.FEMALE)[rng.randi() % (Names.MALE.size() + Names.FEMALE.size())]
+	return text.format({"town": ctx.get("town", "town"), "from": ctx.get("from", "the last town"),
+		"to": ctx.get("to", "the next town"), "capital": ctx.get("capital", "the capital"), "name": neighbour})

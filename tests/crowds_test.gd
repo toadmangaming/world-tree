@@ -1,7 +1,8 @@
 extends SceneTree
 ## Headless check of the ambient townsfolk and road travellers: the capital's streets fill up by
 ## day, people move with the clock and are back in the same spot for the same time, nobody shows
-## where the tree can't see, carts travel the roads, and an update stays cheap.
+## where the tree can't see, carts travel the roads, an update stays cheap, and clicking someone
+## lets you listen in on them.
 ## Run: godot --headless --path . --script res://tests/crowds_test.gd
 
 var _main: Node
@@ -64,6 +65,40 @@ func _process(_delta: float) -> bool:
 	_check(moved > a.size() / 2, "people walk on as time passes (%d of %d moved)" % [moved, a.size()])
 	_check(ms < 3.0, "an update takes %.1f ms" % ms)
 
+	# Click someone in the capital and listen in.
+	crowds.refresh(at, _main.sim_time)
+	var someone: Vector3 = crowds._who_pos[crowds._who_pos.size() / 2]
+	var got := crowds.pick(someone + Vector3(0.4, 0, 0.3), 2.0)
+	_check(not got.is_empty() and crowds.selected >= 0, "clicking a townsperson selects them")
+	var info := crowds.describe(_main.sim_time, _main.hour())
+	print("picked: %s, %s, %s" % [info.get("name"), info.get("job"), info.get("doing")])
+	_check(String(info.get("doing", "")).contains(cap["name"]), "they're in the streets of %s" % cap["name"])
+	var who_seed := crowds.selected
+	var heard := PackedStringArray()
+	for i in 12:  # Listen for a couple of game minutes.
+		var tt: float = _main.sim_time + i * StrangerTalk.SAY_EVERY
+		crowds.refresh(at, tt)
+		if crowds.selected != who_seed:
+			break
+		for line in crowds.describe(tt, _main.hour()).get("lines", []):
+			if not heard.has(line):
+				heard.append(line)
+	for line in heard:
+		print("   \"%s\"" % line)
+	_check(heard.size() >= 3, "they say different things as time passes (%d lines)" % heard.size())
+	var bad := 0
+	for line in heard:
+		if line.contains("{") or line.contains("}"):
+			bad += 1
+	_check(bad == 0, "every line has its names filled in")
+	_check(crowds.describe(_main.sim_time, 12.0)["name"] == info["name"], "the same person keeps the same name")
+	_check(crowds.selected_pos.distance_to(someone) > 1.0, "the selection follows them as they walk")
+	_main.rig.target_x = at.x + 20000.0  # Look far away: they're out of view.
+	crowds.refresh(at + Vector3(20000, 0, 0), _main.sim_time)
+	_main.rig.target_x = at.x
+	_check(crowds.selected < 0, "they're let go once out of view")
+	_check(crowds.pick(at + Vector3(5000, 0, 5000), 2.0).is_empty(), "clicking empty ground selects nobody")
+
 	_main.sim_time = _main.DAY_LENGTH * 0.75 + 30.0  # The middle of the night.
 	crowds.refresh(at, _main.sim_time)
 	print("capital at night (%.1f h): %d walkers" % [_main.hour(), crowds.stats["walkers"]])
@@ -85,6 +120,11 @@ func _process(_delta: float) -> bool:
 	print("road to %s by day: %d walkers, %d carts on %d roads" % [road[0]["name"], crowds.stats["walkers"],
 		crowds.stats["carts"], crowds.stats["roads"]])
 	_check(crowds.stats["walkers"] + crowds.stats["carts"] >= 2, "travellers are out on the roads")
+	if crowds._who_pos.size() > 0:
+		crowds.pick(crowds._who_pos[0], 1.0)
+		var tr := crowds.describe(_main.sim_time, 12.0)
+		print("traveller: %s, %s, %s: %s" % [tr["name"], tr["job"], tr["doing"], tr["lines"]])
+		_check(String(tr["doing"]).contains(" to "), "a traveller says where they're going")
 
 	print("RESULT: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	return true

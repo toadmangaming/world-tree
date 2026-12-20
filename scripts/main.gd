@@ -499,12 +499,19 @@ func _process(delta: float) -> void:
 			"" if danger == "" else "   ·   danger: " + danger]
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
-	hud.show_villager(village, village.selected)
+	if village.selected < 0 and crowds != null and crowds.selected >= 0:
+		hud.show_stranger(crowds.describe(sim_time, hour()))
+	else:
+		hud.show_villager(village, village.selected)
 	village.refresh_views(delta)
 	rig.bounds = maxf(18.0, perception.extent + 15.0)
 	if _follow and village.selected >= 0:
 		var v := village.villagers[village.selected]
 		rig.target = rig.target.lerp(v.pos, clampf(delta * 4.0, 0.0, 1.0))
+	elif _follow and crowds != null and crowds.selected >= 0:
+		rig.target = rig.target.lerp(crowds.selected_pos, clampf(delta * 4.0, 0.0, 1.0))
+	elif _follow:
+		_follow = false  # The person we followed walked out of sight.
 	if root_view:
 		_soil_refresh -= delta
 		if _soil_refresh <= 0.0 or soil.tiles_pending():
@@ -564,10 +571,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_MINUS, KEY_KP_SUBTRACT, KEY_COMMA:
 				set_speed(SPEEDS[maxi(SPEEDS.find(speed) - 1, 1)])
 			KEY_F:
-				_follow = not _follow and village.selected >= 0
+				_follow = not _follow and (village.selected >= 0 or crowds.selected >= 0)
 			KEY_ESCAPE:
 				toggle_skill_panel(false)
 				village.selected = -1
+				crowds.deselect()
 				_follow = false
 			KEY_S:
 				if event.ctrl_pressed:
@@ -597,7 +605,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var p = rig.screen_to_ground(event.position)
 		if p != null:
 			village.selected = village.pick(p, 1.0 + rig.distance * 0.03)
+			crowds.deselect()
 			if village.selected < 0:
+				crowds.pick(p, 1.5 + rig.distance * 0.03)
+			if village.selected < 0 and crowds.selected < 0:
 				_follow = false
 	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_drag_from = -1
