@@ -3,6 +3,8 @@ render_mode unshaded;
 
 // Root view: the ground seen as soil. Blue = water, gold = nutrients.
 uniform sampler2D soil_map : filter_linear, repeat_disable;
+uniform vec2 soil_origin = vec2(-512.0);  // The soil map's own window.
+uniform float soil_size = 1024.0;
 uniform vec2 map_origin = vec2(-512.0);
 uniform float map_size = 1024.0;
 uniform sampler2D fog_map : filter_linear, repeat_disable;
@@ -21,7 +23,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = (world_pos.xz - map_origin) / map_size;  // The soil map shares the fog window.
+	vec2 uv = (world_pos.xz - soil_origin) / soil_size;
 	vec3 s = texture(soil_map, uv).rgb;
 	vec3 col = vec3(0.13, 0.09, 0.07);
 	col = mix(col, vec3(0.10, 0.36, 0.78), s.r * 0.9);

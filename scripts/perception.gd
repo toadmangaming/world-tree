@@ -20,6 +20,9 @@ var image: Image
 var texture: ImageTexture
 var extent := 0.0  ## Farthest perceived distance from the trunk.
 var window_origin := Vector2(-WINDOW * 0.5, -WINDOW * 0.5)  ## World x, z of the window's corner.
+## Window coarseness: each step doubles the window's width and halves its detail, so a camera pulled
+## far back (a big tree) still sees its fog. 0 = 2 m per pixel over 1,024 m.
+var level := 0
 var _dirty := {}  ## Chunk coords whose pixels changed since the last flush.
 var _all_dirty := true
 
@@ -106,13 +109,26 @@ func clear() -> void:
 	_all_dirty = true
 
 
-## Moves the GPU window if `focus` has wandered near its edge. Returns true if it moved.
-func follow(focus: Vector3) -> bool:
-	var center := window_origin + Vector2(WINDOW, WINDOW) * 0.5
-	if absf(focus.x - center.x) < CHUNK_M * 1.5 and absf(focus.z - center.y) < CHUNK_M * 1.5:
+func window_size() -> float:
+	return WINDOW * (1 << level)
+
+
+## The window level that fits a camera `distance` meters from what it looks at.
+static func level_for(distance: float) -> int:
+	return clampi(int(ceil(log(maxf(distance * 3.0, 1.0) / WINDOW) / log(2.0))), 0, 4)
+
+
+## Moves the GPU window if `focus` has wandered near its edge or the level changed.
+## Returns true if it moved.
+func follow(focus: Vector3, want_level: int = 0) -> bool:
+	var size := window_size()
+	var center := window_origin + Vector2(size, size) * 0.5
+	var step := CHUNK_M * (1 << want_level)
+	if want_level == level and absf(focus.x - center.x) < step * 1.5 and absf(focus.z - center.y) < step * 1.5:
 		return false
-	window_origin = Vector2(round(focus.x / CHUNK_M) * CHUNK_M, round(focus.z / CHUNK_M) * CHUNK_M) \
-		- Vector2(WINDOW, WINDOW) * 0.5
+	level = want_level
+	size = window_size()
+	window_origin = Vector2(round(focus.x / step) * step, round(focus.z / step) * step) - Vector2(size, size) * 0.5
 	_all_dirty = true
 	return true
 
@@ -122,6 +138,8 @@ func flush() -> void:
 	if not _all_dirty and _dirty.is_empty():
 		return
 	var base := Vector2i(int(round(window_origin.x / CHUNK_M)), int(round(window_origin.y / CHUNK_M)))
+	var span := WINDOW_CHUNKS << level  # Chunks across the window.
+	var px := CHUNK >> level  # Pixels per chunk at this level.
 	var keys: Array = []
 	if _all_dirty:
 		image.fill(Color.BLACK)
@@ -130,13 +148,15 @@ func flush() -> void:
 		keys = _dirty.keys()
 	for key: Vector2i in keys:
 		var local := key - base
-		if local.x < 0 or local.y < 0 or local.x >= WINDOW_CHUNKS or local.y >= WINDOW_CHUNKS:
+		if local.x < 0 or local.y < 0 or local.x >= span or local.y >= span:
 			continue
 		var data: PackedByteArray = chunks.get(key, PackedByteArray())
 		if data.is_empty():
 			continue
 		var tile := Image.create_from_data(CHUNK, CHUNK, false, Image.FORMAT_L8, data)
-		image.blit_rect(tile, Rect2i(0, 0, CHUNK, CHUNK), local * CHUNK)
+		if level > 0:
+			tile.resize(px, px, Image.INTERPOLATE_BILINEAR)
+		image.blit_rect(tile, Rect2i(0, 0, px, px), local * px)
 	_dirty.clear()
 	_all_dirty = false
 	texture.update(image)

@@ -242,6 +242,17 @@ func regen(delta: float, raining: bool) -> void:
 
 # --- Root view window --------------------------------------------------------------------------
 
+## Moves the soil window (always full detail) when `focus` nears its edge. Returns true if it moved.
+func follow(focus: Vector3) -> bool:
+	var size := Perception.WINDOW
+	var center := window_origin + Vector2(size, size) * 0.5
+	if absf(focus.x - center.x) < CHUNK_M * 1.5 and absf(focus.z - center.y) < CHUNK_M * 1.5:
+		return false
+	window_origin = Vector2(round(focus.x / CHUNK_M) * CHUNK_M, round(focus.z / CHUNK_M) * CHUNK_M) \
+		- Vector2(size, size) * 0.5
+	return true
+
+
 ## Rebuilds the root view's soil window around `window_origin` (kept in step with the fog window).
 func refresh_image() -> void:
 	var base := Vector2i(int(round(window_origin.x / CHUNK_M)), int(round(window_origin.y / CHUNK_M)))

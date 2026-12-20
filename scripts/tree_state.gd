@@ -12,6 +12,11 @@ const STAGES := [
 	{"name": "Elder Tree", "height": 30.0},
 ]
 const GOAL_STAGE := 2  ## First goal shown to the player: reach Sapling.
+## Tyler chose: root reach jumps with each growth stage (meters as a sapling, then kilometers, later
+## whole countries). Multiplies reach and the length of one root drag, and divides the cost per meter.
+const STAGE_REACH := [1.0, 1.0, 1.0, 4.0, 20.0]
+## How far the camera may pull back at each stage, so the view widens with the roots.
+const STAGE_VIEW := [260.0, 260.0, 260.0, 700.0, 3000.0]
 
 var height := 0.3
 var energy := 12.0
@@ -89,7 +94,12 @@ func nutrient_cap() -> float:
 
 
 func root_reach() -> float:
-	return (4.0 + height * 4.0) * (1.0 + 0.25 * skills.level("long_roots"))
+	return (4.0 + height * 4.0) * (1.0 + 0.25 * skills.level("long_roots")) * reach_scale()
+
+
+## The current stage's reach multiplier (STAGE_REACH).
+func reach_scale() -> float:
+	return STAGE_REACH[stage]
 
 
 ## How far an offshoot's own roots reach.

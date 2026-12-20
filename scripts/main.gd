@@ -231,11 +231,12 @@ func _perceive_new_roots() -> void:
 
 
 func root_cost_per_m() -> float:
-	return ROOT_COST_PER_M * (1.0 - 0.2 * tree.skills.level("root_runners")) * evolution.root_cost_mult()
+	return ROOT_COST_PER_M * (1.0 - 0.2 * tree.skills.level("root_runners")) * evolution.root_cost_mult() \
+		/ tree.reach_scale()
 
 
 func max_stroke() -> float:
-	return MAX_STROKE + 3.0 * tree.skills.level("root_runners")
+	return (MAX_STROKE + 3.0 * tree.skills.level("root_runners")) * tree.reach_scale()
 
 
 func heal_cost() -> float:
@@ -390,10 +391,12 @@ func _process(delta: float) -> void:
 	for v in _offshoot_views:
 		v.show_height(minf(1.2 + tree.height * 0.15, 4.0), delta)
 	# The fog and rot windows follow the camera.
-	if perception.follow(rig.target):
-		rot.follow(rig.target)
-		soil.window_origin = perception.window_origin
-		FogShading.set_window(perception.window_origin, Perception.WINDOW)
+	var fog_level := Perception.level_for(rig.distance)
+	if perception.follow(rig.target, fog_level):
+		rot.follow(rig.target, fog_level)
+		FogShading.set_window(perception.window_origin, perception.window_size())
+	if soil.follow(rig.target):
+		terrain.set_soil_window(soil.window_origin, Perception.WINDOW)
 	perception.flush()
 	rot.flush()
 	# Thinner haze as the camera pulls back, so far views stay readable.
@@ -421,7 +424,7 @@ func _process(delta: float) -> void:
 	hud.refresh_village(village, hour())
 	hud.show_villager(village, village.selected)
 	village.refresh_views(delta)
-	rig.bounds = minf(maxf(18.0, perception.extent + 15.0), WORLD_SIZE * 0.47)
+	rig.bounds = maxf(18.0, perception.extent + 15.0)
 	if _follow and village.selected >= 0:
 		var v := village.villagers[village.selected]
 		rig.target = rig.target.lerp(v.pos, clampf(delta * 4.0, 0.0, 1.0))
@@ -667,7 +670,10 @@ func _on_stage_changed(stage_index: int) -> void:
 	var text := "You are now a %s" % tree.stage_name(stage_index)
 	if stage_index == 2:
 		text += "\nYou rise above the grass. Your trunk sees farther."
+	if stage_index > 0 and TreeState.STAGE_REACH[stage_index] > TreeState.STAGE_REACH[stage_index - 1]:
+		text += "\nYour roots can reach %d times farther." % int(TreeState.STAGE_REACH[stage_index] / TreeState.STAGE_REACH[stage_index - 1])
 	hud.show_banner(text)
+	rig.max_distance = TreeState.STAGE_VIEW[stage_index]
 	rig.zoom_to(maxf(rig.distance, tree.height * 3.0 + 6.0))
 
 

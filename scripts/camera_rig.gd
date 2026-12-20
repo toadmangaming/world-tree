@@ -12,6 +12,7 @@ var yaw := 0.7
 var pitch := deg_to_rad(-52.0)
 var distance := 9.0
 var bounds := 80.0
+var max_distance := MAX_DISTANCE  ## Grows with the tree's stage (TreeState.STAGE_VIEW).
 var height_at: Callable
 
 var _distance_goal := 9.0
@@ -54,9 +55,9 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_distance_goal = clampf(_distance_goal * 0.88, MIN_DISTANCE, MAX_DISTANCE)
+			_distance_goal = clampf(_distance_goal * 0.88, MIN_DISTANCE, max_distance)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_distance_goal = clampf(_distance_goal * 1.13, MIN_DISTANCE, MAX_DISTANCE)
+			_distance_goal = clampf(_distance_goal * 1.13, MIN_DISTANCE, max_distance)
 	elif event is InputEventMouseMotion:
 		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			_pan(-event.relative * distance * 0.0015)
@@ -71,7 +72,7 @@ func set_depth_of_field(enabled: bool) -> void:
 
 
 func zoom_to(goal: float) -> void:
-	_distance_goal = clampf(goal, MIN_DISTANCE, MAX_DISTANCE)
+	_distance_goal = clampf(goal, MIN_DISTANCE, max_distance)
 
 
 ## Where the mouse ray meets the ground, or null.

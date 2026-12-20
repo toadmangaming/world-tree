@@ -47,6 +47,7 @@ static func load_into(main, path: String = PATH) -> bool:
 	tree.water = float(t.get("water", tree.water))
 	tree.nutrients = float(t.get("nutrients", tree.nutrients))
 	tree.stage = int(t.get("stage", tree.stage))
+	main.rig.max_distance = TreeState.STAGE_VIEW[tree.stage]
 	tree.auto_grow = bool(t.get("auto_grow", true))
 	var s: Dictionary = data.get("soil", {})
 	var soil: Soil = main.soil

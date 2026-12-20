@@ -57,6 +57,12 @@ func height_at(x: float, z: float) -> float:
 	return heights.height_at(x, z)
 
 
+## Where the root view's soil map sits (it has its own window, always at full detail).
+func set_soil_window(origin: Vector2, size: float) -> void:
+	_root_material.set_shader_parameter("soil_origin", origin)
+	_root_material.set_shader_parameter("soil_size", size)
+
+
 func set_root_view(enabled: bool) -> void:
 	_root_view = enabled
 	for key in _chunks:

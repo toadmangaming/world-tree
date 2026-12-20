@@ -6,6 +6,13 @@ const SKILL_ORDER := ["long_roots", "offshoot", "deep_roots", "broad_leaves", "l
 	"sweet_fruit", "root_runners", "long_roots", "broad_leaves", "soothing_sap", "ironbark"]
 
 
+## Trunk reach (m) above which grow_root samples spots instead of checking every soil cell.
+## Above what the pacing test reaches before Young Tree, so its timings stay exact.
+const SAMPLE_ABOVE := 150.0
+const SAMPLES := 400
+const SAMPLE_SPREAD := 24.0
+
+
 static func maybe_grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwork) -> void:
 	var needy := tree.hydration < 0.95 or tree.water < tree.water_cap() * 0.4 \
 		or tree.nutrients < tree.growth_cost_per_meter().y * 0.5 or tree.energy > tree.energy_cap() * 0.8
@@ -15,6 +22,9 @@ static func maybe_grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwor
 
 static func grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwork) -> void:
 	var origins: Array = main.origins()
+	if origins[0][1] > SAMPLE_ABOVE:
+		_grow_root_sampled(main, soil, roots, origins)
+		return
 	var best := -1
 	var best_score := -INF
 	var candidates := {}
@@ -36,6 +46,36 @@ static func grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwork) -> 
 	if best >= 0:
 		var c := soil.cell_center(best)
 		main.try_grow_root(roots.nearest_point(c, 50.0), c)
+
+
+## Once reach is large (it jumps with each growth stage), checking every soil cell gets slow.
+## Instead try random spots a short way from random root points, the same ones each run.
+static func _grow_root_sampled(main, soil: Soil, roots: RootNetwork, origins: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(main.sim_time * 10.0)
+	var best_score := -INF
+	var best_from := -1
+	var best_cell := 0
+	for k in SAMPLES:
+		var from := rng.randi_range(0, roots.points.size() - 1)
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * SAMPLE_SPREAD
+		var c := roots.points[from] + Vector3(cos(a) * d, 0.0, sin(a) * d)
+		var inside := false
+		for o in origins:
+			if WorldLayout.flat_distance(c, o[0]) <= o[1]:
+				inside = true
+				break
+		var i := soil.index_at(c)
+		if not inside or roots.cell_lengths.has(i):
+			continue
+		var score := soil.water(i) * 0.8 + soil.nutrients(i) * 1.2 - d * 0.6
+		if score > best_score:
+			best_score = score
+			best_from = from
+			best_cell = i
+	if best_from >= 0:
+		main.try_grow_root(best_from, soil.cell_center(best_cell))
 
 
 static func buy_skills(tree: TreeState) -> void:
