@@ -17,6 +17,7 @@ extends RefCounted
 
 const CELL := 24.0  ## Collision grid cell.
 enum { BOX_STREET, BOX_SQUARE, BOX_BUILDING, BOX_OTHER, BOX_CLOSE }
+const MIN_PIECE := 14.0  ## Clipped street pieces shorter than this are dropped.
 
 var center := Vector2.ZERO  ## World x, z.
 var tier := 0
@@ -26,6 +27,7 @@ var walled := false
 var wall_radius := 0.0
 ## [PackedVector2Array points, width, kind]; kind 0 dirt road, 1 town street (cobbles).
 var streets: Array = []
+var _seat_gate := Vector2.INF  ## The cathedral close's back gate (capital only).
 ## [centre Vector2, radius, kind]; kind 0 village green, 1 market place.
 var squares: Array = []
 ## [origin Vector2, u Vector2, v Vector2, size Vector2, crop int]; crop -1 is fallow.
@@ -290,6 +292,9 @@ func _plan_town(s: Dictionary) -> void:
 			var p1 := Vector2.from_angle(a + _rng.randf_range(-0.05, 0.05)) * r1 * _wob(a, wobble)
 			var line := PackedVector2Array([p0, p0.lerp(p1, 0.5) + Vector2.from_angle(a + PI * 0.5) * _rng.randf_range(-3.0, 3.0), p1])
 			cross.append_array(_add_street_clipped(line, 4.0, 1))
+	# The close's back gate path runs on to the nearest street outside.
+	if _seat_gate != Vector2.INF:
+		_join_to_street(_seat_gate, 60.0, 3.0)
 	# House lots along every street front: round the market place, main roads, rings, cross streets.
 	var gap := Vector2(0.0, 0.5)
 	_line_lots(_circle(Vector2.ZERO, square_r + 0.5, 24), 0.0, [-1.0], 0.0, INF, gap, Vector2(0.2, 0.6), _town_kind)
@@ -536,7 +541,8 @@ func _place_seat(cathedral: int, gaps: Array, square_r: float) -> bool:
 				var gc := pc + u * gs * (size.x * 0.5 - 8.5) + front * (size.y * 0.5 - 18.0)
 				_try_place(TownKit.pick(TownKit.GRAVEYARD, _rng), gc, front, 3.0)
 			var gate := pc - front * (size.y * 0.5 + 4.0)
-			_add_street(PackedVector2Array([gate, cc - front * (cs.y * 0.5 + 1.0)]), 3.0, 0)
+			_add_street(PackedVector2Array([gate, cc - front * (cs.y * 0.5 - 1.0)]), 3.0, 0)  # Tucked under the apse.
+			_seat_gate = gate
 			# The wall: both sides and the back, with a gate in the back; the front stays open
 			# to the market except for short stretches either side of the cathedral.
 			var h := size * 0.5
@@ -680,6 +686,24 @@ func _add_street(line: PackedVector2Array, width: float, kind: int) -> void:
 		_add_box((a + b) * 0.5, d / length, Vector2(length * 0.5 + 0.2, width * 0.5 + 0.4), BOX_STREET)
 
 
+## Runs a path from `p` to the nearest point of another street within `max_d`, if there is one.
+func _join_to_street(p: Vector2, max_d: float, width: float) -> void:
+	var best := Vector2.INF
+	var best_d := max_d
+	for st in streets:
+		var line: PackedVector2Array = st[0]
+		if line[0].distance_to(p) < 0.5:
+			continue  # The path that starts here.
+		for i in line.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])
+			var d := q.distance_to(p)
+			if d < best_d:
+				best_d = d
+				best = q
+	if best != Vector2.INF and best_d > 0.5:
+		_add_street(PackedVector2Array([p, best]), width, 0)
+
+
 ## Adds a street, leaving out the stretches that would run through a building already placed.
 ## Returns the pieces that were kept.
 func _add_street_clipped(line: PackedVector2Array, width: float, kind: int) -> Array:
@@ -703,9 +727,18 @@ func _add_street_clipped(line: PackedVector2Array, width: float, kind: int) -> A
 		run.append(b)
 	if run.size() >= 2:
 		pieces.append(run)
+	# Stubs left between buildings lead nowhere; leave them out.
+	pieces = pieces.filter(func(pc: PackedVector2Array) -> bool: return _line_length(pc) >= MIN_PIECE)
 	for piece in pieces:
 		_add_street(piece, width, kind)
 	return pieces
+
+
+static func _line_length(line: PackedVector2Array) -> float:
+	var l := 0.0
+	for i in line.size() - 1:
+		l += line[i].distance_to(line[i + 1])
+	return l
 
 
 func _block_box(c: Vector2, u: Vector2, half: Vector2, kind := BOX_OTHER) -> void:
