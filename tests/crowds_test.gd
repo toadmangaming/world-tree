@@ -93,7 +93,16 @@ func _process(_delta: float) -> bool:
 	_check(not got.is_empty() and crowds.selected >= 0, "clicking a townsperson selects them")
 	var info := crowds.describe(_main.sim_time, _main.hour())
 	print("picked: %s, %s, %s" % [info.get("name"), info.get("job"), info.get("doing")])
-	_check(String(info.get("doing", "")).contains(cap["name"]), "they're in the streets of %s" % cap["name"])
+	print("  %s\n  %s" % [info.get("home"), info.get("district")])
+	var ward := crowds.districts_of(cap["id"])
+	var ward_names := []
+	for dd: Dictionary in ward.list:
+		ward_names.append(dd["name"])
+	var here := String(info.get("doing", "")).get_slice(", in ", 1)
+	_check(ward_names.has(here), "they're out in one of %s's districts (%s)" % [cap["name"], here])
+	_check(String(info.get("home", "")).begins_with("Lives") and String(info.get("district", "")) != "", "they have a home and a district")
+	var again := crowds.describe(_main.sim_time, _main.hour())
+	_check(again["name"] == info["name"] and again["home"] == info["home"], "the same person when asked again")
 	var who_seed := crowds.selected
 	var heard := PackedStringArray()
 	for i in 12:  # Listen for a couple of game minutes.

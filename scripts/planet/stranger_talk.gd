@@ -102,6 +102,41 @@ const LINES := {
 		"I saw a rat as big as a cat. Bigger. As big as a dog!",
 		"When I'm grown I'll be a knight and never wash.",
 	],
+	"ward_market": [
+		"Get here before the bell or the good stalls are gone.",
+		"Three fishwives on one corner. You can hear them from the walls.",
+		"Somebody cut my purse strings in the crush. Again.",
+		"Butter's dear this week. The dairy carts got stuck at the gate.",
+	],
+	"ward_close": [
+		"Keep your voice down. The canons don't like noise in the close.",
+		"The dean counts the candles every night, and heaven help us if one's short.",
+		"We sing the hours seven times a day. My knees gave up years ago.",
+		"Brother {name} fell asleep in the choir stalls again. Snored right through the Gloria.",
+	],
+	"ward_wealthy": [
+		"They've put glass in every window on {district} now. Glass!",
+		"My lady wants silk from the south and the ships are late.",
+		"Another feast at the guildhall tonight. I can't face another swan.",
+		"Lock the strongbox before you go out. There's beggars about again.",
+	],
+	"ward_craft": [
+		"Ask any {craft} in {district} and they'll tell you the guild's robbing us.",
+		"The guild wants another levy for its feast. I've never once been asked to it.",
+		"My apprentice spoiled a week's work and then asked for his wages.",
+		"Up before dawn, done after dark. That's {district} for you.",
+	],
+	"ward_castle": [
+		"The sergeant has us polishing helmets nobody will ever wear.",
+		"Horses in the bailey, horses in the street. I'm sick of horses.",
+		"They doubled the watch on the walls. Nobody will say why.",
+	],
+	"ward_suburb": [
+		"Rent's cheaper out here, but the ditch floods every spring.",
+		"They shut the gates at dusk and leave us out here with the carters and the wolves.",
+		"City folk only come out past the gate to buy cheap and sell dear.",
+		"Nobody in {district} has paid the priest in a twelvemonth. He's stopped coming.",
+	],
 	"night": [
 		"Hurry home. The watch is out and they're in a mood.",
 		"Mind the gutter. Somebody emptied a pot out the window.",
@@ -157,6 +192,9 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:
 		return ctx["mood"]  # Roots are in their fields: how the town feels about the tree.
+	var ward: String = ctx.get("district_kind", "")
+	if ward != "" and ward != "village" and not ctx.has("to") and rng.randf() < 0.25:
+		return "ward_" + ward  # Talk of the street they're on.
 	if ctx.has("to"):  # On the road.
 		if person["job"] == "carter" and rng.randf() < 0.5:
 			return "cart"
@@ -170,4 +208,5 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 static func _fill(text: String, ctx: Dictionary, rng: RandomNumberGenerator) -> String:
 	var neighbour: String = (Names.MALE + Names.FEMALE)[rng.randi() % (Names.MALE.size() + Names.FEMALE.size())]
 	return text.format({"town": ctx.get("town", "town"), "from": ctx.get("from", "the last town"),
-		"to": ctx.get("to", "the next town"), "capital": ctx.get("capital", "the capital"), "name": neighbour})
+		"to": ctx.get("to", "the next town"), "capital": ctx.get("capital", "the capital"), "name": neighbour,
+		"district": ctx.get("district", "this street"), "craft": ctx.get("craft", "")})

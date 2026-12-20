@@ -102,6 +102,6 @@ func _process(_delta: float) -> bool:
 	print("earned while marching: %.0f energy/h, %.0f nutrients/h" % [income.x / hours, income.y / hours])
 	print("march energy %.0f, %d offshoots, %.0f km of roots" % [energy_spent_march, m.offshoots.size(), roots.total_length / 1000.0])
 	# Tyler chose about 3 game hours to reach the capital.
-	var ok := reached and m.sim_time > 2.0 * 3600.0 and m.sim_time < 4.0 * 3600.0
+	var ok: bool = reached and m.sim_time > 2.0 * 3600.0 and m.sim_time < 4.0 * 3600.0
 	print("RESULT: %s" % ("PASS capital reached in 2-4 game hours" if ok else "FAIL capital not reached in 2-4 game hours"))
 	return true

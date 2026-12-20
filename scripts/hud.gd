@@ -237,8 +237,12 @@ func show_stranger(info: Dictionary) -> void:
 		return
 	var lines := PackedStringArray()
 	lines.append("[b][font_size=20]%s[/font_size][/b]" % info["name"])
-	lines.append(String(info["job"]).capitalize())
+	lines.append(String(info["job"]).capitalize() + (", %d" % info["age"] if info.has("age") else ""))
 	lines.append("Doing: %s" % info["doing"])
+	if info.has("home"):
+		lines.append(info["home"])
+	if info.has("district"):
+		lines.append("[color=#b8d8c0]%s[/color]" % info["district"])
 	if info.has("town_mood"):
 		lines.append("[color=#c8b8f0]%s[/color]" % info["town_mood"])
 	lines.append("")

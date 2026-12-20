@@ -58,6 +58,9 @@ var _ctxs: Array = []
 var _n_who_pos := PackedVector3Array()  ## The update being worked out (see _begin).
 var _n_who_seed := PackedInt64Array()
 var _n_who_ctx := PackedInt32Array()
+var _who_si := PackedInt32Array()  ## Street index each was walking (-1 on a road).
+var _n_who_si := PackedInt32Array()
+var _place_si := -1
 var _job := {}
 var _last_total_us := 0.0  ## How long the last update's work took, all slices together.
 
@@ -66,6 +69,7 @@ var _last_total_us := 0.0  ## How long the last update's work took, all slices t
 var selected := -1
 var selected_pos := Vector3.ZERO
 var selected_ctx := {}
+var selected_si := -1  ## The street they walk (-1 for a traveller on a road).
 var _ring := MeshInstance3D.new()
 
 
@@ -162,6 +166,7 @@ func _begin(focus: Vector3, t: float) -> void:
 	_n_who_pos = PackedVector3Array()
 	_n_who_seed = PackedInt64Array()
 	_n_who_ctx = PackedInt32Array()
+	_n_who_si = PackedInt32Array()
 	var capital_name: String = _heights.settlements.capital.get("name", "the capital") if _heights.settlements != null else "the capital"
 	var f2 := Vector2(focus.x, focus.z)
 	# Townsfolk fill the streets around where the camera looks, as far as it can make them out: a
@@ -188,7 +193,7 @@ func _begin(focus: Vector3, t: float) -> void:
 			continue
 		_job["towns"] += 1
 		var ctx_i := ctxs.size()
-		ctxs.append({"town": info["name"], "capital": capital_name, "in_capital": info.get("capital", false),
+		ctxs.append({"id": info["id"], "town": info["name"], "capital": capital_name, "in_capital": info.get("capital", false),
 			"tier": info["tier"]})
 		var c: Vector2 = info["pos"]
 		var cache: Array = _street_cache(info, plan)
@@ -255,6 +260,7 @@ func _finish() -> void:
 	_who_pos = _n_who_pos
 	_who_seed = _n_who_seed
 	_who_ctx = _n_who_ctx
+	_who_si = _n_who_si
 	_track_selected(anchor)
 	for b in _bufs.size():
 		_fill(_body_mm[b].multimesh, _bufs[b])
@@ -279,6 +285,7 @@ func _street_step(item: Array) -> bool:
 	var si: int = item[4]
 	var stream: int = item[5]
 	var town_cap: int = _job["town_cap"]
+	_place_si = si
 	if _job["walkers"] >= town_cap:
 		return true
 	var walkers: int = _job["walkers"]
@@ -375,6 +382,7 @@ func _street_step(item: Array) -> bool:
 
 ## Travellers on one road near the camera: rd is [road, running lengths, near stretch, seed].
 func _road_step(rd: Array) -> void:
+	_place_si = -1
 	var f2: Vector2 = _job["f2"]
 	var t: float = _job["t"]
 	var anchor: Vector3 = _job["anchor"]
@@ -550,6 +558,7 @@ func pick(at: Vector3, radius: float) -> Dictionary:
 	selected = _who_seed[best]
 	selected_pos = _who_pos[best]
 	selected_ctx = _ctxs[_who_ctx[best]]
+	selected_si = _who_si[best]
 	_ring.visible = true
 	_ring.position = selected_pos - position + Vector3(0.0, LIFT * 0.5 + 0.03, 0.0)
 	return {"seed": selected, "pos": selected_pos, "ctx": selected_ctx}
@@ -558,11 +567,13 @@ func pick(at: Vector3, radius: float) -> Dictionary:
 func deselect() -> void:
 	selected = -1
 	selected_ctx = {}
+	selected_si = -1
 	_ring.visible = false
 
 
-## Who the selected person is and what they're doing, for the panel: {name, job, doing, lines}.
-## `t` is game time and `hour` the hour of day (what they say depends on both).
+## Who the selected person is and what they're doing, for the panel: {name, job, doing, lines},
+## plus home and district lines for townsfolk. `t` is game time and `hour` the hour of day (what
+## they say depends on both).
 func describe(t: float, hour: float) -> Dictionary:
 	if selected < 0:
 		return {}
@@ -573,19 +584,57 @@ func describe(t: float, hour: float) -> Dictionary:
 	if not town.is_empty():
 		ctx["mood"] = TownLife.talk_mood(town)
 	var on_road := ctx.has("to")
-	var person := StrangerTalk.who(selected, on_road, ctx.get("cart", false))
+	var person := {}
+	var districts := districts_of(ctx.get("id", "")) if not on_road else null
+	var here_i := -1
+	if districts != null:
+		person = districts.walker(selected_si, selected)
+		var town_pos: Vector2 = _town_pos(ctx["id"])
+		here_i = districts.at(Vector2(selected_pos.x, selected_pos.z) - town_pos)
+		var here: Dictionary = districts.list[here_i]
+		ctx["district"] = here["name"]
+		ctx["district_kind"] = Districts.KIND_NAMES[here["kind"]]
+		ctx["craft"] = here["craft"]
+	if person.is_empty():
+		person = StrangerTalk.who(selected, on_road, ctx.get("cart", false))
 	var doing := ""
 	if on_road:
 		doing = ("driving a cart from %s to %s" if ctx.get("cart", false) else "walking from %s to %s") % [ctx["from"], ctx["to"]]
+	elif districts != null:
+		var where: String = ctx["district"] if districts.list[here_i]["kind"] != Districts.VILLAGE else ctx["town"]
+		doing = Districts.doing(person, hour, where, selected)
 	elif person["job"] == "child":
 		doing = "running about the streets of %s" % ctx["town"]
 	else:
 		doing = "out in the streets of %s" % ctx["town"]
 	person["doing"] = doing
 	person["lines"] = StrangerTalk.overheard(selected, person, ctx, t, hour)
+	if districts != null:
+		person["home"] = districts.home_line(person)
+		var home_i: int = districts.home_of[person["house"]]
+		var day := int(_main.sim_time / _main.DAY_LENGTH) if _main != null else 0
+		var church_on: bool = _main != null and _main.church != null and _main.church.active
+		person["district"] = districts.summary(home_i, districts.totals(home_i, town, church_on, day))
 	if not town.is_empty():
 		person["town_mood"] = "%s is %s." % [ctx["town"], TownLife.mood_words(town)]
 	return person
+
+
+## The districts of a loaded town by settlement id, or null if it isn't loaded.
+func districts_of(id: String) -> Districts:
+	if id == "" or _main == null or _main.towns == null:
+		return null
+	for t_obj in _main.towns.loaded_towns():
+		if t_obj.info["id"] == id and t_obj.plan != null:
+			return Districts.of(t_obj.info, t_obj.plan)
+	return null
+
+
+func _town_pos(id: String) -> Vector2:
+	for t_obj in _main.towns.loaded_towns():
+		if t_obj.info["id"] == id:
+			return t_obj.info["pos"]
+	return Vector2.ZERO
 
 
 ## Moves the selection ring onto the selected person, or lets them go if they weren't placed.
@@ -595,6 +644,7 @@ func _track_selected(anchor: Vector3) -> void:
 	for i in _who_seed.size():
 		if _who_seed[i] == selected:
 			selected_pos = _who_pos[i]
+			selected_si = _who_si[i]
 			_ring.position = selected_pos - anchor + Vector3(0.0, LIFT * 0.5 + 0.03, 0.0)
 			_ring.visible = true
 			return
@@ -629,6 +679,7 @@ func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, 
 		_n_who_pos.append(Vector3(p.x, float(ground) + LIFT * 0.5 + lift, p.y))
 		_n_who_seed.append(seed)
 		_n_who_ctx.append(ctx)
+		_n_who_si.append(_place_si)
 	return true
 
 
