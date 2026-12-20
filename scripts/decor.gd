@@ -5,6 +5,14 @@ extends Node3D
 
 var _rng := RandomNumberGenerator.new()
 var _village_clearance := 0.0  ## No decor this close to the village center.
+var _placed := {}  ## MultiMesh -> Array of [Transform3D, Color] per instance, until cut into squares.
+
+
+## Square size (m) the decor is cut into, and how far from the camera each kind is still drawn.
+## One MultiMesh over the whole valley can't be culled, so every blade of grass was drawn (and every
+## tree drawn again into each shadow split) even with the camera 6 km up; squares can be skipped.
+const SQUARES := {"Grass": [32.0, 180.0], "Rocks": [64.0, 350.0], "Pines": [96.0, 0.0], "Firs": [96.0, 0.0],
+	"Oaks": [96.0, 0.0]}
 
 
 func build(height_at: Callable, world_seed: int, water_level: float) -> void:
@@ -12,6 +20,61 @@ func build(height_at: Callable, world_seed: int, water_level: float) -> void:
 	_add_grass(height_at, water_level)
 	_add_rocks(height_at, water_level)
 	_add_forest(height_at, water_level)
+	_cut_into_squares()
+
+
+## Splits each MultiMesh into squares (same instances, same order within a square), each culled on
+## its own and dropped past its kind's draw distance.
+func _cut_into_squares() -> void:
+	for c in get_children():
+		if not (c is MultiMeshInstance3D) or not SQUARES.has(String(c.name)):
+			continue
+		var src: MultiMeshInstance3D = c
+		var size: float = SQUARES[String(c.name)][0]
+		var reach: float = SQUARES[String(c.name)][1]
+		var mm := src.multimesh
+		var placed: Array = _placed.get(mm, [])
+		var squares := {}  ## Vector2i -> Array of [Transform3D, Color]
+		for item: Array in placed:
+			var o: Vector3 = item[0].origin
+			var key := Vector2i(floori(o.x / size), floori(o.z / size))
+			if not squares.has(key):
+				squares[key] = []
+			squares[key].append(item)
+		for key: Vector2i in squares:
+			var part := _make_multimesh(mm.mesh, squares[key].size())
+			for i in squares[key].size():
+				part.set_instance_transform(i, squares[key][i][0])
+				part.set_instance_color(i, squares[key][i][1])
+			var inst := MultiMeshInstance3D.new()
+			inst.name = "%s_%d_%d" % [c.name, key.x, key.y]
+			inst.multimesh = part
+			inst.material_override = src.material_override
+			inst.cast_shadow = src.cast_shadow
+			inst.visibility_range_end = reach
+			inst.visibility_range_end_margin = reach * 0.1
+			add_child(inst)
+		remove_child(src)
+		src.queue_free()
+	_placed.clear()
+
+
+## Sets an instance's transform and remembers it, for cutting into squares (a MultiMesh's own
+## buffer can't be read back everywhere, such as in headless runs).
+func _put(mm: MultiMesh, i: int, t: Transform3D) -> void:
+	mm.set_instance_transform(i, t)
+	if not _placed.has(mm):
+		_placed[mm] = []
+		_placed[mm].resize(mm.instance_count)
+	if _placed[mm][i] == null:
+		_placed[mm][i] = [t, Color.WHITE]
+	else:
+		_placed[mm][i][0] = t
+
+
+func _tint(mm: MultiMesh, i: int, c: Color) -> void:
+	mm.set_instance_color(i, c)
+	_placed[mm][i][1] = c
 
 
 func _make_multimesh(mesh: Mesh, count: int) -> MultiMesh:
@@ -59,9 +122,10 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 		var s := _rng.randf_range(0.6, 1.5)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.6), s))
 		basis = basis.rotated(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0, 0.35))
-		mm.set_instance_transform(i, Transform3D(basis, p + Vector3(0, blade.height * 0.5 * s, 0)))
-		mm.set_instance_color(i, Color(0.30, 0.46, 0.18).lerp(Color(0.55, 0.58, 0.25), _rng.randf()))
+		_put(mm, i, Transform3D(basis, p + Vector3(0, blade.height * 0.5 * s, 0)))
+		_tint(mm, i, Color(0.30, 0.46, 0.18).lerp(Color(0.55, 0.58, 0.25), _rng.randf()))
 	var inst := MultiMeshInstance3D.new()
+	inst.name = "Grass"
 	inst.multimesh = mm
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(inst)
@@ -75,9 +139,9 @@ func _add_rocks(height_at: Callable, water_level: float) -> void:
 		var p := _scatter(height_at, water_level, 3.0, 195.0)
 		var s := _rng.randf_range(0.15, 1.4)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.45, 0.75), s * _rng.randf_range(0.7, 1.3)))
-		mm.set_instance_transform(i, Transform3D(basis, p - Vector3(0, 0.12 * s, 0)))
+		_put(mm, i, Transform3D(basis, p - Vector3(0, 0.12 * s, 0)))
 		var g := _rng.randf_range(0.8, 1.05)
-		mm.set_instance_color(i, Color(g, g * 0.98, g * 0.94))
+		_tint(mm, i, Color(g, g * 0.98, g * 0.94))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "Rocks"
 	inst.multimesh = mm
@@ -103,8 +167,8 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 	for k in kinds.size():
 		var mm := _make_multimesh(kinds[k][1], placed[k].size())
 		for i in placed[k].size():
-			mm.set_instance_transform(i, placed[k][i][0])
-			mm.set_instance_color(i, placed[k][i][1])
+			_put(mm, i, placed[k][i][0])
+			_tint(mm, i, placed[k][i][1])
 		var inst := MultiMeshInstance3D.new()
 		inst.name = kinds[k][0]
 		inst.multimesh = mm

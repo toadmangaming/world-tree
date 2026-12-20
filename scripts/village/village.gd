@@ -60,6 +60,8 @@ var _rot: Perception
 var _feeling_skills := false  ## Any skill that changes how people near the tree feel.
 var _view_refresh := 0.0
 var _time := 0.0
+var _crop_time := 0.0
+const CROP_EVERY := 0.2  ## Seconds of game time between crop waterings.
 var _was_raining := false
 var _fields_hurt_reported := -1000.0
 var _raining := false
@@ -361,7 +363,10 @@ func sim_step(delta: float, sim_time: float, hour: float, raining: bool) -> void
 	if int(sim_time * 2.0) != int((sim_time - delta) * 2.0):
 		_check_discovery()
 	_update_caravan(delta)
-	_grow_crops(delta)
+	_crop_time += delta
+	if _crop_time >= CROP_EVERY - 1e-6:  # Every field cell drinks, so not every tick.
+		_grow_crops(_crop_time)
+		_crop_time = 0.0
 	_eat(delta)
 	if raining and not _was_raining:
 		broadcast("rain", Vector3.ZERO, INF, "")

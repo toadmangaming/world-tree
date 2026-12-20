@@ -10,6 +10,12 @@ const SIDES := 6
 
 
 static func build(height: float, tree_seed: int) -> ArrayMesh:
+	return mesh_from_arrays(build_arrays(height, tree_seed))
+
+
+## The tree's surfaces (bark, then leaves if any) as mesh arrays. Touches no scene or GPU state, so
+## it can run on a worker thread.
+static func build_arrays(height: float, tree_seed: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = tree_seed
 	var bark := MeshKit.new()
@@ -31,8 +37,18 @@ static func build(height: float, tree_seed: int) -> ArrayMesh:
 			leaves.ico(top + Vector3(leaf_size * 0.6 * side, 0, 0), leaf_size * Vector3(0.8, 0.18, 0.45),
 				Color(0.95, 1.0, 0.85), rng, 0.08, 0, 0.35, 0.1)
 
-	var mesh := bark.commit()
-	leaves.commit_into(mesh)
+	var surfaces := []
+	for kit: MeshKit in [bark, leaves]:
+		var arrays := kit.arrays()
+		if not arrays.is_empty():
+			surfaces.append(arrays)
+	return surfaces
+
+
+static func mesh_from_arrays(surfaces: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for arrays: Array in surfaces:
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
 

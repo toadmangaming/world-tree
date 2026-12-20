@@ -68,6 +68,40 @@ class Chunk:
 		dirty = true
 		return Vector2(tw, tn)
 
+	## What the root cells `slots` (with `meters` of root each) would drink: up to wd water and
+	## nd nutrients per meter of root. Brings their water up to date.
+	func wants(slots: PackedInt32Array, meters: PackedFloat32Array, wd: float, nd: float, refill: float) -> Vector2:
+		var w := 0.0
+		var n := 0.0
+		for k in slots.size():
+			var i := slots[k]
+			var m := meters[k]
+			var st := stamp[i]
+			if st != refill:
+				water[i] = cap[i] - (cap[i] - water[i]) * exp((st - refill) * refill_k)
+				stamp[i] = refill
+			w += minf(water[i], wd * m)
+			n += minf(nutrients[i], nd * m)
+		return Vector2(w, n)
+
+	## Takes what wants() worked out, scaled down when the tree has no room for it all. Call right
+	## after wants(), which brought the cells' water up to date.
+	func drink(slots: PackedInt32Array, meters: PackedFloat32Array, wd: float, nd: float, scale_w: float,
+			scale_n: float) -> Vector2:
+		var gw := 0.0
+		var gn := 0.0
+		for k in slots.size():
+			var i := slots[k]
+			var m := meters[k]
+			var tw := minf(water[i], wd * m) * scale_w
+			var tn := minf(nutrients[i], nd * m) * scale_n
+			water[i] -= tw
+			nutrients[i] -= tn
+			gw += tw
+			gn += tn
+		dirty = true
+		return Vector2(gw, gn)
+
 
 var chunks := {}  ## Vector2i chunk coords -> Chunk.
 var image: Image  ## R = water fill, G = nutrients, B = water capacity, for the root view's window.
@@ -77,6 +111,12 @@ var heights: WorldHeight
 var _water_noise := FastNoiseLite.new()
 var _nutrient_noise := FastNoiseLite.new()
 var _tiles := {}  ## Chunk coords -> Image of its soil, for the root view.
+var _blitted := {}  ## Window slot -> chunk coords whose picture is in `image` there now.
+var _tile_jobs := {}  ## Chunk coords -> worker task making its picture.
+var _tile_results := {}  ## Chunk coords -> finished picture, waiting for the main thread.
+var _tile_mutex := Mutex.new()
+var _behind := false  ## The last refresh ran out of time before making every missing picture.
+var _refresh_turn := 0  ## Where the next budgeted refresh starts, so every chunk gets its turn.
 var _last_key := Vector2i(1 << 30, 0)  ## The chunk used last: most lookups hit the same one.
 var _last_chunk: Chunk
 ## Total refill so far, as -log of the share of missing water still missing. Grows with time,
@@ -85,9 +125,8 @@ var _refill := 0.0
 var _epoch := 0  ## Goes up when chunks are replaced (loading), so cached chunk references go stale.
 var _ab_version := -2
 var _ab_epoch := -1
-var _ab_chunks: Array = []
-var _ab_slots := PackedInt32Array()
-var _ab_meters := PackedFloat32Array()
+var _ab_chunks: Array = []  ## Chunks the roots drink from (cached until the roots change).
+var _ab_groups: Array = []  ## Per chunk: [slots PackedInt32Array, meters of root PackedFloat32Array].
 
 
 func _init(_unused_world_size: float, world_seed: int) -> void:
@@ -190,14 +229,16 @@ func _chunk_of_id(id: int) -> Chunk:
 	return ch
 
 
-func _generate(key: Vector2i) -> Chunk:
+## Safe on a worker thread: reads only the seed's noise and the world's heights. `refill` stamps
+## the new cells (the running refill total; the current one by default).
+func _generate(key: Vector2i, refill := NAN) -> Chunk:
 	var n := CHUNK * CHUNK
 	var ch := Chunk.new()
 	ch.water.resize(n)
 	ch.cap.resize(n)
 	ch.nutrients.resize(n)
 	ch.stamp.resize(n)
-	ch.stamp.fill(_refill)
+	ch.stamp.fill(_refill if is_nan(refill) else refill)
 	var w := ch.water
 	var cap := ch.cap
 	var nu := ch.nutrients
@@ -274,38 +315,31 @@ func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, d
 	if roots_version < 0 or roots_version != _ab_version or _epoch != _ab_epoch:
 		_ab_version = roots_version
 		_ab_epoch = _epoch
-		_ab_chunks.clear()
-		_ab_slots.resize(cell_lengths.size())
-		_ab_meters.resize(cell_lengths.size())
-		var k := 0
+		# Group the root cells by chunk, so each chunk drinks all of its cells in one call.
+		var groups := {}  ## Chunk -> [slots, meters]
 		for id: int in cell_lengths:
-			_ab_chunks.append(_chunk_of_id(id))
-			_ab_slots[k] = _slot_of_id(id)
-			_ab_meters[k] = cell_lengths[id]
-			k += 1
-	var count := _ab_chunks.size()
+			var ch := _chunk_of_id(id)
+			var g: Array = groups.get(ch, [])
+			if g.is_empty():
+				g = [PackedInt32Array(), PackedFloat32Array()]
+				groups[ch] = g
+			g[0].append(_slot_of_id(id))
+			g[1].append(cell_lengths[id])
+		_ab_chunks = groups.keys()
+		_ab_groups = groups.values()
 	var wd := water_rate * delta
 	var nd := nutrient_rate * delta
-	var want_w := 0.0
-	var want_n := 0.0
-	for k in count:
-		var ch: Chunk = _ab_chunks[k]
-		var s := _ab_slots[k]
-		var m := _ab_meters[k]
-		want_w += minf(ch.get_water(s, _refill), wd * m)
-		want_n += minf(ch.nutrients[s], nd * m)
-	var scale_w := 1.0 if want_w <= water_room else maxf(water_room, 0.0) / want_w
-	var scale_n := 1.0 if want_n <= nutrient_room else maxf(nutrient_room, 0.0) / want_n
-	var got_w := 0.0
-	var got_n := 0.0
-	for k in count:
-		var ch: Chunk = _ab_chunks[k]
-		var s := _ab_slots[k]
-		var m := _ab_meters[k]
-		var got := ch.take(s, minf(ch.water[s], wd * m) * scale_w, minf(ch.nutrients[s], nd * m) * scale_n, _refill)
-		got_w += got.x
-		got_n += got.y
-	return Vector2(got_w, got_n)
+	var want := Vector2.ZERO
+	for k in _ab_chunks.size():
+		var g: Array = _ab_groups[k]
+		want += (_ab_chunks[k] as Chunk).wants(g[0], g[1], wd, nd, _refill)
+	var scale_w := 1.0 if want.x <= water_room else maxf(water_room, 0.0) / want.x
+	var scale_n := 1.0 if want.y <= nutrient_room else maxf(nutrient_room, 0.0) / want.y
+	var got := Vector2.ZERO
+	for k in _ab_chunks.size():
+		var g: Array = _ab_groups[k]
+		got += (_ab_chunks[k] as Chunk).drink(g[0], g[1], wd, nd, scale_w, scale_n)
+	return got
 
 
 ## Water seeps back everywhere. Only the running total moves; cells catch up when next touched.
@@ -330,19 +364,49 @@ func follow(focus: Vector3) -> bool:
 
 
 ## Rebuilds the root view's soil window around `window_origin` (kept in step with the fog window).
-func refresh_image() -> void:
+## With `threaded` (the game), pictures of soil nothing has touched yet are made on worker threads
+## (a few ms each, and a whole window is 64 of them) and show as bare soil until they arrive; call
+## again each frame while tiles_pending(). Changed chunks' pictures (water seeping back marks them
+## all changed twice a second) are remade for at most `budget_ms`, the rest on later calls, in turn.
+func refresh_image(budget_ms := INF, threaded := false) -> void:
+	var start := Time.get_ticks_usec()
+	_behind = false
+	_collect_tiles()
 	var base := Vector2i(int(round(window_origin.x / CHUNK_M)), int(round(window_origin.y / CHUNK_M)))
-	for ly in Perception.WINDOW_CHUNKS:
-		for lx in Perception.WINDOW_CHUNKS:
-			var key := base + Vector2i(lx, ly)
-			var tile: Image = _tiles.get(key)
-			var ch: Chunk = chunks.get(key)
-			if tile == null or (ch != null and ch.dirty):
-				tile = _make_tile(key)
-				_tiles[key] = tile
-				if ch != null:
-					ch.dirty = false
-			image.blit_rect(tile, Rect2i(0, 0, CHUNK, CHUNK), Vector2i(lx, ly) * CHUNK)
+	var n := Perception.WINDOW_CHUNKS * Perception.WINDOW_CHUNKS
+	for k in n:
+		var j := (k + _refresh_turn) % n
+		@warning_ignore("integer_division")
+		var local := Vector2i(j % Perception.WINDOW_CHUNKS, j / Perception.WINDOW_CHUNKS)
+		var key := base + local
+		var tile: Image = _tiles.get(key)
+		var ch: Chunk = chunks.get(key)
+		if tile == null and ch == null and threaded:
+			if not _tile_jobs.has(key):
+				_tile_jobs[key] = WorkerThreadPool.add_task(_tile_job.bind(key, _refill))
+			if _blitted.get(local) != null:
+				image.fill_rect(Rect2i(local * CHUNK, Vector2i(CHUNK, CHUNK)), Color.BLACK)
+				_blitted[local] = null
+			continue
+		var in_budget := (Time.get_ticks_usec() - start) < budget_ms * 1000.0
+		if tile == null and not in_budget:
+			_behind = true  # Made on a later call; bare soil until then.
+			if _blitted.get(local) != null:
+				image.fill_rect(Rect2i(local * CHUNK, Vector2i(CHUNK, CHUNK)), Color.BLACK)
+				_blitted[local] = null
+			continue
+		var stale := ch != null and ch.dirty and in_budget
+		if tile == null or stale:
+			if stale:
+				_refresh_turn = j + 1
+			tile = _make_tile(key)
+			_tiles[key] = tile
+			if ch != null:
+				ch.dirty = false
+			image.blit_rect(tile, Rect2i(0, 0, CHUNK, CHUNK), local * CHUNK)
+		elif _blitted.get(local) != key:
+			image.blit_rect(tile, Rect2i(0, 0, CHUNK, CHUNK), local * CHUNK)
+		_blitted[local] = key
 	if _tiles.size() > 400:  # Forget far-away tiles; they are cheap to make again.
 		for key: Vector2i in _tiles.keys():
 			var local := key - base
@@ -350,12 +414,53 @@ func refresh_image() -> void:
 				_tiles.erase(key)
 
 
+## True while pictures for the root view are still being made on worker threads.
+func tiles_pending() -> bool:
+	return _behind or not _tile_jobs.is_empty()
+
+
+## Worker thread: the picture of a chunk nothing has touched (its soil is just the seed's).
+func _tile_job(key: Vector2i, refill: float) -> void:
+	var tile := _picture(_generate(key, refill), refill)
+	_tile_mutex.lock()
+	_tile_results[key] = tile
+	_tile_mutex.unlock()
+
+
+func _collect_tiles() -> void:
+	for key: Vector2i in _tile_jobs.keys():
+		if WorkerThreadPool.is_task_completed(_tile_jobs[key]):
+			WorkerThreadPool.wait_for_task_completion(_tile_jobs[key])
+			_tile_jobs.erase(key)
+	_tile_mutex.lock()
+	var done := _tile_results
+	_tile_results = {}
+	_tile_mutex.unlock()
+	for key: Vector2i in done:
+		if not chunks.has(key):  # Touched meanwhile: its own picture is made from the real chunk.
+			_tiles[key] = done[key]
+
+
+## Waits for picture jobs still running (before the soil is thrown away or reloaded).
+func finish_tiles() -> void:
+	for key: Vector2i in _tile_jobs:
+		WorkerThreadPool.wait_for_task_completion(_tile_jobs[key])
+	_tile_jobs.clear()
+	_tile_mutex.lock()
+	_tile_results.clear()
+	_tile_mutex.unlock()
+
+
 func _make_tile(key: Vector2i) -> Image:
 	# An untouched chunk is generated just for its picture and not kept.
 	var ch: Chunk = chunks.get(key)
 	if ch == null:
 		ch = _generate(key)
-	ch.sync_all(_refill)
+	return _picture(ch, _refill)
+
+
+func _picture(ch: Chunk, refill: float) -> Image:
+	ch.sync_all(refill)
 	var w := ch.water
 	var cap := ch.cap
 	var nu := ch.nutrients
@@ -381,9 +486,11 @@ func to_dict() -> Dictionary:
 
 
 func from_dict(d: Dictionary) -> void:
+	finish_tiles()
 	_epoch += 1
 	chunks.clear()
 	_tiles.clear()
+	_blitted.clear()
 	_last_key = Vector2i(1 << 30, 0)
 	_last_chunk = null
 	if d.has("chunks"):
