@@ -11,6 +11,15 @@ const SANCTUARY_COST := 45.0
 const SANCTUARY_HEAL := 40.0  ## Health Sanctuary restores to the Sun Tree itself.
 const SPORE_COST := 35.0
 const THRALL_SPEED := 0.9
+## Against the church's zealots (Church.frighten_at; ROUT is 0.6 average fear):
+const THRALL_HUNT_RANGE := 60.0  ## The dead go after zealots this close to them.
+const THRALL_ZEALOT_FEAR := 0.25  ## Per second, to the zealots one of the dead is clawing at.
+const SANCTUARY_REACH := 30.0  ## Plus the tree's height: zealots this close are blinded.
+const SANCTUARY_FEAR := 0.45
+const SPORE_ZEALOT_RADIUS := 12.0
+const SPORE_FEAR := 0.4
+const ZEALOT_STRIKE_EVERY := 20.0  ## Storm Oak: a 50% chance of a bolt among nearby zealots this often.
+const ZEALOT_STRIKE_RANGE := 600.0
 const THRALL_CARRY := Vector2(2.5, 1.5)  ## Nutrients, energy each delivery.
 const MAX_MUSHROOMS := 500
 
@@ -31,6 +40,7 @@ var _tree: TreeState
 var _rng := RandomNumberGenerator.new()
 var _rotted_points := 0
 var _fear_tick := 0.0
+var _zealot_strike_timer := 0.0
 var _thrall_mesh: Mesh
 var _effects: Array = []  ## [{node, time, total, kind}]
 var _mushrooms := MultiMeshInstance3D.new()
@@ -180,6 +190,14 @@ func sim_step(delta: float, taken_nutrients: float, raining: bool = false) -> vo
 		if _strike_timer <= 0.0:
 			_strike_timer = _rng.randf_range(4.0, 8.0) if _tree.skills.has("thunderhead") else _rng.randf_range(7.0, 12.0)
 			_natural_strike()
+	elif _tree.skills.has("evo_storm") and _main.church != null and not _main.church.bands.is_empty():
+		# The sky keeps watch for the Storm Oak: bolts find zealots near it even without rain.
+		_zealot_strike_timer -= delta
+		if _zealot_strike_timer <= 0.0:
+			_zealot_strike_timer = ZEALOT_STRIKE_EVERY * (0.6 if _tree.skills.has("thunderhead") else 1.0)
+			var z: Vector3 = _main.church.nearest_zealot(Vector3.ZERO, ZEALOT_STRIKE_RANGE)
+			if z != Vector3.INF and _rng.randf() < 0.5:
+				strike(z + Vector3(_rng.randf_range(-2, 2), 0, _rng.randf_range(-2, 2)))
 	if _tree.skills.has("evo_death"):  # Rot drawn up through the roots feeds the Death Tree's growth.
 		_tree.energy = minf(_tree.energy + taken_nutrients * 1.5, _tree.energy_cap())
 	if _tree.skills.has("rot_bloom"):
@@ -309,6 +327,11 @@ func use_power(target) -> String:
 			_tree.heal(SANCTUARY_HEAL)
 			_flash_light(Vector3(0, 2.0 + _tree.height * 0.7, 0), Color(1.0, 0.85, 0.4), 6.0, 40.0, 2.5)
 			msg = "You blaze with golden light. %d people are healed and blessed." % n
+			# The light blinds the church's zealots near the trunk; they took it for their god's.
+			var z: int = _church_fear(Vector3.ZERO, SANCTUARY_REACH + _tree.height, SANCTUARY_FEAR)
+			if z > 0:
+				msg = ("You blaze with golden light. %d zealots fall to their knees, blinded." % z) if n == 0 \
+					else msg + (" %d zealots fall to their knees, blinded." % z)
 		"spore_cloud":
 			if target == null or not perception.sees(target):
 				return "Point at a place you can see to release spores there"
@@ -320,11 +343,22 @@ func use_power(target) -> String:
 			_puff(at)
 			msg = "A violet cloud bursts from the ground. %d people breathe it in and turn toward you." % n \
 				if n > 0 else "A violet cloud bursts from the ground, but no one is there."
+			var z: int = _church_fear(at, SPORE_ZEALOT_RADIUS, SPORE_FEAR)
+			if z > 0:
+				msg = ("A violet cloud bursts from the ground. %d zealots choke on it and drop their torches." % z) if n == 0 \
+					else msg + (" %d zealots choke on it and drop their torches." % z)
 	var cd := POWER_COOLDOWN * (1.0 - 0.25 * _tree.skills.level("patience"))
 	if power == "lightning" and _tree.skills.has("static_roots"):
 		cd *= 0.5
 	cooldown = cd
 	return msg
+
+
+## Frightens the church's zealots, if there are any. Returns how many.
+func _church_fear(at: Vector3, radius: float, amount: float) -> int:
+	if _main.church == null:
+		return 0
+	return _main.church.frighten_at(at, radius, amount)
 
 
 func _random_root_point() -> Vector3:
@@ -363,18 +397,28 @@ func _step_thralls(delta: float) -> void:
 			if v.activity == "chop" or (v.activity == "to_tree" and v.errand == "chop"):
 				hunting = v
 				break
+	var church = _main.church
+	var zealots: bool = church != null and not church.bands.is_empty()
 	for t in thralls:
 		t["timer"] -= delta
-		if hunting != null and t["state"] != "carry":
+		# The dead go for zealots first: anyone with a torch near them or the trunk.
+		var z: Vector3 = church.nearest_zealot(t["pos"], THRALL_HUNT_RANGE) if zealots else Vector3.INF
+		if z != Vector3.INF and t["state"] != "carry":
+			t["state"] = "hunt_zealot"
+			t["target"] = z
+		elif hunting != null and t["state"] != "carry":
 			t["state"] = "hunt"
 			t["target"] = hunting.pos
-		elif t["state"] == "hunt":
+		elif t["state"] in ["hunt", "hunt_zealot"]:
 			t["state"] = "wander"
 			t["target"] = t["pos"]
 		var pos: Vector3 = t["pos"]
 		var to: Vector3 = t["target"] - pos
 		var flat := Vector2(to.x, to.z)
-		var speed := THRALL_SPEED * (2.0 if t["state"] == "hunt" else 1.0)
+		var speed := THRALL_SPEED * (2.0 if t["state"] in ["hunt", "hunt_zealot"] else 1.0)
+		if t["state"] == "hunt_zealot" and flat.length() < 1.6:
+			church.frighten_at(t["target"], 1.6, THRALL_ZEALOT_FEAR * delta)  # Clawing at them.
+			continue
 		if flat.length() > 0.1:
 			var stepv := flat.limit_length(speed * delta)
 			t["pos"] = village.ground(pos + Vector3(stepv.x, 0, stepv.y))
@@ -401,6 +445,8 @@ func _step_thralls(delta: float) -> void:
 		_fear_tick = 1.0
 		for t in thralls:
 			village.scare_near(t["pos"], 7.0, 0.03, "dead_walk")
+			if zealots:
+				church.frighten_at(t["pos"], 7.0, 0.02)  # Even zealots blanch at the walking dead.
 
 
 # --- Visuals -----------------------------------------------------------------------------------

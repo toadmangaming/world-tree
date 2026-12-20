@@ -149,6 +149,19 @@ func _church_shots() -> Array:
 	church._send_crusade()
 	church.bands[1].s = church.bands[1].length() - 45.0
 	_main.perception.add_circle(Vector3.ZERO, 400.0)
+	if "dead" in OS.get_cmdline_user_args():  # The Death Tree's dead go for the zealots at the trunk.
+		tree.skills.levels["evo_death"] = 1
+		var evo: Evolution = _main.evolution
+		evo.process_mode = Node.PROCESS_MODE_ALWAYS
+		var ring := church.zealot_positions(church.bands[0])
+		for k in 4:
+			evo._add_thrall(ring[(k * 2) % ring.size()] * 1.8)
+		for i in 30:
+			evo._step_thralls(0.1)
+		evo._process(0.1)
+		church.bands[0].fear.fill(0.0)  # Keep them standing for the picture.
+		church.bands[0].state = "burn"
+		return [["church_dead_dusk", Vector3(0, 0, 0), 26.0, (13.0 / 24.0 - 0.02) * _main.DAY_LENGTH]]
 	var dusk: float = (13.0 / 24.0 - 0.02) * _main.DAY_LENGTH  # About 7 in the evening.
 	var day: float = _main.DAY_LENGTH * 0.23
 	var march := Vector3.ZERO

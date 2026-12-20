@@ -267,6 +267,40 @@ func lightning(at: Vector3, radius: float) -> void:
 			_maybe_rout(b)
 
 
+## Frightens zealots within `radius` of `at` by `amount` (the evolutions' powers). Returns how many.
+func frighten_at(at: Vector3, radius: float, amount: float) -> int:
+	var n := 0
+	for b: Band in bands:
+		if b.state == "home" or (b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR):
+			continue  # Gone, or still far off on the long road.
+		var pos := zealot_positions(b)
+		var hit := false
+		for i in b.size():
+			if WorldLayout.flat_distance(pos[i], at) < radius:
+				b.fear[i] = minf(b.fear[i] + amount, 1.0)
+				hit = true
+				n += 1
+		if hit:
+			_maybe_rout(b)
+	return n
+
+
+## The nearest zealot within `max_d` of `at` that is near enough to be met (on the last stretch
+## of road, at the trunk, or cleansing), or Vector3.INF.
+func nearest_zealot(at: Vector3, max_d: float) -> Vector3:
+	var best := Vector3.INF
+	var best_d := max_d
+	for b: Band in bands:
+		if b.state == "home" or (b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR):
+			continue
+		for p in zealot_positions(b):
+			var d := WorldLayout.flat_distance(p, at)
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
+
+
 func _maybe_rout(b: Band) -> void:
 	var total := 0.0
 	for f in b.fear:

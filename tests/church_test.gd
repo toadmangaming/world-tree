@@ -129,18 +129,58 @@ func _process(_delta: float) -> bool:
 		_check(b.state == "home", "lightning at the trunk routs zealots")
 		church.bands.erase(b)
 
+	# 7b. Each evolution has its own way to drive them off.
+	var evo: Evolution = _main.evolution
+	tree.energy = tree.energy_cap()
+	_evo_case(church, ["evo_sun", "sanctuary"], func() -> int:
+		for k in 2:
+			evo.cooldown = 0.0
+			tree.energy = 10000.0
+			print("    " + evo.use_power(null))
+		return 2)
+	_evo_case(church, ["evo_spore", "spore_cloud"], func() -> int:
+		for k in 2:
+			evo.cooldown = 0.0
+			tree.energy = 10000.0
+			print("    " + evo.use_power(Vector3(3.0, 0, 0)))
+		return 2)
+	_evo_case(church, ["evo_death", "grave_call"], func() -> int:
+		for k in 3:
+			evo._add_thrall(Vector3(6.0 + k, 0, 5.0))
+		var t_start: float = _main.sim_time
+		var zb: Church.Band = _crusade_at_trunk(church)
+		while zb != null and zb.state == "burn" and _main.sim_time - t_start < 60.0:
+			evo._step_thralls(DT)
+			church.sim_step(DT)
+			_main.sim_time += DT
+		print("    the dead routed them in %.0f s" % (_main.sim_time - t_start))
+		for th in evo.thralls:
+			th["view"].queue_free()
+		evo.thralls.clear()
+		return 0)
+	_evo_case(church, ["evo_storm", "lightning"], func() -> int:
+		var t_start: float = _main.sim_time
+		var zb: Church.Band = _crusade_at_trunk(church)
+		evo._zealot_strike_timer = 0.0
+		while zb != null and zb.state == "burn" and _main.sim_time - t_start < 200.0:
+			evo.sim_step(DT, 0.0, false)
+			church.sim_step(DT)
+			_main.sim_time += DT
+		print("    the sky routed them in %.0f s" % (_main.sim_time - t_start))
+		return 0)
+
 	# 8. Rain on the way turns them back before they arrive.
 	_main.sim_time = church.next_crusade
 	_steps(DT)
 	b = _crusade(church)
-	_check(b != null, "fourth crusade sets out")
+	_check(b != null, "eighth crusade sets out")
 	if b != null:
 		_main.raining = true
 		while b.state == "go":
 			_steps(1.0, true)
 		_main.raining = false
 		_check(b.length() - b.s < Church.NEAR * 2.0 and b.length() - b.s > 1.0, "rain turns them back on the road (%.0f m out)" % (b.length() - b.s))
-	_check(church.crusades == 4, "each crusade counted (%d)" % church.crusades)
+	_check(church.crusades == 8, "each crusade counted (%d)" % church.crusades)
 
 	# 9. Townsfolk talk about it once the church is roused.
 	var heard := 0
@@ -165,7 +205,7 @@ func _process(_delta: float) -> bool:
 	church.active = false
 	church.crusades = 0
 	church.from_dict(copy)
-	_check(church.active and church.crusades == 4, "save keeps the church's state")
+	_check(church.active and church.crusades == 8, "save keeps the church's state")
 	_check(absf(church.next_crusade - _main.sim_time - float(d["next"])) < 0.01, "save keeps when the next crusade comes")
 	return _finish()
 
@@ -175,6 +215,32 @@ func _steps(seconds: float, _fixed := false) -> void:
 	for i in int(round(seconds / DT)):
 		_main.church.sim_step(DT)
 		_main.sim_time += DT
+
+
+## Gives the tree an evolution (and its power), marches the next crusade to the trunk, lets
+## `act` fight it, and checks the zealots ran. Takes the evolution away again after.
+func _evo_case(church: Church, skills: Array, act: Callable) -> void:
+	var tree: TreeState = _main.tree
+	for k in skills:
+		tree.skills.levels[k] = 1
+	tree.health = TreeState.HEALTH_CAP
+	_main.sim_time = church.next_crusade
+	var b := _march(church)
+	if b != null and b.state == "burn":
+		act.call()
+		_check(b.state == "home", "%s drives the zealots off" % skills[0])
+	else:
+		_check(false, "crusade reaches the trunk for %s" % skills[0])
+	church.bands.erase(b)
+	for k in skills:
+		tree.skills.levels.erase(k)
+
+
+func _crusade_at_trunk(church: Church) -> Church.Band:
+	for x: Church.Band in church.bands:
+		if x.kind == "crusade" and x.state == "burn":
+			return x
+	return null
 
 
 func _crusade(church: Church) -> Church.Band:
