@@ -70,6 +70,7 @@ var hazards: Hazards
 
 
 func _ready() -> void:
+	FloatingOrigin.reset()  # Static, so it would outlive a reloaded scene.
 	# What the tree perceives darkens everything else; materials need the map before they are built.
 	perception = Perception.new(WORLD_SIZE)
 	FogShading.fog_texture = perception.texture
@@ -331,6 +332,14 @@ func daylight() -> float:
 	return light * (0.6 if raining else 1.0)
 
 
+## Moves the floating origin with the camera so what is drawn stays near (0, 0, 0).
+func update_origin() -> void:
+	if FloatingOrigin.follow(rig.target.x, rig.target.z):
+		position = -FloatingOrigin.offset()
+		FogShading.origin_moved()
+		terrain.origin_moved()
+
+
 ## Grows a root from an existing root point toward `target`. Clamped by reach and energy.
 func try_grow_root(from_index: int, target: Vector3) -> float:
 	var start := roots.points[from_index]
@@ -409,6 +418,7 @@ func set_root_view(enabled: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	update_origin()
 	tree_visual.show_height(tree.height, delta)
 	for v in _offshoot_views:
 		v.show_height(minf(1.2 + tree.height * 0.15, 4.0), delta)

@@ -49,7 +49,7 @@ func setup(heights: WorldHeight, world_seed: int) -> void:
 func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam != null:
-		update_view(cam.global_position)
+		update_view(FloatingOrigin.to_world(cam.global_position))
 	_collect()
 
 
@@ -150,6 +150,7 @@ func _add_tile(key: Vector2i, bufs: Array) -> void:
 		inst.material_override = _material
 		if k == 3:
 			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		inst.position = Vector3(key.x * TILE, 0.0, key.y * TILE)  # Instances are tile-relative.
 		add_child(inst)
 		insts.append(inst)
 	_tiles[key] = insts
@@ -232,7 +233,7 @@ func build_buffers(key: Vector2i) -> Array:
 		var shade := Color(0.9, 0.94, 0.88).lerp(Color(1.0, 1.0, 0.92), rng.randf())
 		if kind != 3:
 			shade *= tint
-		var o := Vector3(x, y - 0.1, z)
+		var o := Vector3(x - key.x * TILE, y - 0.1, z - key.y * TILE)
 		bufs[kind].append_array(PackedFloat32Array([basis.x.x, basis.y.x, basis.z.x, o.x, basis.x.y, basis.y.y,
 			basis.z.y, o.y, basis.x.z, basis.y.z, basis.z.z, o.z, shade.r, shade.g, shade.b, 1.0]))
 	return bufs

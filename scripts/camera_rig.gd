@@ -77,7 +77,8 @@ func zoom_to(goal: float) -> void:
 
 ## Where the mouse ray meets the ground, or null.
 func screen_to_ground(screen_pos: Vector2) -> Variant:
-	var origin := camera.project_ray_origin(screen_pos)
+	# The ray comes in drawn coordinates; the ground is looked up (and returned) in world ones.
+	var origin := FloatingOrigin.to_world(camera.project_ray_origin(screen_pos))
 	var dir := camera.project_ray_normal(screen_pos)
 	var t := 0.0
 	var step := maxf(distance * 0.02, 0.1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Screenshots of the streamed ground at noon, from the valley out to 100 km away, and one from high above.
 ## Run: xvfb-run godot --path . --rendering-driver opengl3 --script res://tests/flyover_shot.gd -- <outdir> [reveal] [biomes]
 ## "biomes" adds a shot of the nearest stretch of each far biome.
+## "far" shows close-ups 1,000 and 5,000 km out, where the ground would shake without the floating origin.
 
 var _main: Node
 var _frame := 0
@@ -43,6 +44,11 @@ func _process(_delta: float) -> bool:
 		if "biomes" in OS.get_cmdline_user_args():
 			_shots.clear()  # Only the biome shots.
 			_add_biome_shots()
+		if "far" in OS.get_cmdline_user_args():
+			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
+				["far_1000km", Vector3(825336, 0, 564643), 150.0],
+				["far_5000km_close", Vector3(4952014, 0, 3387855), 25.0],
+				["home_close", Vector3(6, 0, 4), 25.0]]
 	if _shots.is_empty():
 		return true
 	var shot: Array = _shots[0]
@@ -51,13 +57,15 @@ func _process(_delta: float) -> bool:
 		_main.rig.distance = shot[2]
 		_main.rig.set("_distance_goal", shot[2])
 		_main.rig._apply()
-		_main.terrain.update_view(_main.rig.camera.global_position)
+		_main.update_origin()
+		var cam_world := FloatingOrigin.to_world(_main.rig.camera.global_position)
+		_main.terrain.update_view(cam_world)
 		_main.terrain.finish_now()
 		if _main.perception.follow(shot[1], Perception.level_for(shot[2])):
 			FogShading.set_window(_main.perception.window_origin, _main.perception.window_size())
 		if "reveal" in OS.get_cmdline_user_args():
 			FogShading.set_window(Vector2(-1e7, -1e7), 2e7)  # The white map covers the whole planet.
-		_main.forest.finish_now(_main.rig.camera.global_position)
+		_main.forest.finish_now(cam_world)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1

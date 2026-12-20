@@ -27,16 +27,22 @@ static func make(tint: Color = Color.WHITE, roughness: float = 0.95, overlay := 
 
 ## Keeps a material that reads the fog window (water, root view) in step with it.
 static func register(m: ShaderMaterial) -> void:
-	m.set_shader_parameter("map_origin", map_origin)
+	m.set_shader_parameter("map_origin", FloatingOrigin.to_render_2d(map_origin))
 	m.set_shader_parameter("map_size", map_size)
 	_made.append(m)
+
+
+## Re-sends the window after the floating origin moved.
+static func origin_moved() -> void:
+	set_window(map_origin, map_size)
 
 
 static func set_window(origin: Vector2, size: float) -> void:
 	map_origin = origin
 	map_size = size
+	var drawn := FloatingOrigin.to_render_2d(origin)  # Shaders see drawn positions, not world ones.
 	for m in _made:
-		m.set_shader_parameter("map_origin", origin)
+		m.set_shader_parameter("map_origin", drawn)
 		m.set_shader_parameter("map_size", size)
 
 

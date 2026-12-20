@@ -3,7 +3,7 @@
 uniform sampler2D fog_map : filter_linear, repeat_disable;
 uniform sampler2D rot_map : filter_linear, repeat_disable, hint_default_black;
 uniform vec3 blight_color = vec3(0.52, 0.43, 0.43);  // Ash for the Death Tree, violet for the Spore Mother.
-uniform vec2 map_origin = vec2(-512.0);  // World x, z of the fog window's corner.
+uniform vec2 map_origin = vec2(-512.0);  // Drawn x, z of the fog window's corner (world minus the floating origin).
 uniform float map_size = 1024.0;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness_value = 0.95;

@@ -22,6 +22,7 @@ const MAX_JOBS := 6  ## Chunk builds running on worker threads at once.
 
 var world_size := 400.0
 var water_level := -0.6
+var _soil_origin := Vector2(-512, -512)  ## World corner of the root view\'s soil window.
 var heights := WorldHeight.new()
 var view_range := 6000.0  ## Meters of ground kept around the camera.
 
@@ -62,8 +63,14 @@ func height_at(x: float, z: float) -> float:
 
 ## Where the root view's soil map sits (it has its own window, always at full detail).
 func set_soil_window(origin: Vector2, size: float) -> void:
-	_root_material.set_shader_parameter("soil_origin", origin)
+	_soil_origin = origin
+	_root_material.set_shader_parameter("soil_origin", FloatingOrigin.to_render_2d(origin))
 	_root_material.set_shader_parameter("soil_size", size)
+
+
+## Re-sends the soil window after the floating origin moved.
+func origin_moved() -> void:
+	_root_material.set_shader_parameter("soil_origin", FloatingOrigin.to_render_2d(_soil_origin))
 
 
 func set_root_view(enabled: bool) -> void:
@@ -77,7 +84,7 @@ func set_root_view(enabled: bool) -> void:
 func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam != null:
-		update_view(cam.global_position)
+		update_view(FloatingOrigin.to_world(cam.global_position))
 	_upload(UPLOAD_BUDGET_MS)
 
 
