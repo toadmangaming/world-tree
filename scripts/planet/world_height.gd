@@ -58,6 +58,7 @@ func setup(world_seed: int) -> void:
 	_continent.frequency = 1.0
 	_continent.fractal_octaves = 5
 	_place_continents(world_seed)
+	_place_patches(world_seed)
 	_moist_regional.seed = world_seed + 31
 	_moist_regional.frequency = 1.0 / 40000.0
 	_moist_regional.fractal_octaves = 3
@@ -98,7 +99,67 @@ func open_height(x: float, z: float) -> float:
 	var swells := _swells.get_noise_2d(x, z) * 7.0
 	var bumps := _noise.get_noise_2d(x, z) * 3.2 + _detail.get_noise_2d(x, z) * 0.35
 	var inv := 1.0 / sqrt(x * x + RADIUS * RADIUS + z * z)  # _direction, inlined: this runs per vertex.
-	return continent_height(Vector3(x * inv, RADIUS * inv, z * inv)) + hills + swells + bumps
+	var h := continent_height(Vector3(x * inv, RADIUS * inv, z * inv)) + hills + swells + bumps
+	var d2 := x * x + z * z
+	if d2 > PATCH_NEAR * PATCH_NEAR and d2 < PATCH_FAR * PATCH_FAR:
+		var pw := patch_at(x, z)
+		if pw.y > 0.0:
+			match int(pw.x):
+				Biomes.SWAMP:  # Sinks to the water's edge, so pools open between the hummocks.
+					h = lerpf(h, water_level + 0.7 + bumps * 0.8, pw.y)
+				Biomes.ALPINE:  # A rocky crag rising out of the woods.
+					h += pw.y * (110.0 + (_hills.get_noise_2d(x * 3.0, z * 3.0) + 0.35) * 70.0)
+	return h
+
+
+# --- Wild patches near home -----------------------------------------------------------------------
+# The planet's climate only changes over hundreds of km, so the home woodland goes on for a long
+# way. Tyler chose to have a few wild patches within an Elder Tree's reach so the biome dangers turn
+# up early: a swamp (rot), a dry heath (wildfire) and a rocky upland (rockslides).
+
+const PATCH_NEAR := 1900.0  ## Patch ground never reaches closer to the spawn than this.
+const PATCH_FAR := 4200.0
+const PATCH_BIOMES := [Biomes.SWAMP, Biomes.STEPPE, Biomes.ALPINE]
+const PATCH_COLORS := {
+	Biomes.SWAMP: Color(0.27, 0.31, 0.19),
+	Biomes.STEPPE: Color(0.63, 0.56, 0.31),
+	Biomes.ALPINE: Color(0.52, 0.50, 0.46),
+}
+var _patches: Array = []  ## [centre Vector2, radius, biome]
+
+
+func _place_patches(world_seed: int) -> void:
+	_patches.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed * 13 + 5
+	var start := rng.randf() * TAU
+	for i in PATCH_BIOMES.size():
+		var r := rng.randf_range(480.0, 650.0)
+		var a := start + TAU * i / PATCH_BIOMES.size() + rng.randf_range(-0.4, 0.4)
+		var dist := rng.randf_range(2500.0, 3100.0)
+		var c := Vector2(cos(a), sin(a)) * dist
+		# Keep the patch on dry land; swing round until it is.
+		for tries in 12:
+			if open_height(c.x, c.y) > water_level + 2.0:
+				break
+			a += 0.5
+			c = Vector2(cos(a), sin(a)) * dist
+		_patches.append([c, r, PATCH_BIOMES[i]])
+
+
+## (biome, strength 0..1) of the wild patch at a point; strength 0 outside every patch.
+func patch_at(x: float, z: float) -> Vector2:
+	for p in _patches:
+		var c: Vector2 = p[0]
+		var r: float = p[1]
+		var dx := x - c.x
+		var dz := z - c.y
+		var d2 := dx * dx + dz * dz
+		if d2 < r * r:
+			# A ragged edge, so patches do not look like circles.
+			var edge := r * (0.75 + _swells.get_noise_2d(x * 2.0, z * 2.0) * 0.35)
+			return Vector2(p[2], 1.0 - smoothstep(edge * 0.6, edge, sqrt(d2)))
+	return Vector2(-1, 0)
 
 
 ## Large-scale ground height for a direction from the planet's center (unit vector, spawn at +Y):
@@ -269,6 +330,9 @@ func biome_at(x: float, z: float) -> int:
 	var h := height_at(x, z)
 	if x * x + z * z < HOME_RADIUS * HOME_RADIUS:
 		return Biomes.SEA if h < water_level else Biomes.TEMPERATE
+	var pw := patch_at(x, z)
+	if pw.y > 0.5:
+		return int(pw.x)
 	var c := climate_at(x, z, h)
 	return Biomes.classify(c.x, c.y, h, water_level)
 
@@ -288,6 +352,9 @@ func color_at(x: float, z: float, h: float, normal_y: float, climate := Vector2.
 		# Mild and moderately wet, like the valley: every climate blend would be zero.
 		if climate.x < 9.0 or climate.x > 15.0 or climate.y < 0.42 or climate.y > 0.8:
 			c = _climate_tint(c, climate, h, slope)
+		var pw := patch_at(x, z)
+		if pw.y > 0.0:
+			c = c.lerp(PATCH_COLORS[int(pw.x)], pw.y * (0.85 if int(pw.x) != Biomes.ALPINE else 0.7 + 0.3 * smoothstep(0.05, 0.3, slope)))
 	c = c.lerp(Color(0.62, 0.56, 0.40), 1.0 - smoothstep(water_level, water_level + 0.5, h))
 	if absf(x - WorldLayout.VILLAGE_CENTER.x) < 30.0 and absf(z - WorldLayout.VILLAGE_CENTER.z) < 30.0:
 		# Thornwick's green: short, grazed, brighter grass.

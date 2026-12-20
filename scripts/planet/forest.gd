@@ -184,6 +184,10 @@ func build_buffers(key: Vector2i) -> Array:
 		if d > WorldHeight.HOME_RADIUS:  # Inside this the land is always temperate woodland.
 			y = _heights.height_at(x, z)
 			biome = Biomes.classify(climate.x - WorldHeight.LAPSE * (y - maxf(ch, 0.0)), climate.y, y, water)
+			if d < WorldHeight.PATCH_FAR:
+				var pw := _heights.patch_at(x, z)
+				if pw.y > 0.5:
+					biome = int(pw.x)
 			var keep: float = GROWTH.get(biome, [1.0])[0]
 			if biome == Biomes.JUNGLE:
 				patch = maxf(patch, 0.8)

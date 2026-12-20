@@ -84,6 +84,11 @@ func _add_biome_shots() -> void:
 			var b := heights.biome_at(p.x, p.y)
 			if b in want and not found.has(b):
 				found[b] = p
+	# The wild patches near home (swamp, heath, rocky upland).
+	for patch in heights._patches:
+		var c: Vector2 = patch[0]
+		_shots.append(["patch_" + Biomes.name_of(patch[2]).to_lower().replace(" ", "_"),
+			Vector3(c.x, maxf(heights.height_at(c.x, c.y), 0.0), c.y), 420.0])
 	# Rivers: the nearest one to the spawn, a frozen one near the tundra, a dried bed near the desert.
 	var near_river := _find_river(heights, Vector2.ZERO, -1, 40000.0)
 	if near_river != Vector2.INF:

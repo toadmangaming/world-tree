@@ -24,6 +24,12 @@ func _initialize() -> void:
 		if absf(w.continent_height(Vector3.UP) - WorldHeight.OPEN_LAND) > 0.01:
 			print("  FAIL: open land at the spawn moved")
 			ok = false
+		# Tyler chose a few wild patches (swamp, heath, rocky upland) within an Elder Tree's reach.
+		for patch in w._patches:
+			var c: Vector2 = patch[0]
+			if w.biome_at(c.x, c.y) != patch[2] or c.length() > 3300.0:
+				print("  FAIL: %s patch at %s is not reachable or not that biome" % [Biomes.name_of(patch[2]), c])
+				ok = false
 		# Inside VALLEY_KEEP the ground comes only from the valley shape, never from the continents.
 		var worst := 0.0
 		for i in 400:
