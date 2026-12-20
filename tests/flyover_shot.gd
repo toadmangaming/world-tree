@@ -1,5 +1,5 @@
 extends SceneTree
-## Screenshots of the streamed ground at noon, from the valley out to 100 km away.
+## Screenshots of the streamed ground at noon, from the valley out to 100 km away, and one from high above.
 ## Run: xvfb-run godot --path . --rendering-driver opengl3 --script res://tests/flyover_shot.gd -- <outdir>
 
 var _main: Node
@@ -9,6 +9,7 @@ var _shots := [
 	["valley_high", Vector3(0, 0, 0), 600.0],
 	["near_20km", Vector3(20000, 0, 3000), 900.0],
 	["far_100km", Vector3(100000, 0, 0), 2500.0],
+	["coast_high", Vector3(0, 0, 0), 120000.0],
 ]
 var _wait := 0
 
@@ -47,8 +48,10 @@ func _process(_delta: float) -> bool:
 		_main.rig._apply()
 		_main.terrain.update_view(_main.rig.camera.global_position)
 		_main.terrain.finish_now()
-		if _main.perception.follow(shot[1]):
-			FogShading.set_window(_main.perception.window_origin, Perception.WINDOW)
+		if _main.perception.follow(shot[1], Perception.level_for(shot[2])):
+			FogShading.set_window(_main.perception.window_origin, _main.perception.window_size())
+		if "reveal" in OS.get_cmdline_user_args():
+			FogShading.set_window(Vector2(-1e7, -1e7), 2e7)  # The white map covers the whole planet.
 		_main.forest.finish_now(_main.rig.camera.global_position)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
