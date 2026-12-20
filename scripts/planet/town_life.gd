@@ -42,6 +42,7 @@ const TAKE_DAYS := 2.0
 const RENOUNCE_FAITH := 0.6  ## A sworn town back in the church's grip leaves the tree...
 const RENOUNCE_LOVE := 0.35  ## ...and so does one that stops loving it (starved, frightened).
 const REVOLT_FEAR := 0.35  ## A taken town less afraid than this rises up.
+const GUARD_FEAR := 0.12  ## Per day: fear a band of wardens standing in a taken town adds.
 const PREACH := 0.04  ## Per day: how far the church's preachers pull a sworn town's faith back up.
 const TITHE := 2.5  ## A sworn town's tithe, in offerings of a fond town its size.
 const TRIBUTE := 2.0  ## A taken town's tribute, likewise.
@@ -58,6 +59,7 @@ var _rescan := true
 var _reloads := -1
 var _area := {}  ## Vector2i grid key -> settlement id, or "" for land no town covers.
 var _day := -1
+var guarded := {}  ## Town ids with a band of the tree's wardens standing in them (Wardens sets it).
 var preached := {}  ## Sworn town ids the church has already named heretic (said once).
 
 
@@ -137,7 +139,7 @@ func _rule_step(id: String, t: Dictionary, per_day: float) -> void:
 				t["since"] = _main.sim_time
 				message.emit("%s gives in to you. It will pay tribute, for as long as it fears you." % name)
 		"sworn":
-			if at_war:
+			if at_war and not guarded.has(id):  # Wardens in the streets keep the preachers out.
 				t["faith_base"] = minf(float(t["faith_base"]) + per_day * PREACH, 1.0)
 				if not preached.has(id):
 					preached[id] = true
@@ -146,7 +148,9 @@ func _rule_step(id: String, t: Dictionary, per_day: float) -> void:
 				_free(t)
 				message.emit("%s turns away from you and goes back to the church." % name)
 		"taken":
-			if t["fear"] < REVOLT_FEAR:
+			if guarded.has(id):  # Wardens in the streets: nobody dares.
+				t["fear"] = minf(float(t["fear"]) + per_day * GUARD_FEAR, 1.0)
+			elif t["fear"] < REVOLT_FEAR:
 				_free(t)
 				t["love"] = maxf(float(t["love"]) - 0.2, 0.0)
 				t["fear"] = FEAR_REST
@@ -274,6 +278,15 @@ func _find_roots() -> void:
 			message.emit("Folk in %s have found your roots in their fields." % s["name"])
 		var t: Dictionary = towns[id]
 		t["cells"][c] = Vector2(p.x, p.z).distance_to(t["s"]["pos"]) < float(t["s"]["radius"])  # In its fields?
+
+
+## The town whose streets and fields (its radius, plus a little) hold (x, z), or "".
+func town_inside(x: float, z: float) -> String:
+	var id := _town_at(x, z)
+	if not towns.has(id):
+		return ""
+	var s: Dictionary = towns[id]["s"]
+	return id if Vector2(x, z).distance_to(s["pos"]) < float(s["radius"]) + 50.0 else ""
 
 
 ## Which town's land (out to NOTICE past its edge) holds (x, z), cached on a 128 m grid.

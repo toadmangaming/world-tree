@@ -91,6 +91,7 @@ var _biome_check := 0.0
 var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
 var town_life: TownLife  ## How the generated towns feel about the tree.
+var wardens: Wardens  ## The tree's bands of root wardens.
 var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
 
 
@@ -172,6 +173,10 @@ func _ready() -> void:
 	add_child(town_life)
 	town_life.setup(self)
 	town_life.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	wardens = Wardens.new()
+	add_child(wardens)
+	wardens.setup(self)
+	wardens.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
 	evolution = Evolution.new()
 	add_child(evolution)
@@ -269,6 +274,7 @@ func sim_step(delta: float) -> void:
 	hazards.sim_step(delta, daylight(), raining)
 	church.sim_step(delta)
 	town_life.sim_step(delta)
+	wardens.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
 	if tree.broken:
@@ -615,6 +621,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("bloom")
 			KEY_K:
 				toggle_skill_panel(not skill_panel.visible)
+			KEY_8:
+				var why := wardens.grow()
+				hud.add_message(why if why != "" else "Wardens step out of the bark at your foot. Right-click near your roots to send them through the roots.")
 			KEY_7:
 				var target = rig.screen_to_ground(get_viewport().get_mouse_position())
 				hud.add_message(evolution.use_power(target))
@@ -644,6 +653,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_skill_panel(false)
 				village.selected = -1
 				crowds.deselect()
+				wardens.deselect()
 				_follow = false
 			KEY_S:
 				if event.ctrl_pressed:
@@ -671,15 +681,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			_drag_from = -1
 	elif not root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var p = rig.screen_to_ground(event.position)
-		if p != null:
+		if p != null and wardens.pick(p, 3.0 + rig.distance * 0.03) >= 0:
+			village.selected = -1
+			crowds.deselect()
+			var wb: Wardens.Band = wardens.bands[wardens.selected]
+			hud.add_message("Wardens (%d). Right-click near your roots to send them." % wb.alive())
+		elif p != null:
 			village.selected = village.pick(p, 1.0 + rig.distance * 0.03)
 			crowds.deselect()
 			if village.selected < 0:
 				crowds.pick(p, 1.5 + rig.distance * 0.03)
 			if village.selected < 0 and crowds.selected < 0:
 				_follow = false
-	elif root_view and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_drag_from = -1
+		if wardens.selected >= 0:
+			var drawn = rig.ground_under(event.position)
+			if drawn != null:
+				var why := wardens.order(FloatingOrigin.to_world(drawn))
+				hud.add_message(why if why != "" else "Your wardens sink into the roots.")
 
 
 ## Tree powers. Returns true if the power was used.

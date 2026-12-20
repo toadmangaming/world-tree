@@ -51,6 +51,8 @@ func _process(_delta: float) -> bool:
 			_shots = _church_shots()
 		if "moods" in OS.get_cmdline_user_args():
 			_shots = _mood_shots()
+		if "wardens" in OS.get_cmdline_user_args():
+			_shots = _warden_shots()
 		if "far" in OS.get_cmdline_user_args():
 			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
@@ -145,6 +147,40 @@ func _mood_shots() -> Array:
 	var sq: Array = TownPlan.make(town, _main.terrain.heights).squares
 	var flag := p if sq.is_empty() else p + Vector3(sq[0][0].x, 0, sq[0][0].y)
 	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0], ["banner_close", flag, 40.0], ["banner_town", flag, 160.0]]
+
+
+## Root wardens: one band standing by the trunk facing a few zealots, one running through the roots.
+func _warden_shots() -> Array:
+	var tree: TreeState = _main.tree
+	tree.height = 13.0
+	tree.stage = 3
+	tree.energy = 9000.0
+	tree.nutrients = 9000.0
+	var roots: RootNetwork = _main.roots
+	var pts := PackedVector3Array([roots.points[0]])
+	var parents := PackedInt32Array([-1])
+	for k in range(1, 41):
+		pts.append(Vector3(k * 10.0, 0.0, sin(k * 0.4) * 6.0))
+		parents.append(k - 1)
+	roots.load_points(pts, parents)
+	var w: Wardens = _main.wardens
+	w.process_mode = Node.PROCESS_MODE_ALWAYS  # Draws them (the main node is paused).
+	w.bands.clear()
+	_main.town_life.towns["test"] = {"rule": "sworn", "s": {"id": "test", "name": "Test", "pos": Vector2(1e7, 1e7), "radius": 1.0}}
+	w.grow()
+	w.grow()
+	var a: Wardens.Band = w.bands[0]
+	a.pos = _main.wardens._ground(Vector2(28, 10))
+	a.face = Vector2(1, 0)
+	var b: Wardens.Band = w.bands[1]
+	w.send(b, Vector3(390, 0, 0))
+	for i in 30:
+		w.sim_step(0.1)
+	w.selected = 0
+	_main.town_life.towns.erase("test")
+	_main.perception.add_circle(Vector3(200, 0, 0), 600.0)
+	var noon: float = _main.DAY_LENGTH * 0.2
+	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon]]
 
 
 ## A grown tree with one crusade burning its trunk and another coming down the valley road.
