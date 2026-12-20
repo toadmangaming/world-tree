@@ -28,6 +28,7 @@ const SOIL_REFILL_EVERY := 0.5  ## Seconds of game time between soil refills (ch
 var soil: Soil
 var tree: TreeState
 var terrain: Terrain
+var forest: ForestStreamer  ## Wild forest beyond the valley, streamed around the camera.
 var roots: RootNetwork
 var tree_visual: TreeVisual
 var rig: CameraRig
@@ -86,6 +87,10 @@ func _ready() -> void:
 	var decor := Decor.new()
 	add_child(decor)
 	decor.build(height_at, WORLD_SEED, terrain.water_level)
+	forest = ForestStreamer.new()
+	add_child(forest)
+	forest.setup(terrain.heights, WORLD_SEED)
+	forest.finish_now(Vector3(0, 10, 0))
 
 	tree_visual = TreeVisual.new()
 	add_child(tree_visual)
@@ -373,7 +378,7 @@ func set_root_view(enabled: bool) -> void:
 	roots.visible = enabled
 	_overlay.visible = enabled
 	for child in get_children():
-		if child is Decor:
+		if child is Decor or child is ForestStreamer:
 			child.visible = not enabled
 	if enabled:
 		soil.refresh_image()

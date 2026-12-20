@@ -4,6 +4,7 @@ extends RefCounted
 ## The fog and rot maps are windows that follow the camera; set_window() moves them on every material.
 
 const SHADER := preload("res://scripts/fogged.gdshader")
+const OVERLAY_SHADER := preload("res://scripts/fogged_overlay.gdshader")
 
 static var fog_texture: Texture2D
 static var rot_texture: Texture2D  ## Where the Death Tree has rotted the land, or fungus has spread.
@@ -12,9 +13,9 @@ static var map_origin := Vector2(-512.0, -512.0)
 static var map_size := 1024.0
 
 
-static func make(tint: Color = Color.WHITE, roughness: float = 0.95) -> ShaderMaterial:
+static func make(tint: Color = Color.WHITE, roughness: float = 0.95, overlay := false) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = SHADER
+	m.shader = OVERLAY_SHADER if overlay else SHADER
 	m.set_shader_parameter("fog_map", fog_texture)
 	if rot_texture != null:
 		m.set_shader_parameter("rot_map", rot_texture)

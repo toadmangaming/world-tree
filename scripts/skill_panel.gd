@@ -637,6 +637,9 @@ func _draw_node(id: String) -> void:
 		name_col = Color.WHITE
 	var label := String(d["name"]).to_upper()
 	var fs := 13 if kind == "EVOLUTION" else 11
+	# Zoomed far out, names would crowd each other: show them only on hover (and always for evolutions).
+	if _zoom < 0.62 and not hovered and kind != "EVOLUTION":
+		return
 	_plate(Vector2(p.x, below + 30.0 * text_unit), label, fs, text_unit)
 	_text(Vector2(p.x, below + 30.0 * text_unit), label, fs, name_col, true, _caps, false, text_unit)
 

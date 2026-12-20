@@ -375,7 +375,8 @@ func _add_road() -> void:
 				st.add_vertex(v)
 		prev_l = l
 		prev_r = r
-	var mat := FogShading.make(Color(0.40, 0.33, 0.23), 1.0)
+	var mat := FogShading.make(Color(0.40, 0.33, 0.23), 1.0, true)
+	mat.set_shader_parameter("depth_pull", 0.004)
 	_road.mesh = st.commit()
 	_road.material_override = mat
 	_road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

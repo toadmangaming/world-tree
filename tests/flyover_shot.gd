@@ -29,6 +29,7 @@ func _process(_delta: float) -> bool:
 		_main.rig.bounds = INF
 		_main.terrain.process_mode = Node.PROCESS_MODE_ALWAYS
 		_main.rig.process_mode = Node.PROCESS_MODE_ALWAYS
+		_main.forest.process_mode = Node.PROCESS_MODE_ALWAYS
 		if "reveal" in OS.get_cmdline_user_args():
 			# Preview only: show the land as if the tree could see it all.
 			var white := Image.create(1, 1, false, Image.FORMAT_L8)
@@ -46,6 +47,10 @@ func _process(_delta: float) -> bool:
 		_main.rig._apply()
 		_main.terrain.update_view(_main.rig.camera.global_position)
 		_main.terrain.finish_now()
+		if _main.perception.follow(shot[1]):
+			FogShading.set_window(_main.perception.window_origin, Perception.WINDOW)
+		_main.forest.finish_now(_main.rig.camera.global_position)
+		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1
 	if _wait < 8:
