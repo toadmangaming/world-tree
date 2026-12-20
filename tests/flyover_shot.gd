@@ -76,6 +76,7 @@ func _process(_delta: float) -> bool:
 		_main.forest.finish_now(cam_world)
 		_main.towns.finish_now(cam_world)
 		_main.road_view.finish_now(cam_world)
+		_main.crowds.wait_for_scan = true
 		_main.crowds.refresh(cam_world, _main.sim_time)
 		print("people: %s" % _main.crowds.stats)
 		if shot[0].begins_with("listen"):  # Click whoever is nearest the middle and show what they say.

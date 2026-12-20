@@ -25,6 +25,7 @@ var window_origin := Vector2(-WINDOW * 0.5, -WINDOW * 0.5)  ## World x, z of the
 var level := 0
 var _dirty := {}  ## Chunk coords whose pixels changed since the last flush.
 var _all_dirty := true
+var _scroll := Vector2i.ZERO  ## Chunks the window has moved since the last flush (same level).
 
 
 func _init(_unused_world_size: float = 0.0) -> void:
@@ -126,23 +127,44 @@ func follow(focus: Vector3, want_level: int = 0) -> bool:
 	var step := CHUNK_M * (1 << want_level)
 	if want_level == level and absf(focus.x - center.x) < step * 1.5 and absf(focus.z - center.y) < step * 1.5:
 		return false
+	var same_level := want_level == level
 	level = want_level
 	size = window_size()
+	var old := window_origin
 	window_origin = Vector2(round(focus.x / step) * step, round(focus.z / step) * step) - Vector2(size, size) * 0.5
-	_all_dirty = true
+	if same_level and not _all_dirty:
+		# Moved at the same detail: the flush slides the old pixels over and only draws the strip
+		# that came into view, instead of redrawing every chunk.
+		var d := window_origin - old
+		_scroll += Vector2i(int(round(d.x / CHUNK_M)), int(round(d.y / CHUNK_M)))
+		var span := WINDOW_CHUNKS << level
+		if absi(_scroll.x) >= span or absi(_scroll.y) >= span:
+			_all_dirty = true
+	else:
+		_all_dirty = true
 	return true
 
 
 ## Uploads changes to the GPU. Cheap when nothing changed.
 func flush() -> void:
-	if not _all_dirty and _dirty.is_empty():
+	if not _all_dirty and _dirty.is_empty() and _scroll == Vector2i.ZERO:
 		return
 	var base := Vector2i(int(round(window_origin.x / CHUNK_M)), int(round(window_origin.y / CHUNK_M)))
 	var span := WINDOW_CHUNKS << level  # Chunks across the window.
 	var px := CHUNK >> level  # Pixels per chunk at this level.
 	var keys: Array = []
+	var kept := Rect2i(0, 0, span, span)  ## Chunks (window coords) already on screen before the scroll.
 	if _all_dirty:
 		image.fill(Color.BLACK)
+		keys = chunks.keys()
+	elif _scroll != Vector2i.ZERO:
+		var old := image.duplicate() as Image
+		var w := image.get_width()
+		var shift := _scroll * px
+		image.fill(Color.BLACK)
+		image.blit_rect(old, Rect2i(maxi(shift.x, 0), maxi(shift.y, 0), w - absi(shift.x), w - absi(shift.y)),
+			Vector2i(maxi(-shift.x, 0), maxi(-shift.y, 0)))
+		kept = Rect2i(-_scroll, Vector2i(span, span))  # Where the old window lies now.
 		keys = chunks.keys()
 	else:
 		keys = _dirty.keys()
@@ -150,6 +172,8 @@ func flush() -> void:
 		var local := key - base
 		if local.x < 0 or local.y < 0 or local.x >= span or local.y >= span:
 			continue
+		if _scroll != Vector2i.ZERO and not _all_dirty and kept.has_point(local) and not _dirty.has(key):
+			continue  # Already on screen, slid over with the rest.
 		var data: PackedByteArray = chunks.get(key, PackedByteArray())
 		if data.is_empty():
 			continue
@@ -159,4 +183,5 @@ func flush() -> void:
 		image.blit_rect(tile, Rect2i(0, 0, px, px), local * px)
 	_dirty.clear()
 	_all_dirty = false
+	_scroll = Vector2i.ZERO
 	texture.update(image)

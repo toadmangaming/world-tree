@@ -26,6 +26,7 @@ func _process(_delta: float) -> bool:
 	_main.process_mode = Node.PROCESS_MODE_DISABLED
 	var heights: WorldHeight = _main.terrain.heights
 	var crowds: Crowds = _main.crowds
+	crowds.wait_for_scan = true
 	var cap: Dictionary = heights.settlements.capital
 	var cp: Vector2 = cap["pos"]
 	var at := Vector3(cp.x + 60.0, 0.0, cp.y + 40.0)

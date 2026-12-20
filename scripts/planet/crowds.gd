@@ -19,6 +19,7 @@ const LOOKS := 12
 const PER_METER := [1.0 / 60.0, 1.0 / 25.0, 1.0 / 7.0, 1.0 / 5.0]  ## People per meter of street by day, by tier.
 const PER_KM := [0.6, 1.2, 2.5, 4.0]  ## Travellers per km of road, by the smaller end's tier.
 const CART_SHARE := 0.3  ## Share of road travellers with a cart.
+const STREET_STREAMS := 3  ## Paces of townsfolk on each street.
 const WALK := Vector2(1.0, 1.5)  ## m/s
 const CART := Vector2(1.6, 2.4)
 const LIFT := 0.42  ## Streets and roads are drawn this far above the ground.
@@ -37,6 +38,13 @@ var _road_scan := Vector3(INF, INF, INF)
 var _streets := {}  ## Settlement id -> per street [running lengths, centre (local), radius].
 var _ground := {}  ## Vector2i (2 m cells) -> ground height, reused while people walk over it.
 var _roads: Array = []  ## Roads near the camera, looked up again when it has moved 300 m.
+var _scan_task := -1  ## The road lookup runs on a worker thread (it can take seconds on new ground).
+var _scan_out: Array = []
+var _running_cache := {}  ## Road key -> running lengths along its path (long roads have thousands of points).
+var _cache_mutex := Mutex.new()
+## Tests and screenshots set this so a refresh waits for the road lookup instead of drawing the
+## roads it had before.
+var wait_for_scan := false
 
 ## Who was put where on the last update, so a click can find them: world position, seed, and an
 ## index into `_ctxs` (the town they walk in, or the road and which way they're going).
@@ -144,6 +152,10 @@ func refresh(focus: Vector3, t: float) -> void:
 	if _main.rig != null:
 		look = Vector2(_main.rig.target_x, _main.rig.target_z)
 		town_range = clampf(_main.rig.distance * 1.3, 70.0, TOWN_RANGE)
+	# From high up they're specks, so fewer of them do (each costs about 10 microseconds).
+	var town_cap := MAX_WALKERS
+	if _main.rig != null:
+		town_cap = int(MAX_WALKERS * lerpf(1.0, 0.65, clampf((_main.rig.distance - 200.0) / 250.0, 0.0, 1.0)))
 	# Townsfolk: so many per meter of street, on the streets near the camera, nearest first.
 	var towns := 0
 	for t_obj in _main.towns.loaded_towns():
@@ -167,50 +179,90 @@ func refresh(focus: Vector3, t: float) -> void:
 				order.append([gap, si])
 		order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		for o in order:
-			if walkers >= MAX_WALKERS:
+			if walkers >= town_cap:
 				break
 			var si: int = o[1]
 			var st: Array = streets[si]
 			var line: PackedVector2Array = st[0]
 			var cum: PackedFloat32Array = cache[si][0]
 			var length := cum[cum.size() - 1]
-			# The stretch of this street near the camera; skip anyone outside it before placing them.
-			var lo := INF
-			var hi := -INF
+			# The stretches of this street near the camera (a ring street can pass by twice):
+			# only people on them are worked out.
+			var runs := []
 			var fl := look - c
+			var in_run := false
+			var run_lo := 0.0
+			var last := 0.0
 			for i in line.size():
 				if line[i].distance_to(fl) < town_range + 30.0:
-					lo = minf(lo, cum[i])
-					hi = maxf(hi, cum[i])
-			if lo > hi:
+					if in_run and cum[i] - last > 60.0:
+						runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
+						in_run = false
+					if not in_run:
+						in_run = true
+						run_lo = cum[i]
+					last = cum[i]
+			if in_run:
+				runs.append(Vector2(maxf(run_lo - 30.0, 0.0), minf(last + 30.0, length)))
+			if runs.is_empty():
 				continue
-			lo -= 30.0
-			hi += 30.0
-			var n := int(length * PER_METER[tier] * busy + 0.5)
+			var n_all := int(length * PER_METER[tier] * busy + 0.5)
 			var street_seed: int = cache[si][3]
-			for k in n:
-				if walkers >= MAX_WALKERS:
-					break
-				var h := _mix(street_seed + k * 0x9E3779B1)
-				var speed := lerpf(WALK.x, WALK.y, float((h >> 8) & 255) / 255.0)
-				var side := (float((h >> 16) & 255) / 255.0 - 0.5) * float(st[1]) * 0.7
-				var u := float((h >> 4) & 1023) / 1023.0 * length * 2.0 + speed * t
-				var s := pingpong(u, length)
-				if s < lo or s > hi:
+			var loop := length * 2.0
+			# Townsfolk walk the street up and back (a loop twice its length) in a few steady
+			# streams, each at its own pace and spaced about `gap` apart, so only the people on
+			# the stretch near the camera need working out.
+			for stream in STREET_STREAMS:
+				@warning_ignore("integer_division")
+				var n := (n_all + STREET_STREAMS - 1 - stream) / STREET_STREAMS
+				if n <= 0 or walkers >= town_cap:
 					continue
-				var back := fmod(u, length * 2.0) > length
-				var at := _at(line, cum, s)
-				var dir: Vector2 = at[1] * (-1.0 if back else 1.0)
-				var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
-				if look.distance_to(p) > town_range:
-					continue
-				if _place(_bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
-					walkers += 1
+				var gap := loop / n
+				var sh := _mix(street_seed + stream * 7919)
+				var speed := lerpf(WALK.x, WALK.y, float(sh & 255) / 255.0)
+				var base := fmod(speed * t + float((sh >> 8) & 4095) / 4095.0 * loop, loop)
+				# Going along the street they're at u = s; coming back, at u = loop - s.
+				var spans := []
+				for run: Vector2 in runs:
+					spans.append(run)
+					spans.append(Vector2(loop - run.y, loop - run.x))
+				for span: Vector2 in spans:
+					var k0 := floori((span.x - base) / gap) - 1
+					var k1 := floori((span.y - base) / gap) + 1
+					if k1 - k0 + 1 >= n:  # The whole loop: everyone once.
+						k0 = 0
+						k1 = n - 1
+					for kk in range(k0, k1 + 1):
+						if walkers >= town_cap:
+							break
+						var k := posmod(kk, n)
+						var h := _mix(sh + k * 0x9E3779B1)
+						var u := fposmod(base + k * gap + (float(h & 1023) / 1023.0 - 0.5) * gap * 0.6, loop)
+						if u < span.x or u > span.y:
+							continue
+						var back := u > length
+						var s := loop - u if back else u
+						var side := (float((h >> 16) & 255) / 255.0 - 0.5) * float(st[1]) * 0.7
+						var at := _at(line, cum, s)
+						var dir: Vector2 = at[1] * (-1.0 if back else 1.0)
+						var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
+						if look.distance_to(p) > town_range:
+							continue
+						if _place(_bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
+							walkers += 1
 	var us1 := Time.get_ticks_usec()
 	# Travellers on the roads.
-	if focus.distance_to(_road_scan) > 300.0:
+	if _scan_task >= 0 and (wait_for_scan or WorkerThreadPool.is_task_completed(_scan_task)):
+		WorkerThreadPool.wait_for_task_completion(_scan_task)
+		_scan_task = -1
+		_roads = _scan_out
+	if focus.distance_to(_road_scan) > 300.0 and _scan_task < 0:
 		_road_scan = focus
-		_scan_roads(f2)
+		_scan_task = WorkerThreadPool.add_task(_scan_roads.bind(f2))
+		if wait_for_scan:
+			WorkerThreadPool.wait_for_task_completion(_scan_task)
+			_scan_task = -1
+			_roads = _scan_out
 	for rd: Array in _roads:
 		var r: Array = rd[0]
 		var path: PackedVector2Array = r[2]
@@ -275,20 +327,45 @@ func refresh(focus: Vector3, t: float) -> void:
 
 ## Looks up the roads around the camera, each as [road, distance along it at every point, the
 ## stretch (from, to) in meters along it that comes within ROAD_RANGE].
+## Runs on a worker thread; the result goes to `_scan_out` and is picked up on a later refresh.
 func _scan_roads(f2: Vector2) -> void:
-	_roads.clear()
+	var out := []
 	var reach := ROAD_RANGE + 300.0
 	for r in _heights.roads.in_rect(Rect2(f2 - Vector2(reach, reach), Vector2(reach, reach) * 2.0)):
 		var path: PackedVector2Array = r[2]
-		var cum := _running(path)
+		var key := "%s:%s" % [r[0]["id"], r[1]["id"]]
+		_cache_mutex.lock()
+		var cum: Variant = _running_cache.get(key)
+		_cache_mutex.unlock()
+		if cum == null:
+			cum = _running(path)
+			_cache_mutex.lock()
+			if _running_cache.size() > 256:
+				_running_cache.clear()
+			_running_cache[key] = cum
+			_cache_mutex.unlock()
 		var lo := INF
 		var hi := -INF
-		for i in path.size():
-			if path[i].distance_to(f2) < reach:
+		var i := 0
+		var n := path.size()
+		while i < n:
+			var d := path[i].distance_to(f2)
+			if d < reach:
 				lo = minf(lo, cum[i])
 				hi = maxf(hi, cum[i])
+				i += 1
+			else:
+				# The path can't get back within reach before it has gone (d - reach) farther along.
+				i = maxi(i + 1, cum.bsearch(cum[i] + d - reach))
 		if lo <= hi:
-			_roads.append([r, cum, Vector2(lo - Roads.SPACING, hi + Roads.SPACING), hash([r[0]["id"], r[1]["id"]])])
+			out.append([r, cum, Vector2(lo - Roads.SPACING, hi + Roads.SPACING), hash([r[0]["id"], r[1]["id"]])])
+	_scan_out = out
+
+
+func _exit_tree() -> void:
+	if _scan_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_scan_task)
+		_scan_task = -1
 
 
 func _street_cache(info: Dictionary, plan: TownPlan) -> Array:
