@@ -453,7 +453,9 @@ func deselect() -> void:
 func describe(t: float, hour: float) -> Dictionary:
 	if selected < 0:
 		return {}
-	var ctx := selected_ctx
+	var ctx := selected_ctx.duplicate()
+	if _main != null and _main.church != null and _main.church.active:
+		ctx["crusade"] = true
 	var on_road := ctx.has("to")
 	var person := StrangerTalk.who(selected, on_road, ctx.get("cart", false))
 	var doing := ""

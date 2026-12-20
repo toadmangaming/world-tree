@@ -54,6 +54,14 @@ const LINES := {
 		"My gran used to say the old trees listen. I keep my voice down in the woods, just in case.",
 		"Someone left bread at the foot of the big oak again. Who are they feeding?",
 	],
+	"crusade": [
+		"The archbishop's men are going door to door for oil and torches. For a tree, they say.",
+		"My brother took the purple cord yesterday. He's marching on the wild tree with the rest of them.",
+		"They burned roots in the cathedral yard this morning. Up through the cobbles like fingers, they were.",
+		"If a tree can crawl all the way to {capital}, I don't see what a few torches will do about it.",
+		"The last lot came home soaked through and shaking. None of them would say what they saw.",
+		"Anyone caught leaving bread for the tree goes on the fire with it. That's what the priests say.",
+	],
 	"road": [
 		"They say the bridge past {from} washed out last spring. Let's hope they fixed it.",
 		"Keep walking. We sleep in {to} tonight or we sleep in a ditch.",
@@ -123,6 +131,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "child"
 	if hour < 6.0 or hour > 21.0:
 		return "night"
+	if ctx.get("crusade", false) and rng.randf() < 0.35:
+		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.has("to"):  # On the road.
 		if person["job"] == "carter" and rng.randf() < 0.5:
 			return "cart"

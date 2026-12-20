@@ -47,6 +47,8 @@ func _process(_delta: float) -> bool:
 			_add_biome_shots()
 		if "towns" in OS.get_cmdline_user_args():
 			_shots = _town_shots()
+		if "church" in OS.get_cmdline_user_args():
+			_shots = _church_shots()
 		if "far" in OS.get_cmdline_user_args():
 			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
@@ -88,6 +90,9 @@ func _process(_delta: float) -> bool:
 			var info: Dictionary = _main.crowds.describe(_main.sim_time + 40.0, _main.hour())
 			print("listening to: %s (seed %d, t %.0f, hour %.1f)" % [info, _main.crowds.selected, _main.sim_time + 40.0, _main.hour()])
 			_main.hud.show_stranger(info)
+		if shot.size() > 3:  # A time of day for this shot.
+			_main.sim_time = shot[3]
+			_main._process(0.016)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
 	_wait += 1
@@ -99,6 +104,31 @@ func _process(_delta: float) -> bool:
 	print("saved %s: %d chunks" % [shot[0], _main.terrain.stats["chunks"]])
 	_shots.pop_front()
 	return _shots.is_empty()
+
+
+## A grown tree with one crusade burning its trunk and another coming down the valley road.
+func _church_shots() -> Array:
+	var tree: TreeState = _main.tree
+	tree.height = 9.0
+	_main.tree_visual.show_height(tree.height, 1.0)
+	var church: Church = _main.church
+	church.process_mode = Node.PROCESS_MODE_ALWAYS
+	church.rouse()
+	church.finish_route()
+	church._send_crusade()
+	church.bands[0].s = church.bands[0].length()
+	church.bands[0].state = "burn"
+	church._send_crusade()
+	church.bands[1].s = church.bands[1].length() - 45.0
+	_main.perception.add_circle(Vector3.ZERO, 400.0)
+	var dusk: float = (13.0 / 24.0 - 0.02) * _main.DAY_LENGTH  # About 7 in the evening.
+	var day: float = _main.DAY_LENGTH * 0.23
+	var march := Vector3.ZERO
+	for p in church.zealot_positions(church.bands[1]):
+		march += p / church.bands[1].size()
+	return [["church_burn", Vector3(0, 0, 0), 28.0, day], ["church_burn_dusk", Vector3(0, 0, 0), 28.0, dusk],
+		["church_march", march, 26.0, day], ["church_march_dusk", march, 26.0, dusk],
+		["church_wide_dusk", Vector3(-12, 0, -10), 55.0, dusk]]
 
 
 ## Finds the nearest place of each far biome (50 km grid search) and queues a shot there.

@@ -82,6 +82,7 @@ var _rings := {}  ## Vector3(x, z, reach) -> reach circle points, for the root v
 var _follow := false
 var _biome_check := 0.0
 var hazards: Hazards
+var church: Church  ## Turns on the tree once its roots reach the capital.
 var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
 
 
@@ -141,6 +142,20 @@ func _ready() -> void:
 	seeking.setup(self, WORLD_SEED)
 	hazards.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	hazards.roots_lost.connect(func(_m: float):
+		_sight_signature = ""
+		rebuild_perception()
+		evolution.refresh())
+
+	church = Church.new()
+	add_child(church)
+	church.setup(self, WORLD_SEED)
+	church.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	church.banner.connect(func(text: String):
+		if hud != null:
+			hud.show_banner(text)
+		if speed > 1:
+			set_speed(1))  # Give the player time to answer.
+	church.roots_lost.connect(func(_m: float):
 		_sight_signature = ""
 		rebuild_perception()
 		evolution.refresh())
@@ -239,6 +254,7 @@ func sim_step(delta: float) -> void:
 		_soil_refill_time = 0.0
 	village.sim_step(delta, sim_time, hour(), raining)
 	hazards.sim_step(delta, daylight(), raining)
+	church.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
 	if tree.broken:
@@ -658,6 +674,9 @@ func use_power(power: String) -> bool:
 				return false
 			tree.energy -= WRITHE_COST
 			var n := village.writhe()
+			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
+			if z > 0:
+				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)
 			hud.add_message("Your roots heave the earth. %d people saw it." % n if n > 0 else "Your roots heave the earth. No one saw.")
 		"rain":
 			if not tree.skills.has("call_rain"):

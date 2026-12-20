@@ -1,0 +1,564 @@
+class_name Church
+extends Node3D
+## The church turns on the tree once its roots reach the capital, where the church has its seat.
+##
+## From then on:
+##   - Cleansers walk out of the cathedral close to the roots inside the capital and burn them, one
+##     patch after another, as long as roots keep coming into the city.
+##   - Crusades of zealots with torches set out for the trunk itself, along the roads. Most of the
+##     way is a journey of a couple of game days, unseen; the last stretch they march down the
+##     valley road, then cross to the trunk and set it on fire.
+## The tree fights back with what it already has: rain drowns their torches, Writhe frightens
+## them (they are harder to scare than villagers), and the Storm Oak's lightning scatters them.
+##
+## Bands are not saved: a save keeps only whether the church is roused and when the next crusade
+## comes. Zealots are drawn only where the tree can see.
+
+signal message(text: String)
+signal banner(text: String)
+signal roots_lost(meters: float)
+
+const CHECK_EVERY := 2.0  ## Game seconds between looks for roots in the capital.
+const CLEANSE_EVERY := 45.0  ## Game seconds between cleansing bands while roots are in the city.
+const CLEANSE_RADIUS := 9.0  ## Meters of root burned around each spot the cleansers reach.
+const CLEANSE_SIZE := 4
+const FIRST_CRUSADE := 160.0  ## Game seconds from the church rousing to the first crusade setting out.
+const CRUSADE_EVERY := 1100.0  ## Between crusades (about three and a half game days, so one sets out as the last arrives).
+const CRUSADE_SIZE := 6  ## Zealots in the first crusade; each one after brings two more, up to 14.
+const JOURNEY := 640.0  ## Game seconds for the unseen part of a crusade's road (two game days; the seen last 1 km takes ~1.4 more).
+const NEAR := 1000.0  ## The last meters of the route are marched at WALK, and can be seen.
+const WALK := 2.2  ## m/s
+const BURN_HURT := 0.3  ## Health per second each zealot's fire takes from the trunk (6 zealots: ~55 s).
+const WRITHE_FEAR := 0.25  ## Zealots are fanatics: a villager takes 0.35 from one Writhe.
+const ROUT := 0.6  ## A band breaks and runs when its average fear passes this.
+const SPACING := 1.7
+
+var active := false  ## The church has seen the roots in its city.
+var crusades := 0  ## Crusades sent so far.
+var next_crusade := 0.0  ## Game time the next crusade sets out.
+var bands: Array = []  ## Each a Band.
+
+var _main
+var _capital := {}
+var _seat := Vector2.ZERO  ## World x, z of the cathedral.
+var _check := 0.0
+var _cleanse_clock := 0.0
+var _log := 0
+var _resets := -1
+var _route_task := -1
+var _route := PackedVector2Array()  ## Capital to trunk, along the roads (built on a worker).
+var _route_from := ""  ## The last town a crusade passes before the valley.
+var _views: Array = []  ## MeshInstance3D pool for zealots.
+var _lights: Array = []  ## One torch light per band.
+var _body_mesh: ArrayMesh
+var _flame_mesh: ArrayMesh
+var _fire := Node3D.new()  ## Flames at the trunk's foot while a crusade burns it.
+var _fire_light := OmniLight3D.new()
+var _rng := RandomNumberGenerator.new()
+
+
+class Band:
+	var kind := "cleanse"  ## "cleanse" (in the capital) or "crusade" (at the trunk).
+	var route := PackedVector2Array()
+	var cum := PackedFloat32Array()
+	var s := 0.0  ## Meters along the route.
+	var state := "go"  ## go, burn, home
+	var fear := PackedFloat32Array()  ## One per zealot.
+	var burning := 0.0  ## Seconds spent burning the trunk.
+	var said := {}  ## Warnings already given.
+
+	func length() -> float:
+		return cum[cum.size() - 1]
+
+	func size() -> int:
+		return fear.size()
+
+
+func setup(main, world_seed: int) -> void:
+	_main = main
+	_rng.seed = world_seed + 404
+	var st: Settlements = main.terrain.heights.settlements
+	_capital = st.capital
+	var plan := TownPlan.make(_capital, main.terrain.heights) if not _capital.is_empty() else null
+	var c: Vector2 = _capital.get("pos", Vector2.ZERO)
+	_seat = c + (plan.seat.get("pos", Vector2.ZERO) if plan != null else Vector2.ZERO)
+	_body_mesh = _zealot_mesh()
+	_flame_mesh = _flame()
+	add_child(_fire)
+	_fire.visible = false
+	for k in 6:
+		var f := MeshInstance3D.new()
+		f.mesh = _flame_mesh
+		f.material_override = _flame_material()
+		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_fire.add_child(f)
+	_fire_light.light_color = Color(1.0, 0.55, 0.2)
+	_fire_light.omni_range = 18.0
+	_fire_light.light_energy = 4.0
+	_fire.add_child(_fire_light)
+
+
+# --- Simulation ------------------------------------------------------------------------------------
+
+func sim_step(delta: float) -> void:
+	if _capital.is_empty():
+		return
+	var t: float = _main.sim_time
+	if not active:
+		_check += delta
+		if _check >= CHECK_EVERY:
+			_check = 0.0
+			if _roots_in_city():
+				rouse()
+		return
+	# Cleansers, while roots are in the city.
+	_cleanse_clock += delta
+	if _cleanse_clock >= CLEANSE_EVERY:
+		_cleanse_clock = 0.0
+		var target := _city_root()
+		if target != Vector2.INF and not _has_band("cleanse"):
+			_send_cleansers(target)
+	# Crusades.
+	if t >= next_crusade and not _has_band("crusade") and _route_ready():
+		_send_crusade()
+	for b: Band in bands.duplicate():
+		_step_band(b, delta)
+
+
+## The church sees the roots in its city: cleansers go out at once, the first crusade soon after.
+func rouse() -> void:
+	active = true
+	next_crusade = _main.sim_time + FIRST_CRUSADE
+	_cleanse_clock = CLEANSE_EVERY
+	_start_route()
+	banner.emit("The church has seen your roots in %s" % _capital.get("name", "the capital"))
+	message.emit("Bells ring in %s. The archbishop names you a demon and calls for fire." % _capital.get("name", "the capital"))
+
+
+func _step_band(b: Band, delta: float) -> void:
+	var tree: TreeState = _main.tree
+	var raining: bool = _main.raining
+	match b.state:
+		"go":
+			var speed := WALK
+			if b.kind == "crusade" and b.s < b.length() - NEAR:
+				speed = maxf((b.length() - NEAR) / JOURNEY, WALK)
+			b.s = minf(b.s + speed * delta, b.length())
+			if b.kind == "crusade":
+				var left := b.length() - b.s
+				if left < NEAR and not b.said.has("near"):
+					b.said["near"] = true
+					banner.emit("Zealots are coming from %s" % _route_from)
+					message.emit("You feel torches on the road from %s: %d zealots of the church are coming for your trunk." % [_route_from, b.size()])
+				if raining and left < NEAR * 2.0:
+					_go_home(b, "The rain drowned the zealots' torches. They turn back, cursing.")
+					return
+			if b.s >= b.length():
+				_arrive(b)
+		"burn":
+			if raining:
+				_go_home(b, "The rain put out the fire at your trunk. The zealots fall back.")
+				return
+			var bark := 1.0 - 0.4 * tree.skills.level("ironbark")
+			tree.hurt(BURN_HURT * _standing(b) * bark * delta)
+			b.burning += delta
+			if tree.health <= 1.0 or tree.broken:
+				_go_home(b, "The zealots cheer as your bark blackens, and march home singing.")
+		"home":
+			b.s -= WALK * delta
+			var gone := b.s <= 0.0 or (b.kind == "crusade" and b.s < b.length() - NEAR * 1.5)
+			if gone:
+				bands.erase(b)
+
+
+func _arrive(b: Band) -> void:
+	if b.kind == "cleanse":
+		var at: Vector2 = b.route[b.route.size() - 1]
+		var lost: float = _main.roots.cut_area(Vector3(at.x, 0, at.y), CLEANSE_RADIUS, _main.offshoots)
+		if lost > 0.0:
+			roots_lost.emit(lost)
+		if lost > 0.5:
+			message.emit("Zealots burned %.0f m of your roots in %s." % [lost, _capital.get("name", "the capital")])
+		b.state = "home"
+	else:
+		b.state = "burn"
+		message.emit("Zealots are setting fire to your trunk! Rain, Writhe or lightning can drive them off.")
+		banner.emit("Your trunk is burning!")
+
+
+func _go_home(b: Band, text: String) -> void:
+	if b.state == "home":
+		return
+	b.state = "home"
+	if b.kind == "crusade" and b.s >= b.length():
+		b.s = b.length()
+	message.emit(text)
+
+
+## Zealots still standing at the trunk (the frightened ones hang back).
+func _standing(b: Band) -> int:
+	var n := 0
+	for f in b.fear:
+		if f < 0.9:
+			n += 1
+	return n
+
+
+func _has_band(kind: String) -> bool:
+	for b: Band in bands:
+		if b.kind == kind:
+			return true
+	return false
+
+
+func _send_cleansers(target: Vector2) -> void:
+	var b := Band.new()
+	b.kind = "cleanse"
+	b.route = PackedVector2Array([_seat, target])
+	b.cum = Crowds._running(b.route)
+	b.fear.resize(CLEANSE_SIZE)
+	bands.append(b)
+
+
+func _send_crusade() -> void:
+	var b := Band.new()
+	b.kind = "crusade"
+	b.route = _route
+	b.cum = Crowds._running(_route)
+	b.fear.resize(mini(CRUSADE_SIZE + 2 * crusades, 14))
+	bands.append(b)
+	crusades += 1
+	next_crusade = _main.sim_time + CRUSADE_EVERY
+	message.emit("A crusade of %d zealots leaves %s for your trunk. They will reach you in about three days." % [b.size(), _capital.get("name", "the capital")])
+
+
+## Writhe: zealots near the roots or the trunk lose heart. Returns how many were frightened.
+func writhe(reach: float) -> int:
+	var n := 0
+	for b: Band in bands:
+		if b.state == "home":
+			continue
+		var pos := zealot_positions(b)
+		for i in b.size():
+			var p: Vector3 = pos[i]
+			if WorldLayout.flat_distance(p, Vector3.ZERO) < 20.0 * reach or _main.roots.nearest_point(p, 6.0 * reach) >= 0:
+				b.fear[i] = minf(b.fear[i] + WRITHE_FEAR * (1.5 if reach > 1.0 else 1.0), 1.0)
+				n += 1
+		_maybe_rout(b)
+	return n
+
+
+## Lightning at `at`: zealots within `radius` are struck down or scattered.
+func lightning(at: Vector3, radius: float) -> void:
+	for b: Band in bands:
+		if b.state == "home":
+			continue
+		var pos := zealot_positions(b)
+		var hit := false
+		for i in b.size():
+			var d := WorldLayout.flat_distance(pos[i], at)
+			if d < radius * 2.5:
+				b.fear[i] = minf(b.fear[i] + (0.8 if d < radius else 0.35), 1.0)
+				hit = true
+		if hit:
+			_maybe_rout(b)
+
+
+func _maybe_rout(b: Band) -> void:
+	var total := 0.0
+	for f in b.fear:
+		total += f
+	if b.size() > 0 and total / b.size() > ROUT:
+		_go_home(b, "The zealots broke and ran!")
+
+
+## True if any root has reached the capital (checks only new roots, from the roots' grow log).
+func _roots_in_city() -> bool:
+	var roots: RootNetwork = _main.roots
+	var c: Vector2 = _capital["pos"]
+	var r: float = float(_capital["radius"])
+	var soil: Soil = _main.soil
+	if roots.resets != _resets or roots.grow_log.size() < _log:
+		_resets = roots.resets
+		_log = roots.grow_log.size()
+		for id: int in roots.cell_lengths:
+			var p := soil.cell_center(id)
+			if Vector2(p.x, p.z).distance_to(c) < r:
+				return true
+		return false
+	var log := roots.grow_log
+	for li in range(_log, log.size()):
+		var p := soil.cell_center(log[li])
+		if Vector2(p.x, p.z).distance_to(c) < r:
+			_log = li + 1
+			return true
+	_log = log.size()
+	return false
+
+
+## The root point in the capital nearest the cathedral, or INF if there is none.
+func _city_root() -> Vector2:
+	var c: Vector2 = _capital["pos"]
+	var r: float = float(_capital["radius"])
+	var best := Vector2.INF
+	var best_d := INF
+	var pts: PackedVector3Array = _main.roots.points
+	for i in range(1, pts.size()):
+		var q := Vector2(pts[i].x, pts[i].z)
+		if q.distance_to(c) < r:
+			var d := q.distance_squared_to(_seat)
+			if d < best_d:
+				best_d = d
+				best = q
+	return best
+
+
+# --- The crusade's road -------------------------------------------------------------------------
+
+func _start_route() -> void:
+	if _route_task < 0 and _route.is_empty():
+		_route_task = WorkerThreadPool.add_task(_build_route)
+
+
+func _route_ready() -> bool:
+	if _route_task >= 0 and WorkerThreadPool.is_task_completed(_route_task):
+		WorkerThreadPool.wait_for_task_completion(_route_task)
+		_route_task = -1
+	return not _route.is_empty()
+
+
+## Waits for the road to be worked out (tests).
+func finish_route() -> void:
+	if _route_task < 0 and _route.is_empty():
+		_start_route()
+	if _route_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_route_task)
+		_route_task = -1
+
+
+## Shortest way by road from the capital to Thornwick's road, then down the valley road to the
+## trunk. Runs on a worker thread (road lookups can roll many settlements).
+func _build_route() -> void:
+	var roads: Roads = _main.terrain.heights.roads
+	var dist := {_capital["id"]: 0.0}
+	var prev := {}  ## id -> [previous settlement, path from it]
+	var nodes := {_capital["id"]: _capital}
+	var done := {}
+	var goal := ""
+	var goal_pos: Vector2 = roads.thornwick["pos"]
+	for step in 3000:
+		var best := ""
+		var best_d := INF
+		for id in dist:
+			if done.has(id):
+				continue
+			var f: float = dist[id] + (nodes[id]["pos"] as Vector2).distance_to(goal_pos)  # A*: roads never beat a straight line.
+			if f < best_d:
+				best_d = f
+				best = id
+		if best == "":
+			break
+		if best == Roads.THORNWICK:
+			goal = best
+			break
+		best_d = dist[best]
+		done[best] = true
+		for l in roads.links_of(nodes[best]):
+			var o: Dictionary = l[0]
+			var path: PackedVector2Array = l[1]
+			var d: float = best_d + Crowds._running(path)[path.size() - 1]
+			if d < dist.get(o["id"], INF):
+				dist[o["id"]] = d
+				prev[o["id"]] = [nodes[best], path]
+				nodes[o["id"]] = o
+	var out := PackedVector2Array()
+	if goal == "":
+		# No road found: march straight across country.
+		out = PackedVector2Array([_capital["pos"], Vector2(WorldLayout.ROAD[0].x, WorldLayout.ROAD[0].z)])
+		_route_from = "the east"
+	else:
+		var chain := []
+		var id := goal
+		while prev.has(id):
+			chain.push_front(prev[id][1])
+			if _route_from == "" and prev[id][0]["id"] != Roads.THORNWICK:
+				_route_from = prev[id][0]["name"]
+			id = prev[id][0]["id"]
+		for path: PackedVector2Array in chain:
+			for q in path:
+				if out.is_empty() or out[out.size() - 1].distance_to(q) > 0.5:
+					out.append(q)
+	out.insert(0, _seat)
+	# Down the valley road toward the tree, then across to the trunk.
+	for i in range(1, 4):
+		var q: Vector3 = WorldLayout.ROAD[i]
+		out.append(Vector2(q.x, q.z))
+	out.append(Vector2(-4.0, -4.0))
+	_route = out
+
+
+# --- Where the zealots are, and drawing them ------------------------------------------------------
+
+## World positions of a band's zealots (y on the ground).
+func zealot_positions(b: Band) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var n := b.size()
+	if b.state == "burn":
+		var tree: TreeState = _main.tree
+		var r := maxf(3.0, tree.height * 0.08 + 2.0)
+		for i in n:
+			var a := TAU * i / n + 0.4
+			var back := 2.5 if b.fear[i] >= 0.9 else 0.0
+			out.append(_ground(Vector2(cos(a), sin(a)) * (r + back)))
+		return out
+	var dir := 1.0 if b.state == "go" else -1.0
+	for i in n:
+		var s := clampf(b.s - dir * (i / 2) * SPACING, 0.0, b.length())
+		var at := Crowds._at(b.route, b.cum, s)
+		var side := Vector2(-at[1].y, at[1].x) * (0.7 if i % 2 == 0 else -0.7)
+		out.append(_ground(at[0] + side))
+	return out
+
+
+func _ground(p: Vector2) -> Vector3:
+	return Vector3(p.x, _main.terrain.height_at(p.x, p.y), p.y)
+
+
+func _process(_delta: float) -> void:
+	if _main == null:
+		return
+	var used := 0
+	var lights := 0
+	var t := Time.get_ticks_msec() * 0.001
+	var burning := false
+	for b: Band in bands:
+		if b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR:
+			continue  # Still on the long road.
+		if b.state == "burn":
+			burning = true
+		var pos := zealot_positions(b)
+		var lit := false
+		for i in b.size():
+			var p: Vector3 = pos[i]
+			if not _main.perception.sees(p):
+				continue
+			var v := _view(used)
+			used += 1
+			v.visible = true
+			v.position = p
+			var ahead: Vector3 = pos[maxi(i - 2, 0)] if b.state != "burn" else Vector3.ZERO
+			var face := Vector2(ahead.x - p.x, ahead.z - p.z)
+			if b.state == "home":
+				face = -face
+			if face.length_squared() > 0.01:
+				v.rotation.y = atan2(face.x, face.y)
+			v.position.y += absf(sin(t * 8.0 + i)) * 0.05
+			if not lit:
+				lit = true
+				var l := _light(lights)
+				lights += 1
+				l.visible = true
+				l.position = p + Vector3(0, 2.2, 0)
+				l.light_energy = 2.4 + sin(t * 17.0 + i) * 0.4
+	for k in range(used, _views.size()):
+		_views[k].visible = false
+	for k in range(lights, _lights.size()):
+		_lights[k].visible = false
+	_fire.visible = burning and _main.perception.sees(Vector3.ZERO)
+	if _fire.visible:
+		var r := maxf(1.0, _main.tree.height * 0.05)
+		_fire.position = _ground(Vector2.ZERO)
+		for k in 6:
+			var f: MeshInstance3D = _fire.get_child(k)
+			var a := TAU * k / 6.0
+			f.position = Vector3(cos(a) * r, 0, sin(a) * r)
+			var s := 4.0 + sin(t * 9.0 + k * 1.7) * 1.0
+			f.scale = Vector3(s, s * (1.2 + sin(t * 13.0 + k) * 0.3), s)
+		_fire_light.position = Vector3(0, 2.0, 0)
+		_fire_light.light_energy = 4.0 + sin(t * 11.0) * 1.0
+
+
+func _view(i: int) -> Node3D:
+	while _views.size() <= i:
+		var root := Node3D.new()
+		var body := MeshInstance3D.new()
+		body.mesh = _body_mesh
+		body.material_override = VillagerView.shared_material()
+		root.add_child(body)
+		var flame := MeshInstance3D.new()
+		flame.mesh = _flame_mesh
+		flame.material_override = _flame_material()
+		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame.position = Vector3(0.28, 1.72, 0.12)
+		flame.scale = Vector3.ONE * 1.6
+		root.add_child(flame)
+		add_child(root)
+		_views.append(root)
+	return _views[i]
+
+
+func _light(i: int) -> OmniLight3D:
+	while _lights.size() <= i:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.6, 0.25)
+		l.omni_range = 10.0
+		l.shadow_enabled = false
+		add_child(l)
+		_lights.append(l)
+	return _lights[i]
+
+
+## A zealot: a hooded purple robe with a gold cord, the right arm raised with a torch.
+static func _zealot_mesh() -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.jitter = 0.03
+	var robe := TownKit.CHURCH_PURPLE
+	var hood := robe.darkened(0.25)
+	var skin := Color(0.85, 0.68, 0.55)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for x: float in [-0.08, 0.08]:
+		kit.box(Vector3(x, 0.04, 0.03), Vector3(0.11, 0.08, 0.2), Color(0.15, 0.1, 0.07))
+	kit.cylinder(Vector3(0, 0.06, 0), 0.24, 1.04, robe, 8, 0.17)
+	kit.cylinder(Vector3(0, 0.72, 0), 0.2, 0.05, TownKit.CHURCH_GOLD, 8, 0.19)  # Cord.
+	kit.cylinder(Vector3(0, 1.08, 0), 0.17, 0.08, robe.darkened(0.06), 8, 0.1)
+	kit.tube(Vector3(-0.2, 1.08, 0), Vector3(-0.25, 0.76, 0.08), 0.06, 0.05, robe.darkened(0.08), 5)
+	kit.tube(Vector3(0.2, 1.08, 0), Vector3(0.28, 1.4, 0.12), 0.06, 0.05, robe.darkened(0.08), 5)  # Raised arm.
+	kit.tube(Vector3(0.28, 1.25, 0.12), Vector3(0.28, 1.72, 0.12), 0.03, 0.025, Color(0.35, 0.22, 0.12), 5)  # Torch.
+	var head := Vector3(0, 1.31, 0)
+	kit.ico(head, Vector3(0.12, 0.135, 0.125), skin, rng, 0.03)
+	kit.ico(head + Vector3(0, 0.04, -0.03), Vector3(0.16, 0.17, 0.16), hood, rng, 0.04)  # Hood.
+	kit.cylinder(Vector3(0, 1.0, -0.12), 0.12, 0.2, hood, 6, 0.16)
+	return kit.commit()
+
+
+static func _flame() -> ArrayMesh:
+	var kit := MeshKit.new()
+	kit.cylinder(Vector3(0, 0, 0), 0.09, 0.22, Color(1.0, 0.55, 0.12), 6, 0.0)
+	kit.cylinder(Vector3(0, 0, 0), 0.05, 0.14, Color(1.0, 0.9, 0.45), 5, 0.0)
+	return kit.commit()
+
+
+static var _flame_mat: StandardMaterial3D
+static func _flame_material() -> StandardMaterial3D:
+	if _flame_mat == null:
+		_flame_mat = StandardMaterial3D.new()
+		_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flame_mat.vertex_color_use_as_albedo = true
+		_flame_mat.albedo_color = Color(1.6, 1.3, 1.0)
+	return _flame_mat
+
+
+# --- Saving ----------------------------------------------------------------------------------------
+
+func to_dict() -> Dictionary:
+	return {"active": active, "crusades": crusades, "next": next_crusade - _main.sim_time}
+
+
+func from_dict(d: Dictionary) -> void:
+	active = bool(d.get("active", false))
+	crusades = int(d.get("crusades", 0))
+	next_crusade = _main.sim_time + float(d.get("next", FIRST_CRUSADE))
+	bands.clear()
+	if active:
+		_start_route()

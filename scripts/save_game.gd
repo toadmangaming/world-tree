@@ -24,6 +24,7 @@ static func save(main, path: String = PATH) -> bool:
 		"village": main.village.to_dict(),
 		"skills": tree.skills.to_dict(),
 		"evolution": main.evolution.to_dict(),
+		"church": main.church.to_dict(),
 		"offshoots": main.offshoots.map(func(o: Vector3): return [o.x, o.z]),
 	}
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -76,4 +77,5 @@ static func load_into(main, path: String = PATH) -> bool:
 		shoots.append(Vector3(float(o[0]), 0.0, float(o[1])))
 	main.set_offshoots(shoots)
 	main.evolution.from_dict(data.get("evolution", {}))
+	main.church.from_dict(data.get("church", {}))
 	return true
