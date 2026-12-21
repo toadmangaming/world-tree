@@ -9,10 +9,13 @@ extends Node3D
 ## - one MultiMesh per building variant for the buildings near the camera, in full detail;
 ## - one MultiMesh per simple shape for the rest, drawn as boxes with roofs.
 ## Buildings are grouped in CELL-sized squares; a square switches between detailed and simple as
-## the camera comes within DETAIL_RANGE of it. A city of 5,000 buildings is about forty draw calls.
+## the camera comes within DETAIL_RANGE of it, and loses its small parts past FULL_RANGE. A city of 5,000 buildings is about forty draw calls.
 
-const CELL := 128.0
+const CELL := 64.0
 const DETAIL_RANGE := 420.0  ## Camera distance (m) within which a square of buildings is detailed.
+## Within this distance buildings are drawn in full; beyond it, up to DETAIL_RANGE, without their
+## windows, doors and timbers (TownKit.mid), which over a city is most of the triangles.
+const FULL_RANGE := 100.0
 ## Detailed squares this close to the camera cast shadows. Shadows end 90 m from the camera, so the
 ## rest only cost time drawing into the shadow map (in a city, most of all the triangles drawn).
 const SHADOW_RANGE := 160.0
@@ -47,7 +50,7 @@ class Town:
 	var districts: Districts  ## Made with the plan on the worker thread.
 	var cells: Dictionary  ## Vector2i -> [Dictionary variant -> PackedFloat32Array, Array of far buffers, centre Vector3]
 	var detailed := {}  ## Cells drawn in detail now.
-	var detail_mm := {}  ## [variant, casts shadows] -> MultiMeshInstance3D.
+	var detail_mm := {}  ## [variant, casts shadows, plainer] -> MultiMeshInstance3D.
 	var far_mm: Array = []  ## Per far shape.
 	var last_cam := Vector3(INF, INF, INF)
 	var drawn := false
@@ -466,18 +469,18 @@ func _refresh(t: Town, focus: Vector3) -> void:
 		var c: Vector3 = t.cells[key][2]
 		var d := c.distance_to(local)
 		if d < DETAIL_RANGE:
-			want[key] = d < SHADOW_RANGE  # true: also casts shadows.
+			want[key] = [d < SHADOW_RANGE, d >= FULL_RANGE]  # Casts shadows, drawn plainer.
 	if t.drawn and want == t.detailed:
 		return
 	t.drawn = true
 	t.detailed = want
-	var detail := {}  ## [variant id, casts shadows] -> instance buffer.
+	var detail := {}  ## [variant id, casts shadows, plainer] -> instance buffer.
 	var far := [PackedFloat32Array(), PackedFloat32Array()]
 	for key in t.cells:
 		var cell: Array = t.cells[key]
 		if want.has(key):
 			for id in cell[0]:
-				var k := [id, want[key]]
+				var k := [id, want[key][0], want[key][1]]
 				if not detail.has(k):
 					detail[k] = PackedFloat32Array()
 				detail[k].append_array(cell[0][id])
@@ -492,7 +495,7 @@ func _refresh(t: Town, focus: Vector3) -> void:
 			t.detail_mm.erase(id)
 	for id in detail:
 		if not t.detail_mm.has(id):
-			var mmi := _new_mmi(TownKit.meshes[id[0]], id[1])
+			var mmi := _new_mmi(TownKit.mid[id[0]] if id[2] else TownKit.meshes[id[0]], id[1])
 			t.node.add_child(mmi)
 			t.detail_mm[id] = mmi
 		_fill(t.detail_mm[id].multimesh, detail[id])

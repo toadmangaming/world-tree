@@ -35,6 +35,10 @@ const BANNER_GOLD := Color(0.88, 0.76, 0.30)
 const BANNER_TRUNK := Color(0.42, 0.29, 0.17)
 const BANNER_BLACK := Color(0.11, 0.10, 0.10)
 const BANNER_RED := Color(0.60, 0.10, 0.09)
+const MID_PART := 1.7  ## Solid parts smaller than this (m, longest side) are left out of the mid meshes.
+const MID_THIN := 0.1  ## Parts thinner than this (windows, doors, timbers on walls) keep their faces only,
+const MID_SMALLEST := 0.4  ## unless they are shorter than this.
+const PART_WINDOW := 12  ## Triangles back to look for the rest of a part (a box is 10 to 12).
 const WALL_LENGTH := 10.0  ## A wall section's length before it is stretched to fit.
 
 static var meshes: Array[ArrayMesh] = []
@@ -46,6 +50,7 @@ static var far_size: Array[Vector3] = []  ## Width, wall height, depth of the fa
 static var far_color: Array[Color] = []
 static var by_kind := {}  ## Kind -> Array of variant ids.
 static var shapes: Array[ArrayMesh] = []  ## SHAPE_HOUSE, SHAPE_TOWER, as unit meshes.
+static var mid: Array[ArrayMesh] = []  ## Each variant without its small parts, for the middle distance.
 
 
 static func ready() -> bool:
@@ -86,6 +91,112 @@ static func build() -> void:
 	for i in 2:
 		_add_mesh(GRAVEYARD, graveyard(rng), SHAPE_TOWER, VillageBuilder.STONE)
 	shapes = [_house_shape(), _tower_shape()]
+	for m in meshes:
+		mid.append(simplified(m, MID_PART))
+
+
+## A copy of `mesh` without its small parts (windows, doors, timbers, chimneys). From a street away
+## they are a few pixels, yet in a city they are most of the triangles.
+static func simplified(mesh: ArrayMesh, max_part: float) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var a: Array = mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		if idx.is_empty():
+			idx.resize(verts.size())
+			for i in verts.size():
+				idx[i] = i
+		# Vertices at the same spot (faces are flat shaded, so corners repeat) are one point.
+		var point := PackedInt32Array()
+		point.resize(verts.size())
+		var at := {}
+		for i in verts.size():
+			var key := Vector3i((verts[i] * 1000.0).round())
+			if not at.has(key):
+				at[key] = at.size()
+			point[i] = at[key]
+		# Parts are built one after another, so a part's triangles are neighbours in the list. Join
+		# triangles that share a corner with one of the few before them; a post laid against a wall
+		# touches the wall's corner too, but was added long after it, so it stays its own part.
+		var tris := idx.size() / 3
+		var parent := PackedInt32Array()
+		parent.resize(tris)
+		for t in tris:
+			parent[t] = t
+			for u in range(maxi(t - PART_WINDOW, 0), t):
+				if _touch(point, idx, t, u):
+					var ru := _root(parent, u)
+					var rt := _root(parent, t)
+					if ru != rt:
+						parent[rt] = ru
+		var lo := {}
+		var hi := {}
+		for t in tris:
+			var r := _root(parent, t)
+			for j in 3:
+				var v := verts[idx[t * 3 + j]]
+				lo[r] = v if not lo.has(r) else (lo[r] as Vector3).min(v)
+				hi[r] = v if not hi.has(r) else (hi[r] as Vector3).max(v)
+		# Thin parts laid on walls (windows, doors, timbers) keep only their broad faces: the edges
+		# are a few centimetres wide. Small solid parts (chimneys, posts) go altogether.
+		var centre := Vector3.ZERO
+		for v in verts:
+			centre += v
+		centre /= maxf(verts.size(), 1.0)
+		var broadest := {}
+		for t in tris:
+			var r := _root(parent, t)
+			broadest[r] = maxf(broadest.get(r, 0.0), _area(verts, idx, t))
+		var keep := PackedInt32Array()
+		for t in tris:
+			var r := _root(parent, t)
+			var size: Vector3 = hi[r] - lo[r]
+			var longest := maxf(size.x, maxf(size.y, size.z))
+			var thinnest := minf(size.x, minf(size.y, size.z))
+			var ok := longest >= max_part and thinnest >= MID_THIN
+			if thinnest < MID_THIN and longest >= MID_SMALLEST:
+				ok = _area(verts, idx, t) >= float(broadest[r]) * 0.5 and _outward(verts, idx, t, centre)
+			if ok:
+				keep.append_array([idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]])
+		a[Mesh.ARRAY_INDEX] = keep
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	for m in mesh.get_meta_list():
+		out.set_meta(m, mesh.get_meta(m))
+	return out
+
+
+static func _area(verts: PackedVector3Array, idx: PackedInt32Array, t: int) -> float:
+	var a := verts[idx[t * 3]]
+	return (verts[idx[t * 3 + 1]] - a).cross(verts[idx[t * 3 + 2]] - a).length() * 0.5
+
+
+## Whether triangle t faces away from the building (its back face lies against a wall), or up.
+static func _outward(verts: PackedVector3Array, idx: PackedInt32Array, t: int, centre: Vector3) -> bool:
+	var a := verts[idx[t * 3]]
+	var b := verts[idx[t * 3 + 1]]
+	var c := verts[idx[t * 3 + 2]]
+	var n := (c - a).cross(b - a)  # Clockwise front faces.
+	if absf(n.normalized().y) > 0.7:
+		return n.y > 0.0
+	var out := (a + b + c) / 3.0 - centre
+	return n.x * out.x + n.z * out.z > 0.0
+
+
+static func _touch(point: PackedInt32Array, idx: PackedInt32Array, t: int, u: int) -> bool:
+	for i in 3:
+		var p := point[idx[t * 3 + i]]
+		for j in 3:
+			if p == point[idx[u * 3 + j]]:
+				return true
+	return false
+
+
+static func _root(parent: PackedInt32Array, i: int) -> int:
+	while parent[i] != i:
+		parent[i] = parent[parent[i]]
+		i = parent[i]
+	return i
 
 
 static func variants(kind: int) -> Array:
