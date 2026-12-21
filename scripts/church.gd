@@ -5,6 +5,8 @@ extends Node3D
 ## From then on:
 ##   - Cleansers walk out of the cathedral close to the roots inside the capital and burn them, one
 ##     patch after another, as long as roots keep coming into the city.
+##     They keep away from roots the tree's wardens stand guard over, and after a band of them is
+##     routed the close waits a while before sending more.
 ##   - Crusades of zealots with torches set out for the trunk itself, along the roads. Most of the
 ##     way is a journey of a couple of game days, unseen; the last stretch they march down the
 ##     valley road, then cross to the trunk and set it on fire.
@@ -26,6 +28,8 @@ const CHECK_EVERY := 2.0  ## Game seconds between looks for roots in the capital
 const CLEANSE_EVERY := 45.0  ## Game seconds between cleansing bands while roots are in the city.
 const CLEANSE_RADIUS := 9.0  ## Meters of root burned around each spot the cleansers reach.
 const CLEANSE_SIZE := 4
+const CLEANSE_SHY := 50.0  ## Cleansers keep away from roots with a band of wardens or a levy this close.
+const CLEANSE_SHAKEN := 135.0  ## Extra wait before the next cleansing after one is routed.
 const FIRST_CRUSADE := 160.0  ## Game seconds from the church rousing to the first crusade setting out.
 const CRUSADE_EVERY := 1100.0  ## Between crusades (about three and a half game days, so one sets out as the last arrives).
 const CRUSADE_SIZE := 6  ## Zealots in the first crusade; each one after brings two more, up to 14.
@@ -512,7 +516,12 @@ func _maybe_rout(b: Band) -> void:
 			_fall()
 		return
 	if b.size() > 0 and total / b.size() > ROUT:
-		_go_home(b, "The raiders broke and ran from %s!" % b.town["name"] if b.kind == "raid" else "The zealots broke and ran!")
+		if b.kind == "cleanse":
+			if b.state != "home":
+				_cleanse_clock = -CLEANSE_SHAKEN  # It takes the close a while to find more brave men.
+			_go_home(b, "The cleansers broke and ran back to the cathedral close.")
+		else:
+			_go_home(b, "The raiders broke and ran from %s!" % b.town["name"] if b.kind == "raid" else "The zealots broke and ran!")
 
 
 ## True if any root has reached the capital (checks only new roots, from the roots' grow log).
@@ -545,16 +554,28 @@ func _roots_in_city() -> bool:
 	return false
 
 
-## The root point in the capital nearest the cathedral, or INF if there is none.
+## The root point in the capital nearest the cathedral that no wardens stand near, or INF.
 func _city_root() -> Vector2:
 	var c: Vector2 = _capital["pos"]
 	var r: float = float(_capital["radius"])
 	var best := Vector2.INF
 	var best_d := INF
 	var pts: PackedVector3Array = _main.roots.points
+	var guards := PackedVector2Array()
+	if _main.wardens != null:
+		for wb in _main.wardens.bands:
+			if wb.state != "travel":
+				guards.append(Vector2(wb.pos.x, wb.pos.z))
 	for i in range(1, pts.size()):
 		var q := Vector2(pts[i].x, pts[i].z)
 		if q.distance_to(c) < r:
+			var guarded := false
+			for g in guards:
+				if g.distance_to(q) < CLEANSE_SHY:
+					guarded = true
+					break
+			if guarded:
+				continue
 			var d := q.distance_squared_to(_seat)
 			if d < best_d:
 				best_d = d
