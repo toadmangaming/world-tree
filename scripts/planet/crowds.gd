@@ -585,6 +585,8 @@ func describe(t: float, hour: float) -> Dictionary:
 	var town: Dictionary = _main.town_life.by_name(ctx["town"]) if _main != null and _main.town_life != null else {}
 	if not town.is_empty():
 		ctx["mood"] = TownLife.talk_mood(town)
+		if _main.wardens != null and _main.wardens.levy_of(String(town["s"]["id"])) >= 0:
+			ctx["levy"] = true  # Their own folk are out with the tree's wardens.
 	var on_road := ctx.has("to")
 	var person := {}
 	var districts := districts_of(ctx.get("id", "")) if not on_road else null

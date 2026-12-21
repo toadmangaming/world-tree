@@ -116,6 +116,13 @@ const LINES := {
 		"The archbishop's men came preaching again. We gave them bread and sent them home.",
 		"Since we swore, the wells are full and the barley stands up straight.",
 	],
+	"levy": [
+		"My brother went with the levy. He took his grandfather's spear and a cheese.",
+		"They go down into the roots and come up miles off. He says it smells of wet earth the whole way.",
+		"Half the young men are out with the levy. Who's going to get the hay in?",
+		"The tabards were sewn in the church hall. The priest pretended not to see.",
+		"If those zealots come here, our lads will be waiting for them.",
+	],
 	"taken": [
 		"Half the harvest goes to the roots now. Nobody voted for that.",
 		"Keep your head down and your voice low. The roots hear everything.",
@@ -211,6 +218,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "night"
 	if ctx.get("fallen", false) and rng.randf() < 0.35:
 		return "fallen"  # The cathedral fell to the tree's wardens.
+	if ctx.get("levy", false) and not ctx.has("to") and rng.randf() < 0.3:
+		return "levy"  # Their own folk are out fighting for the tree.
 	if ctx.get("crusade", false) and rng.randf() < 0.35:
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:

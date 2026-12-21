@@ -12,6 +12,13 @@ extends Node3D
 ##   - keeps a taken town afraid (it won't rise while guarded),
 ##   - keeps the church's preachers out of a sworn town.
 ## The tree can keep one band, plus one for each town that is its own, up to MAX_BANDS.
+##
+## Towns sworn to the tree also raise levies: a band of their own men and women with spears and
+## green tabards, mustered in the market each morning when the town has none out (TownLife asks).
+## Levies are ordered like wardens and the roots carry them too, but they're only people: they
+## scare zealots less and fall faster, they don't count against the cap, and they don't guard
+## towns. If a levy is cut down its town grieves and needs LEVY_DAYS to raise another; if the town
+## leaves the tree its levy goes home.
 
 signal message(text: String)
 
@@ -28,6 +35,10 @@ const LOSS_PER_ZEALOT := 0.025  ## Wardens lost per second for each zealot in ra
 const COST := Vector2(80.0, 40.0)  ## Energy, nutrients; times (1 + stage).
 const MIN_STAGE := 2  ## Sapling.
 const SPACING := 1.6
+const LEVY_FEAR := 0.015  ## Per second per levy man: less frightening than a warden.
+const LEVY_LOSS := 0.035  ## Levy lost per second for each zealot in range.
+const LEVY_MIN := 6
+const LEVY_MAX := 12
 
 ## One band.
 class Band:
@@ -39,6 +50,9 @@ class Band:
 	var cum := PackedFloat32Array()
 	var face := Vector2(0, 1)
 	var then := Vector3.INF  ## Where to go through the roots once they've walked to one.
+	var kind := "warden"  ## warden, or levy (raised by a sworn town).
+	var town := ""  ## A levy's town id.
+	var town_name := ""
 
 	func alive() -> int:
 		return ceili(count - 0.001)
@@ -49,6 +63,8 @@ var selected := -1
 var _main
 var _mesh: ArrayMesh
 var _views: Array = []
+var _levy_mesh: ArrayMesh
+var _lviews: Array = []
 var _glows: Array = []
 var _glow_mesh := SphereMesh.new()
 var _glow_mat := StandardMaterial3D.new()
@@ -59,6 +75,7 @@ var _clock := 0.0
 func setup(main) -> void:
 	_main = main
 	_mesh = _warden_mesh()
+	_levy_mesh = _levy_soldier_mesh()
 	_glow_mesh.radius = 0.9
 	_glow_mesh.height = 1.8
 	_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -82,6 +99,41 @@ func cap() -> int:
 	return mini(1 + r.x + r.y, MAX_BANDS)
 
 
+## Bands of wardens (levies don't count).
+func warden_count() -> int:
+	var n := 0
+	for b: Band in bands:
+		if b.kind == "warden":
+			n += 1
+	return n
+
+
+## Index of the levy raised by town `id`, or -1.
+func levy_of(id: String) -> int:
+	for i in bands.size():
+		if bands[i].kind == "levy" and bands[i].town == id:
+			return i
+	return -1
+
+
+## How many a town of `people` sends: 6 for a hamlet up to 12 for a big town.
+static func levy_size(people: int) -> int:
+	return clampi(roundi(2.0 + 2.5 * log(maxf(float(people), 1.0)) / log(10.0)), LEVY_MIN, LEVY_MAX)
+
+
+## Musters a levy for the town with settlement dictionary `s`, in its middle. Returns its size.
+func muster(s: Dictionary) -> int:
+	var b := Band.new()
+	b.kind = "levy"
+	b.town = s["id"]
+	b.town_name = s["name"]
+	b.count = float(levy_size(int(s["people"])))
+	var c: Vector2 = s["pos"]
+	b.pos = _ground(c + Vector2(4.0, 3.0))
+	bands.append(b)
+	return b.alive()
+
+
 func cost() -> Vector2:
 	return COST * (1.0 + _main.tree.stage)
 
@@ -91,7 +143,7 @@ func grow() -> String:
 	var tree: TreeState = _main.tree
 	if tree.stage < MIN_STAGE:
 		return "You must be a %s before you can grow wardens" % TreeState.STAGES[MIN_STAGE]["name"]
-	if bands.size() >= cap():
+	if warden_count() >= cap():
 		return "You can keep %d %s. Win towns over or take them to keep more" % [cap(), "band" if cap() == 1 else "bands"]
 	var c := cost()
 	if tree.energy < c.x or tree.nutrients < c.y:
@@ -211,16 +263,19 @@ func sim_step(delta: float) -> void:
 					var p := Vector2(b.pos.x, b.pos.z) + b.face * step
 					b.pos = _ground(p)
 		if b.state != "travel" and church != null:
-			var n := church.frighten_at(b.pos, FIGHT_RANGE, FEAR_PER_WARDEN * b.count * delta)
+			var levy := b.kind == "levy"
+			var n := church.frighten_at(b.pos, FIGHT_RANGE, (LEVY_FEAR if levy else FEAR_PER_WARDEN) * b.count * delta)
 			if n > 0:
-				b.count -= LOSS_PER_ZEALOT * n * delta
+				b.count -= (LEVY_LOSS if levy else LOSS_PER_ZEALOT) * n * delta
 				if b.count <= 0.0:
-					bands.remove_at(i)
-					if selected == i:
-						selected = -1
-					elif selected > i:
-						selected -= 1
-					message.emit("A band of your wardens has been burned to ash.")
+					_remove(i)
+					if levy:
+						var wait := 0.0
+						if _main.town_life != null:
+							wait = _main.town_life.levy_lost(b.town)
+						message.emit("The levy of %s has been cut down. The town mourns them and can't raise another for %d days." % [b.town_name, roundi(wait)])
+					else:
+						message.emit("A band of your wardens has been burned to ash.")
 					continue
 			if b.state == "up":  # Press on at the nearest who still stand.
 				var z := church.nearest_zealot(b.pos, CHASE_RANGE, true)
@@ -231,6 +286,28 @@ func sim_step(delta: float) -> void:
 	if _clock >= 1.0:
 		_clock = 0.0
 		_guard()
+		_send_home()
+
+
+func _remove(i: int) -> void:
+	bands.remove_at(i)
+	if selected == i:
+		selected = -1
+	elif selected > i:
+		selected -= 1
+
+
+## Levies of towns that are no longer sworn to the tree go home.
+func _send_home() -> void:
+	var life: TownLife = _main.town_life
+	if life == null:
+		return
+	var rules := life.rules()
+	for i in range(bands.size() - 1, -1, -1):
+		var b: Band = bands[i]
+		if b.kind == "levy" and rules.get(b.town, "") != "sworn":
+			_remove(i)
+			message.emit("%s has left you, and its levy throws down its spears and goes home." % b.town_name)
 
 
 ## Tells TownLife which towns have a band standing in them.
@@ -240,7 +317,7 @@ func _guard() -> void:
 		return
 	var g := {}
 	for b: Band in bands:
-		if b.state == "travel":
+		if b.state == "travel" or b.kind != "warden":  # Levies are only townsfolk: nobody's cowed.
 			continue
 		var id := life.town_inside(b.pos.x, b.pos.z)
 		if id != "":
@@ -252,6 +329,7 @@ func _process(_delta: float) -> void:
 	if _main == null:
 		return
 	var used := 0
+	var lused := 0
 	var glows := 0
 	var t := Time.get_ticks_msec() * 0.001
 	for bi in bands.size():
@@ -271,14 +349,21 @@ func _process(_delta: float) -> void:
 			var row := k / 3
 			var col := k % 3 - 1
 			var off := side * col * SPACING - b.face * row * SPACING
-			var v := _view(used)
-			used += 1
+			var v: MeshInstance3D
+			if b.kind == "levy":
+				v = _view(lused, _lviews, _levy_mesh)
+				lused += 1
+			else:
+				v = _view(used, _views, _mesh)
+				used += 1
 			v.visible = true
 			v.position = _ground(Vector2(b.pos.x, b.pos.z) + off)
 			v.position.y += absf(sin(t * 6.0 + k)) * (0.08 if b.state == "walk" else 0.0)
 			v.rotation.y = atan2(b.face.x, b.face.y)
 	for k in range(used, _views.size()):
 		_views[k].visible = false
+	for k in range(lused, _lviews.size()):
+		_lviews[k].visible = false
 	for k in range(glows, _glows.size()):
 		_glows[k].visible = false
 	_ring.visible = selected >= 0 and selected < bands.size() and bands[selected].state != "travel"
@@ -288,14 +373,14 @@ func _process(_delta: float) -> void:
 		_ring.position = _ground(mid) + Vector3(0, 0.45, 0)
 
 
-func _view(i: int) -> MeshInstance3D:
-	while _views.size() <= i:
+func _view(i: int, pool: Array, mesh: ArrayMesh) -> MeshInstance3D:
+	while pool.size() <= i:
 		var v := MeshInstance3D.new()
-		v.mesh = _mesh
+		v.mesh = mesh
 		v.material_override = VillagerView.shared_material()
 		add_child(v)
-		_views.append(v)
-	return _views[i]
+		pool.append(v)
+	return pool[i]
 
 
 func _glow(i: int) -> MeshInstance3D:
@@ -327,6 +412,32 @@ static func _warden_mesh() -> ArrayMesh:
 	return kit.commit()
 
 
+## A levy man, about 1.75 m: green tabard with the tree in gold, leather cap, spear and round shield.
+static func _levy_soldier_mesh() -> ArrayMesh:
+	var kit := MeshKit.new()
+	var skin := Color(0.80, 0.62, 0.48)
+	var hose := Color(0.33, 0.27, 0.20)
+	var green := TownKit.BANNER_GREEN
+	var gold := TownKit.BANNER_GOLD
+	var leather := Color(0.42, 0.29, 0.17)
+	var wood := Color(0.50, 0.36, 0.22)
+	for x: float in [-0.12, 0.12]:
+		kit.box(Vector3(x, 0.4, 0), Vector3(0.14, 0.8, 0.16), hose)
+	kit.box(Vector3(0, 1.08, 0), Vector3(0.46, 0.62, 0.28), green)
+	kit.box(Vector3(0, 1.12, 0.145), Vector3(0.1, 0.3, 0.02), gold)  # The tree on the tabard.
+	kit.box(Vector3(0, 0.79, 0), Vector3(0.48, 0.06, 0.3), leather)  # Belt.
+	kit.box(Vector3(0, 1.52, 0), Vector3(0.24, 0.26, 0.24), skin)
+	kit.box(Vector3(0, 1.68, 0), Vector3(0.28, 0.1, 0.28), leather)  # Cap.
+	for x: float in [-0.3, 0.3]:
+		kit.box(Vector3(x, 1.1, 0.03), Vector3(0.12, 0.55, 0.13), green)
+	kit.box(Vector3(0.34, 1.25, 0.12), Vector3(0.05, 2.1, 0.05), wood)  # Spear.
+	kit.pyramid(Vector3(0.34, 0, 0.12), Vector2(0.09, 0.05), 2.3, 0.22, Color(0.7, 0.72, 0.74))
+	kit.box(Vector3(-0.36, 1.1, 0.1), Vector3(0.06, 0.6, 0.5), wood)  # Shield on the left arm.
+	kit.box(Vector3(-0.375, 1.1, 0.1), Vector3(0.03, 0.52, 0.42), green)
+	kit.box(Vector3(-0.395, 1.1, 0.1), Vector3(0.02, 0.36, 0.1), gold)
+	return kit.commit()
+
+
 func _ground(p: Vector2) -> Vector3:
 	return Vector3(p.x, _main.terrain.height_at(p.x, p.y), p.y)
 
@@ -355,7 +466,12 @@ func to_dict() -> Array:
 		var p := b.pos
 		if b.state != "up" and not b.path.is_empty():
 			p = b.path[b.path.size() - 1]  # Saved where they were going.
-		out.append({"count": b.count, "pos": [p.x, p.z]})
+		var e := {"count": b.count, "pos": [p.x, p.z]}
+		if b.kind == "levy":
+			e["kind"] = "levy"
+			e["town"] = b.town
+			e["town_name"] = b.town_name
+		out.append(e)
 	return out
 
 
@@ -365,6 +481,9 @@ func from_dict(d: Array) -> void:
 	for e: Dictionary in d:
 		var b := Band.new()
 		b.count = float(e.get("count", SIZE))
+		b.kind = String(e.get("kind", "warden"))
+		b.town = String(e.get("town", ""))
+		b.town_name = String(e.get("town_name", ""))
 		var p: Array = e.get("pos", [0.0, 0.0])
 		b.pos = _ground(Vector2(float(p[0]), float(p[1])))
 		bands.append(b)

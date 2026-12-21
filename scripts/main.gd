@@ -685,7 +685,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			village.selected = -1
 			crowds.deselect()
 			var wb: Wardens.Band = wardens.bands[wardens.selected]
-			hud.add_message("Wardens (%d). Right-click near your roots to send them." % wb.alive())
+			if wb.kind == "levy":
+				hud.add_message("The levy of %s (%d). Right-click near your roots to send them." % [wb.town_name, wb.alive()])
+			else:
+				hud.add_message("Wardens (%d). Right-click near your roots to send them." % wb.alive())
 		elif p != null:
 			village.selected = village.pick(p, 1.0 + rig.distance * 0.03)
 			crowds.deselect()
@@ -698,8 +701,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if wardens.selected >= 0:
 			var drawn = rig.ground_under(event.position)
 			if drawn != null:
+				var levy: bool = wardens.bands[wardens.selected].kind == "levy"
 				var why := wardens.order(FloatingOrigin.to_world(drawn))
-				hud.add_message(why if why != "" else "Your wardens sink into the roots.")
+				hud.add_message(why if why != "" else ("The roots open and take your levy down." if levy else "Your wardens sink into the roots."))
 
 
 ## Tree powers. Returns true if the power was used.

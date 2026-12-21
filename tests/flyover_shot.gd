@@ -96,6 +96,8 @@ func _process(_delta: float) -> bool:
 			var info: Dictionary = _main.crowds.describe(_main.sim_time + 40.0, _main.hour())
 			print("listening to: %s (seed %d, t %.0f, hour %.1f)" % [info, _main.crowds.selected, _main.sim_time + 40.0, _main.hour()])
 			_main.hud.show_stranger(info)
+		if shot[0].begins_with("banner_"):
+			_main.hud.show_banner("")  # The start banner would cover the flag.
 		if shot.size() > 3:  # A time of day for this shot.
 			_main.sim_time = shot[3]
 			_main._process(0.016)
@@ -149,7 +151,7 @@ func _mood_shots() -> Array:
 	var sq: Array = TownPlan.make(town, _main.terrain.heights).squares
 	# The pole stands to one side of the green (TownStreamer._raise_banners); aim at its cloth.
 	var flag := p if sq.is_empty() else p + Vector3(sq[0][0].x + float(sq[0][1]) * 0.55 + 4.0, 0, sq[0][0].y)
-	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0], ["banner_close", flag, 40.0], ["banner_town", flag, 160.0]]
+	return [["listen_town_mood", p + Vector3(10, 0, 10), 45.0], ["banner_close", flag + Vector3(0, 0, -10), 50.0], ["banner_town", flag, 160.0]]
 
 
 ## Root wardens: one band standing by the trunk facing a few zealots, one running through the roots.
@@ -177,13 +179,17 @@ func _warden_shots() -> Array:
 	a.face = Vector2(1, 0)
 	var b: Wardens.Band = w.bands[1]
 	w.send(b, Vector3(390, 0, 0))
+	w.muster({"id": "test", "name": "Test", "people": 900, "pos": Vector2(20, 2)})  # A levy beside them.
+	var lv: Wardens.Band = w.bands[2]
+	lv.face = Vector2(1, 0)
 	for i in 30:
 		w.sim_step(0.1)
 	w.selected = 0
 	_main.town_life.towns.erase("test")
 	_main.perception.add_circle(Vector3(200, 0, 0), 600.0)
 	var noon: float = _main.DAY_LENGTH * 0.2
-	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon]]
+	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon],
+		["levy_up", lv.pos, 12.0, noon]]
 
 
 ## Three bands of wardens fighting the templars in the cathedral close; with "fallen", after.

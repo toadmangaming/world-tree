@@ -46,6 +46,9 @@ const GUARD_FEAR := 0.12  ## Per day: fear a band of wardens standing in a taken
 const PREACH := 0.04  ## Per day: how far the church's preachers pull a sworn town's faith back up.
 const TITHE := 2.5  ## A sworn town's tithe, in offerings of a fond town its size.
 const TRIBUTE := 2.0  ## A taken town's tribute, likewise.
+const LEVY_LOVE := 0.6  ## A sworn town this fond, and fed, musters a levy each morning it has none out.
+const LEVY_FOOD := 0.3
+const LEVY_DAYS := 2.0  ## Days a town grieves a levy cut down before it raises another.
 const REVOLT_BURN := 150.0  ## Meters round the town's centre whose roots the rebels burn (at most its radius).
 
 var towns := {}  ## Settlement id -> record (Dictionary, see _new_record).
@@ -232,6 +235,8 @@ func _new_day() -> void:
 			givers.append(t["s"]["name"])
 		if t["rule"] != "sworn" and t["fear"] >= CALL_FEAR and t["faith"] >= CALL_FAITH:
 			backers.append(t["s"]["name"])
+		if t["rule"] == "sworn":
+			_maybe_muster(id, t)
 	if not givers.is_empty():
 		tree.water = minf(tree.water + got.x, tree.water_cap())
 		tree.nutrients = minf(tree.nutrients + got.y, tree.nutrient_cap())
@@ -242,6 +247,28 @@ func _new_day() -> void:
 		church.recruits = mini(church.recruits + backers.size(), 6)
 		church.next_crusade = maxf(church.next_crusade - 60.0 * backers.size(), _main.sim_time)
 		message.emit("%s %s men and money to the church's crusade." % [_names(backers), "sends" if backers.size() == 1 else "send"])
+
+
+## A fond, fed sworn town with no levy out (and not still mourning one) raises a new one.
+func _maybe_muster(id: String, t: Dictionary) -> void:
+	var wardens: Wardens = _main.wardens
+	if wardens == null or wardens.levy_of(id) >= 0:
+		return
+	if t["love"] < LEVY_LOVE or t["food"] < LEVY_FOOD or _main.sim_time < float(t["levy_at"]):
+		return
+	var n := wardens.muster(t["s"])
+	message.emit("%s musters a levy of %d for you in its market. Click them to send them through your roots." % [t["s"]["name"], n])
+
+
+## A town's levy was cut down: it grieves, and can't raise another for a while. Returns the days.
+func levy_lost(id: String) -> float:
+	if not towns.has(id):
+		return LEVY_DAYS
+	var t: Dictionary = towns[id]
+	t["love"] = maxf(float(t["love"]) - 0.1, 0.0)
+	t["fear"] = minf(float(t["fear"]) + 0.05, 1.0)
+	t["levy_at"] = _main.sim_time + LEVY_DAYS * float(_main.DAY_LENGTH)
+	return LEVY_DAYS
 
 
 static func _names(list: PackedStringArray) -> String:
@@ -331,7 +358,7 @@ func _new_record(s: Dictionary) -> Dictionary:
 	var base := 0.8 if s.get("capital", false) else 0.55
 	return {"s": s, "love": 0.2, "fear": 0.1, "faith": base, "faith_base": base, "food": FOOD_REST,
 		"roots": 0.0, "fields": 0.0, "offerings": 0, "met": _main.sim_time, "cells": {},
-		"rule": "", "sway": 0.0, "grip": 0.0, "since": 0.0}
+		"rule": "", "sway": 0.0, "grip": 0.0, "since": 0.0, "levy_at": 0.0}
 
 
 ## Meters of root in the town's land: x all of it, y only inside the town's own fields.
@@ -457,7 +484,7 @@ func to_dict() -> Dictionary:
 		var p: Vector2 = t["s"]["pos"]
 		out[id] = {"pos": [p.x, p.y], "love": t["love"], "fear": t["fear"], "faith": t["faith"], "food": t["food"],
 			"offerings": t["offerings"], "met": t["met"], "rule": t["rule"], "sway": t["sway"], "grip": t["grip"],
-			"faith_base": t["faith_base"], "since": t["since"]}
+			"faith_base": t["faith_base"], "since": t["since"], "levy_at": t["levy_at"]}
 	return out
 
 
@@ -472,7 +499,7 @@ func from_dict(d: Dictionary) -> void:
 		if s.is_empty():
 			continue
 		var t := _new_record(s)
-		for k in ["love", "fear", "faith", "food", "met", "sway", "grip", "faith_base", "since"]:
+		for k in ["love", "fear", "faith", "food", "met", "sway", "grip", "faith_base", "since", "levy_at"]:
 			t[k] = float(e.get(k, t[k]))
 		t["offerings"] = int(e.get("offerings", 0))
 		t["rule"] = String(e.get("rule", ""))
