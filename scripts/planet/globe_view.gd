@@ -424,7 +424,9 @@ static func build_faces(heights: WorldHeight, n: int) -> Array:
 				var a := 2.0 * i / n - 1.0
 				var b := 2.0 * j / n - 1.0
 				var dir := _cube_to_sphere(nrm + u * a + v * b)
-				var h := heights.continent_height(dir)
+				# Plus the ground's ridged hills on average (open_height adds (noise + 0.35) * 55 m),
+				# so the globe's coasts match where towns really stand.
+				var h := heights.continent_height(dir) + 0.35 * 55.0
 				var k := j * (n + 1) + i
 				# Climate without its small-scale noise: sampled ~80 km apart it would only speckle.
 				cls[k] = heights.climate_of(dir, 0.0, 0.0, maxf(h, wl))
