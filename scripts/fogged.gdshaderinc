@@ -13,6 +13,14 @@ uniform float depth_pull = 0.0;  // Overlay variant only: share of the camera di
 
 varying vec3 world_pos;
 
+#ifdef RIVER_BANKS
+// Colours are sRGB like vertex colours. UV.x: metres from the river's edge (negative in the water), UV.y: state (flowing, ice, dry bed).
+// The distance blends smoothly between vertices, so the bank is a clean line, not a 2 m staircase.
+uniform vec3 river_flow = vec3(0.17, 0.34, 0.47);
+uniform vec3 river_ice = vec3(0.80, 0.87, 0.93);
+uniform vec3 river_dry = vec3(0.52, 0.43, 0.31);
+#endif
+
 // The fog map is a window around the camera; outside it nothing is perceived.
 float seen_at(vec2 xz) {
 	vec2 uv = (xz - map_origin) / map_size;
@@ -35,6 +43,16 @@ void fragment() {
 	float seen = seen_at(world_pos.xz);
 	// Vertex and instance colours are authored in sRGB, like the standard material treats them.
 	vec3 vc = COLOR.rgb;
+#ifdef RIVER_BANKS
+	float edge = UV.x;
+	float aa = max(fwidth(edge), 0.04) * 0.75;
+	float water = 1.0 - smoothstep(-aa, aa, edge);
+	float state = UV.y;
+	vec3 rc = state < 0.5 ? river_flow : (state < 1.5 ? river_ice : river_dry);
+	// Damp, darker soil along a flowing river's edge.
+	float damp = (1.0 - smoothstep(0.0, 1.8, edge)) * step(state, 0.5) * 0.22;
+	vc = mix(vc * (1.0 - damp), rc, water);
+#endif
 	vc = mix(vc / 12.92, pow((vc + 0.055) / 1.055, vec3(2.4)), step(0.04045, vc));
 	vec3 c = vc * tint.rgb;
 	// Blight (Death Tree rot or Spore Mother fungus): life drains toward the blight colour.

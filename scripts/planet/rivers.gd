@@ -173,6 +173,17 @@ func apply(r: PackedFloat32Array, k: int, h: float, detail: float) -> Vector3:
 	return Vector3(_carved(info, h), 1.0 - smoothstep(half - edge, half + edge, d), info.w)
 
 
+## Like apply(), for the ground shader: (carved height, metres from the channel's edge (negative
+## in the water), state, half width). Half width is 0 where no river is near.
+func bank(r: PackedFloat32Array, k: int, h: float) -> Vector4:
+	var d := r[k * 4]
+	if d == INF:
+		return Vector4(h, 0.0, 0.0, 0.0)
+	var info := Vector4(d, r[k * 4 + 1], r[k * 4 + 2], r[k * 4 + 3])
+	var half := info.z * 0.5
+	return Vector4(_carved(info, h), clampf(d - half, -40.0, 40.0), info.w, maxf(half, 0.01))
+
+
 ## Ground height and river surface at (x, z) from pieces already gathered with pieces_in:
 ## (carved height, river surface 0..1, state). Same result as carve() and surface_at().
 func sample(p: PackedFloat32Array, x: float, z: float, h: float, detail: float) -> Vector3:

@@ -12,8 +12,8 @@ const WATER_SHADER := preload("res://scripts/water.gdshader")
 
 const BASE_SIZE := 64.0  ## Meters across the smallest chunk.
 const QUADS := 32  ## Quads along each chunk side (2 m apart in the smallest chunks).
-## River surface colours by state: flowing water, ice, dried-out bed.
-const RIVER_COLORS := [Color(0.17, 0.34, 0.47), Color(0.80, 0.87, 0.93), Color(0.52, 0.43, 0.31)]
+## River colours by state (flowing water, ice, dried-out bed) live in fogged.gdshaderinc.
+const BANK_FAR := 40.0  ## Bank distance (m) stored where no river is near.
 const CLIMATE_EVERY := 4  ## Vertices between climate lookups when building a chunk.
 const LEVELS := 12  ## Chunk sizes from 64 m up to 131 km.
 const SPLIT := 1.6  ## Split a chunk while the camera is closer than 0.8 chunk widths to it.
@@ -50,7 +50,7 @@ func setup(p_world_size: float, world_seed: int, soil_texture: Texture2D) -> voi
 	world_size = p_world_size
 	heights.setup(world_seed)
 	water_level = heights.water_level
-	_surface_material = FogShading.make()
+	_surface_material = FogShading.make(Color.WHITE, 0.95, false, FogShading.GROUND_SHADER)
 	_root_material.shader = ROOT_VIEW_SHADER
 	_root_material.set_shader_parameter("fog_map", FogShading.fog_texture)
 	_root_material.set_shader_parameter("soil_map", soil_texture)
@@ -285,22 +285,24 @@ func build_arrays(key: Vector3i) -> Array:
 	var near := PackedFloat32Array()
 	if not pieces.is_empty():
 		near = heights.rivers.rasterize(pieces, ox - step, oz - step, step, g, step)
-	var surface := PackedVector2Array()
+	var surface := PackedVector3Array()  # (metres from the edge, state, half width; 0 = no river)
 	surface.resize(g * g)
 	for zi in g:
 		for xi in g:
 			var k := zi * g + xi
 			var hv := heights.land_height(ox + (xi - 1) * step, oz + (zi - 1) * step)
 			if not near.is_empty():
-				var r := heights.rivers.apply(near, k, hv, step)
+				var r := heights.rivers.bank(near, k, hv)
 				hv = r.x
-				surface[k] = Vector2(r.y, r.z)
+				surface[k] = Vector3(r.y, r.z, r.w)
 			hs[k] = hv
 	var skirt := 1.5 + size * 0.02
 	var count := n * n + 4 * n
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var banks := PackedVector2Array()  # (metres from the river's edge, state) for the ground shader.
+	banks.resize(count)
 	verts.resize(count)
 	normals.resize(count)
 	colors.resize(count)
@@ -331,10 +333,11 @@ func build_arrays(key: Vector3i) -> Array:
 			var cl := c0.lerp(c1, fz)
 			cl.x -= WorldHeight.LAPSE * maxf(h, 0.0)
 			var col := heights.color_at(ox + xi * step, oz + zi * step, h, normal.y, cl)
-			var river := surface[gi]
-			if river.x > 0.0:
-				col = col.lerp(RIVER_COLORS[int(river.y)], river.x)
 			colors[i] = col
+			var river := surface[gi]
+			# Coarse chunks keep a river at least a little wider than their vertex spacing, so a
+			# thin river can't slip between two vertices and vanish.
+			banks[i] = Vector2(river.x - maxf(0.0, step * 0.6 - river.z), river.y) if river.z > 0.0 else Vector2(BANK_FAR, 0.0)
 	# Skirts: a strip hanging down from each edge hides cracks between chunks of different detail.
 	var edges := _edge_indices(n)
 	var indices := PackedInt32Array()
@@ -361,6 +364,7 @@ func build_arrays(key: Vector3i) -> Array:
 			verts[base + j] = verts[src] - Vector3(0, skirt, 0)
 			normals[base + j] = normals[src]
 			colors[base + j] = colors[src]
+			banks[base + j] = banks[src]
 		for j in QUADS:
 			var a: int = edge[j]
 			var b: int = edge[j + 1]
@@ -374,6 +378,7 @@ func build_arrays(key: Vector3i) -> Array:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = banks
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays
 
