@@ -92,6 +92,7 @@ var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
 var town_life: TownLife  ## How the generated towns feel about the tree.
 var wardens: Wardens  ## The tree's bands of root wardens.
+var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
 var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
 
 
@@ -203,6 +204,9 @@ func _ready() -> void:
 	add_child(hud)
 	hud.speed_chosen.connect(set_speed)
 	hud.show_speed(speed)
+	globe = GlobeView.new()
+	add_child(globe)
+	globe.setup(self)
 	skill_panel = SkillPanel.new()
 	hud.add_child(skill_panel)
 	skill_panel.setup(tree.skills)

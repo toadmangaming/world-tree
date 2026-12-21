@@ -25,6 +25,7 @@ var distance := 9.0
 var bounds := 80.0
 var max_distance := MAX_DISTANCE  ## Grows with the tree's stage (TreeState.STAGE_VIEW).
 var height_at: Callable
+var frozen := false  ## The planet view is open: keys and mouse leave the ground camera alone.
 
 var _distance_goal := 9.0
 var _attributes := CameraAttributesPractical.new()
@@ -45,6 +46,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if frozen:
+		return
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 		move.y -= 1
@@ -65,6 +68,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if frozen:
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_distance_goal = clampf(_distance_goal * 0.88, MIN_DISTANCE, max_distance)
@@ -76,6 +81,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			yaw -= event.relative.x * 0.005
 			pitch = clampf(pitch - event.relative.y * 0.004, deg_to_rad(-85.0), deg_to_rad(-25.0))
+
+
+## Zoomed out as far as the tree's stage allows (scrolling out further opens the planet view).
+func at_max_zoom() -> bool:
+	return _distance_goal >= max_distance * 0.999 and distance >= max_distance * 0.9
 
 
 func set_depth_of_field(enabled: bool) -> void:

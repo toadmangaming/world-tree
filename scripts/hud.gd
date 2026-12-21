@@ -125,7 +125,7 @@ func _ready() -> void:
 
 	_help.text = "You only see and hear near your roots.   Tab  root view: drag from a root to grow it, O offshoot   Click a person to listen in (F follow)   K skill tree\n" \
 		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     8 Wardens (click a band, right-click to send it)\n" \
-		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   F3 graphics   Ctrl+S save   Ctrl+L load"
+		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   M planet   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -296,6 +296,11 @@ func add_message(text: String) -> void:
 	_log_lines.append([text, 8.0])
 	if _log_lines.size() > 5:
 		_log_lines.pop_front()
+
+
+## The planet view is open: hide the ground's key hints (it shows its own).
+func set_globe(open: bool) -> void:
+	_help.visible = not open
 
 
 func show_banner(text: String) -> void:
