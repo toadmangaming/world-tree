@@ -21,9 +21,10 @@ const TRAVEL := 50.0  ## m/s through the roots.
 const WALK := 3.0  ## m/s on the ground.
 const SURFACE_REACH := 60.0  ## They come up only this close to a root.
 const FIGHT_RANGE := 18.0
-const CHASE_RANGE := 70.0  ## An idle band goes after zealots this close.
+const CHASE_RANGE := 70.0
+const PRESS := 4.0  ## In a fight, they close to within this of the nearest zealot still standing.  ## An idle band goes after zealots this close.
 const FEAR_PER_WARDEN := 0.025  ## Per second, to each zealot in range.
-const LOSS_PER_ZEALOT := 0.04  ## Wardens lost per second for each zealot in range.
+const LOSS_PER_ZEALOT := 0.025  ## Wardens lost per second for each zealot in range.
 const COST := Vector2(80.0, 40.0)  ## Energy, nutrients; times (1 + stage).
 const MIN_STAGE := 2  ## Sapling.
 const SPACING := 1.6
@@ -221,9 +222,9 @@ func sim_step(delta: float) -> void:
 						selected -= 1
 					message.emit("A band of your wardens has been burned to ash.")
 					continue
-			elif b.state == "up":
-				var z := church.nearest_zealot(b.pos, CHASE_RANGE)
-				if z != Vector3.INF:
+			if b.state == "up":  # Press on at the nearest who still stand.
+				var z := church.nearest_zealot(b.pos, CHASE_RANGE, true)
+				if z != Vector3.INF and WorldLayout.flat_distance(z, b.pos) > PRESS:
 					b.state = "walk"
 					b.path = PackedVector3Array([z])
 	_clock += delta

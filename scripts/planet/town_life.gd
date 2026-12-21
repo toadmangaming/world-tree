@@ -171,6 +171,17 @@ func _free(t: Dictionary) -> void:
 	preached.erase(t["s"]["id"])
 
 
+## The cathedral has fallen to the tree: the church's hold weakens everywhere, and the capital
+## is badly frightened.
+func seat_fell() -> void:
+	for id in towns:
+		var t: Dictionary = towns[id]
+		t["faith_base"] = maxf(float(t["faith_base"]) - 0.3, 0.05)
+		t["faith"] = maxf(float(t["faith"]) - 0.2, 0.0)
+		if t["s"].get("capital", false):
+			t["fear"] = minf(float(t["fear"]) + 0.4, 1.0)
+
+
 ## The towns that are the tree's: {id: "sworn" or "taken"}.
 func rules() -> Dictionary:
 	var out := {}

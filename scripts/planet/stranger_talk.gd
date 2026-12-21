@@ -102,6 +102,13 @@ const LINES := {
 		"I saw a rat as big as a cat. Bigger. As big as a dog!",
 		"When I'm grown I'll be a knight and never wash.",
 	],
+	"fallen": [
+		"Wooden men in the cathedral close. They don't eat, they don't sleep, they just stand there.",
+		"The archbishop ran off in his nightshirt, they say. Took the gold plate with him.",
+		"No more crusades, then. My boy can come home and dig the turnips.",
+		"There's a green flag over the cathedral now. My mother won't look at it.",
+		"Bells haven't rung since the close fell. It's too quiet at night.",
+	],
 	"sworn": [
 		"We swore to the tree at the market cross. The priest wouldn't come out of the church.",
 		"There's a root up through the floor of the tithe barn now. We leave the best sheaf beside it.",
@@ -202,6 +209,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "child"
 	if hour < 6.0 or hour > 21.0:
 		return "night"
+	if ctx.get("fallen", false) and rng.randf() < 0.35:
+		return "fallen"  # The cathedral fell to the tree's wardens.
 	if ctx.get("crusade", false) and rng.randf() < 0.35:
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:

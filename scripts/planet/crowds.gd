@@ -578,7 +578,9 @@ func describe(t: float, hour: float) -> Dictionary:
 	if selected < 0:
 		return {}
 	var ctx := selected_ctx.duplicate()
-	if _main != null and _main.church != null and _main.church.active:
+	if _main != null and _main.church != null and _main.church.fallen:
+		ctx["fallen"] = true
+	elif _main != null and _main.church != null and _main.church.active:
 		ctx["crusade"] = true
 	var town: Dictionary = _main.town_life.by_name(ctx["town"]) if _main != null and _main.town_life != null else {}
 	if not town.is_empty():

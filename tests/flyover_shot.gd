@@ -53,6 +53,8 @@ func _process(_delta: float) -> bool:
 			_shots = _mood_shots()
 		if "wardens" in OS.get_cmdline_user_args():
 			_shots = _warden_shots()
+		if "storm" in OS.get_cmdline_user_args():
+			_shots = _storm_shots()
 		if "far" in OS.get_cmdline_user_args():
 			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
@@ -182,6 +184,45 @@ func _warden_shots() -> Array:
 	_main.perception.add_circle(Vector3(200, 0, 0), 600.0)
 	var noon: float = _main.DAY_LENGTH * 0.2
 	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon]]
+
+
+## Three bands of wardens fighting the templars in the cathedral close; with "fallen", after.
+func _storm_shots() -> Array:
+	var church: Church = _main.church
+	var w: Wardens = _main.wardens
+	w.process_mode = Node.PROCESS_MODE_ALWAYS
+	church.process_mode = Node.PROCESS_MODE_ALWAYS
+	church.active = true
+	church.next_crusade = 1e9
+	church.sim_step(0.1)
+	var guard: Church.Band = null
+	for b: Church.Band in church.bands:
+		if b.kind == "guard":
+			guard = b
+	var mid := Vector3.ZERO
+	for p in church.zealot_positions(guard):
+		mid += p / guard.size()
+	var f: Vector2 = church._close["front"]
+	w.bands.clear()
+	for k in 3:
+		var b := Wardens.Band.new()
+		var at := Vector2(mid.x, mid.z) + f * 26.0 + Vector2(f.y, -f.x) * (-14.0 + k * 14.0)
+		b.pos = w._ground(at)
+		b.face = -f
+		w.bands.append(b)
+	for i in 50:
+		church.sim_step(0.1)
+		w.sim_step(0.1)
+	_main.perception.add_circle(mid, 400.0)
+	var noon: float = _main.DAY_LENGTH * 0.2
+	if "fallen" in OS.get_cmdline_user_args():
+		for b: Wardens.Band in w.bands:
+			b.count = 6.0
+		while not church.fallen:
+			church.sim_step(0.1)
+			w.sim_step(0.1)
+		return [["storm_fallen", mid + Vector3(f.x, 0, f.y) * 10.0, 140.0, noon]]
+	return [["storm_fight", mid + Vector3(f.x, 0, f.y) * 12.0, 55.0, noon]]
 
 
 ## A grown tree with one crusade burning its trunk and another coming down the valley road.

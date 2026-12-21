@@ -36,6 +36,7 @@ var _done: Array = []  ## Finished jobs waiting for the main thread: [id, settle
 var _mutex := Mutex.new()
 var _last_scan := Vector3(INF, INF, INF)
 var _ground_material: ShaderMaterial
+var seat_fallen := false  ## The tree holds the cathedral close (Church.fallen).
 var _rules := {}  ## Settlement id -> "sworn" or "taken": towns flying the tree's banners.
 
 
@@ -356,6 +357,36 @@ func _add_town(s: Dictionary, result: Dictionary) -> void:
 	stats["buildings"] += t.plan.building_count()
 	if _rules.has(s["id"]):
 		_raise_banners(t, _rules[s["id"]])
+	if seat_fallen and s["id"] == "capital":
+		_seat_banner(t)
+
+
+## The cathedral close has fallen to the tree: its banner flies over the cathedral.
+func set_seat_fallen(v: bool) -> void:
+	if v == seat_fallen:
+		return
+	seat_fallen = v
+	var t: Town = _towns.get("capital")
+	if t != null:
+		_seat_banner(t)
+
+
+func _seat_banner(t: Town) -> void:
+	var old := t.node.get_node_or_null("SeatBanner")
+	if old != null:
+		t.node.remove_child(old)
+		old.queue_free()
+	if not seat_fallen or t.plan.seat.is_empty():
+		return
+	var kit := MeshKit.new()
+	var c: Vector2 = t.info["pos"]
+	var at: Vector2 = t.plan.seat["centre"] + t.plan.seat["front"] * (t.plan.seat["size"].y * 0.5 - 4.0)
+	TownKit.banner(kit, Vector3(at.x, _heights.height_at(c.x + at.x, c.y + at.y), at.y), 30.0, Vector2(12.0, 6.5), true, 0.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "SeatBanner"
+	mi.mesh = kit.commit()
+	mi.material_override = VillageBuilder.shared()
+	t.node.add_child(mi)
 
 
 ## Which towns are the tree's ({id: "sworn" or "taken"}). Banners go up and come down to match.

@@ -32,16 +32,21 @@ const BURN_HURT := 0.3  ## Health per second each zealot's fire takes from the t
 const WRITHE_FEAR := 0.25  ## Zealots are fanatics: a villager takes 0.35 from one Writhe.
 const ROUT := 0.6  ## A band breaks and runs when its average fear passes this.
 const SPACING := 1.7
+const GUARD_SIZE := 16  ## Templars holding the cathedral close once the church is roused.
+const GUARD_GRIT := 0.35  ## Templars take this share of the fear zealots would (one band of wardens isn't enough).
+const GUARD_CALM := 0.01  ## Per second: how fast a templar's fear fades.
 
 var active := false  ## The church has seen the roots in its city.
 var crusades := 0  ## Crusades sent so far.
 var next_crusade := 0.0  ## Game time the next crusade sets out.
 var recruits := 0  ## Extra zealots frightened towns have sent for the next crusade (TownLife).
 var bands: Array = []  ## Each a Band.
+var fallen := false  ## The tree's wardens took the cathedral close: no more crusades.
 
 var _main
 var _capital := {}
 var _seat := Vector2.ZERO  ## World x, z of the cathedral.
+var _close := {}  ## The walled close (world centre, front, size), where the templars stand.
 var _check := 0.0
 var _cleanse_clock := 0.0
 var _log := 0
@@ -84,6 +89,8 @@ func setup(main, world_seed: int) -> void:
 	var plan := TownPlan.make(_capital, main.terrain.heights) if not _capital.is_empty() else null
 	var c: Vector2 = _capital.get("pos", Vector2.ZERO)
 	_seat = c + (plan.seat.get("pos", Vector2.ZERO) if plan != null else Vector2.ZERO)
+	if plan != null and not plan.seat.is_empty():
+		_close = {"centre": c + plan.seat["centre"], "front": plan.seat["front"], "size": plan.seat["size"]}
 	_body_mesh = _zealot_mesh()
 	_flame_mesh = _flame()
 	add_child(_fire)
@@ -113,6 +120,18 @@ func sim_step(delta: float) -> void:
 			if _roots_in_city():
 				rouse()
 		return
+	if fallen:  # Only the bands already out, going home.
+		for b: Band in bands.duplicate():
+			_step_band(b, delta)
+		return
+	if not _has_band("guard") and not _close.is_empty():
+		var g := Band.new()
+		g.kind = "guard"
+		g.state = "hold"
+		g.route = PackedVector2Array([_seat, _seat + Vector2(1, 0)])
+		g.cum = Crowds._running(g.route)
+		g.fear.resize(GUARD_SIZE)
+		bands.append(g)
 	# Cleansers, while roots are in the city.
 	_cleanse_clock += delta
 	if _cleanse_clock >= CLEANSE_EVERY:
@@ -141,6 +160,9 @@ func _step_band(b: Band, delta: float) -> void:
 	var tree: TreeState = _main.tree
 	var raining: bool = _main.raining
 	match b.state:
+		"hold":
+			for i in b.size():
+				b.fear[i] = maxf(b.fear[i] - GUARD_CALM * delta, 0.0)
 		"go":
 			var speed := WALK
 			if b.kind == "crusade" and b.s < b.length() - NEAR:
@@ -235,6 +257,25 @@ func _send_crusade() -> void:
 	message.emit("A crusade of %d zealots leaves %s for your trunk. They will reach you in about three days." % [b.size(), _capital.get("name", "the capital")])
 
 
+## The templars break: the close is the tree's. Crusades and cleansers stop, those out turn home.
+func _fall() -> void:
+	fallen = true
+	for b: Band in bands.duplicate():
+		if b.kind == "guard":
+			bands.erase(b)
+		else:
+			b.state = "home"
+			if b.kind == "crusade" and b.s >= b.length():
+				b.s = b.length()
+	var city: String = _capital.get("name", "the capital")
+	banner.emit("The cathedral of %s has fallen" % city)
+	message.emit("The templars throw down their swords and run. Your wardens hold the cathedral of %s, and no more crusades will come." % city)
+	if _main.town_life != null:
+		_main.town_life.seat_fell()
+	if _main.towns != null:
+		_main.towns.set_seat_fallen(true)
+
+
 ## Writhe: zealots near the roots or the trunk lose heart. Returns how many were frightened.
 func writhe(reach: float) -> int:
 	var n := 0
@@ -275,25 +316,32 @@ func frighten_at(at: Vector3, radius: float, amount: float) -> int:
 			continue  # Gone, or still far off on the long road.
 		var pos := zealot_positions(b)
 		var hit := false
+		var grit := GUARD_GRIT if b.kind == "guard" else 1.0
 		for i in b.size():
 			if WorldLayout.flat_distance(pos[i], at) < radius:
-				b.fear[i] = minf(b.fear[i] + amount, 1.0)
+				if b.fear[i] < 0.9:
+					n += 1  # Counted only while they still fight.
+				b.fear[i] = minf(b.fear[i] + amount * grit, 1.0)
 				hit = true
-				n += 1
 		if hit:
 			_maybe_rout(b)
 	return n
 
 
 ## The nearest zealot within `max_d` of `at` that is near enough to be met (on the last stretch
-## of road, at the trunk, or cleansing), or Vector3.INF.
-func nearest_zealot(at: Vector3, max_d: float) -> Vector3:
+## of road, at the trunk, cleansing, or guarding the close), or Vector3.INF. `unbroken` skips
+## those already too frightened to fight.
+func nearest_zealot(at: Vector3, max_d: float, unbroken := false) -> Vector3:
 	var best := Vector3.INF
 	var best_d := max_d
 	for b: Band in bands:
 		if b.state == "home" or (b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR):
 			continue
-		for p in zealot_positions(b):
+		var pos := zealot_positions(b)
+		for i in pos.size():
+			if unbroken and b.fear[i] >= 0.9:
+				continue  # Already broken: look past them.
+			var p := pos[i]
 			var d := WorldLayout.flat_distance(p, at)
 			if d < best_d:
 				best_d = d
@@ -305,6 +353,10 @@ func _maybe_rout(b: Band) -> void:
 	var total := 0.0
 	for f in b.fear:
 		total += f
+	if b.kind == "guard":
+		if b.size() > 0 and total / b.size() > ROUT and not fallen:
+			_fall()
+		return
 	if b.size() > 0 and total / b.size() > ROUT:
 		_go_home(b, "The zealots broke and ran!")
 
@@ -461,6 +513,17 @@ func zealot_positions(b: Band) -> PackedVector3Array:
 			var back := 2.5 if b.fear[i] >= 0.9 else 0.0
 			out.append(_ground(Vector2(cos(a), sin(a)) * (r + back)))
 		return out
+	if b.state == "hold":  # Ranks on the cathedral steps, facing the market; the broken shrink aside.
+		var f: Vector2 = _close["front"]
+		var u := Vector2(f.y, -f.x)
+		var c: Vector2 = _close["centre"]
+		var cols := 4
+		for i in n:
+			var col := float(i % cols) - (cols - 1) * 0.5
+			var row := float(i / cols)
+			var aside := signf(col) * 10.0 if b.fear[i] >= 0.9 else 0.0
+			out.append(_ground(c + u * (col * 5.0 + aside) + f * (_close["size"].y * 0.5 + 5.0 + row * 4.0)))
+		return out
 	var dir := 1.0 if b.state == "go" else -1.0
 	for i in n:
 		var s := clampf(b.s - dir * (i / 2) * SPACING, 0.0, b.length())
@@ -484,6 +547,7 @@ func _process(_delta: float) -> void:
 	for b: Band in bands:
 		if b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR:
 			continue  # Still on the long road.
+		var holding := b.state == "hold"
 		if b.state == "burn":
 			burning = true
 		var pos := zealot_positions(b)
@@ -498,6 +562,8 @@ func _process(_delta: float) -> void:
 			v.position = p
 			var ahead: Vector3 = pos[maxi(i - 2, 0)] if b.state != "burn" else Vector3.ZERO
 			var face := Vector2(ahead.x - p.x, ahead.z - p.z)
+			if holding:
+				face = _close["front"]
 			if b.state == "home":
 				face = -face
 			if face.length_squared() > 0.01:
@@ -602,13 +668,17 @@ static func _flame_material() -> StandardMaterial3D:
 # --- Saving ----------------------------------------------------------------------------------------
 
 func to_dict() -> Dictionary:
-	return {"active": active, "crusades": crusades, "next": next_crusade - _main.sim_time, "recruits": recruits}
+	return {"active": active, "crusades": crusades, "next": next_crusade - _main.sim_time, "recruits": recruits,
+		"fallen": fallen}
 
 
 func from_dict(d: Dictionary) -> void:
 	active = bool(d.get("active", false))
 	crusades = int(d.get("crusades", 0))
 	recruits = int(d.get("recruits", 0))
+	fallen = bool(d.get("fallen", false))
+	if _main.towns != null:
+		_main.towns.set_seat_fallen(fallen)
 	next_crusade = _main.sim_time + float(d.get("next", FIRST_CRUSADE))
 	bands.clear()
 	_resets = -1  # Look at every root again.
