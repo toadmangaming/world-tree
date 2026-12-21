@@ -58,14 +58,30 @@ func _process(_delta: float) -> bool:
 	print("radius %.0f .. %.0f km" % [r_min, r_max])
 	_check(absf(r_min - GlobeView.R) < 1.0 and r_max < GlobeView.R * 1.03, "a round planet with exaggerated ranges")
 
-	# Cities round the spawn, found on a worker; their lights go to the shader.
-	t0 = Time.get_ticks_msec()
-	g.finish_cities()
-	print("%d cities found in %d ms; nearest: %s" % [g.cities.size(), Time.get_ticks_msec() - t0,
-		g.cities.slice(0, 3).map(func(c): return "%s (%d people, %.0f km)" % [c["name"], c["people"], (c["pos"] as Vector2).length() / 1000.0])])
-	_check(g.cities.size() >= 10, "cities are found round the tree")
-	var lc: int = g._planet_mat.get_shader_parameter("light_count")
-	_check(lc >= mini(g.cities.size(), GlobeView.MAX_LIGHTS - 2) and lc <= GlobeView.MAX_LIGHTS, "their lights are set (%d)" % lc)
+	# Only places the roots have reached are shown: none yet.
+	var cap: Dictionary = _main.terrain.heights.settlements.capital
+	g.open_now()
+	var labels: Array = g._labels.map(func(l: Label3D): return l.text)
+	_check(labels == ["Your tree"] and g._dots.size() == 1, "with roots only at home, the globe shows just the tree (%s)" % [labels])
+	_check(int(g._planet_mat.get_shader_parameter("light_count")) == 0, "and no lights")
+	g.close()
+	for i in 100:
+		g._process(0.02)
+	# Roots out to the capital: now it shows, named, with its lights.
+	var roots: RootNetwork = _main.roots
+	var c: Vector2 = cap["pos"]
+	var pts := PackedVector3Array([roots.points[0]])
+	var parents := PackedInt32Array([-1])
+	var link := int(c.length() / 100.0)
+	for k in range(1, link + 1):
+		var q := c * (float(k) / link)
+		pts.append(Vector3(q.x, 0.0, q.y))
+		parents.append(k - 1)
+	roots.load_points(pts, parents)
+	_main.town_life.sim_step(TownLife.CHECK_EVERY + 0.1)
+	var reached: int = _main.town_life.towns.size()
+	print("places reached on the way: %d" % reached)
+	_check(_main.town_life.towns.has(cap["id"]), "roots reach %s" % cap["name"])
 
 	# Opening with M, closing again.
 	var rig: CameraRig = _main.rig
@@ -74,16 +90,11 @@ func _process(_delta: float) -> bool:
 	for i in 100:
 		g._process(0.02)
 	_check(g._rect.modulate.a > 0.99 and absf(g._dist - GlobeView.HOME_DIST) < 50.0, "it pulls back to the whole planet (%.0f km out)" % (g._dist - GlobeView.R))
-	var labels: Array = g._labels.map(func(l: Label3D): return l.text)
-	print("labels: %s" % [labels])
-	var cap: Dictionary = _main.terrain.heights.settlements.capital
-	_check(labels.has("Your tree") and labels.has(cap["name"]), "the tree and %s are marked" % cap["name"])
-	_check(g._dots.size() >= g.cities.size() + 2, "every city has a marker")
-	g._goal_dist = GlobeView.R * 1.3
-	g._dist = g._goal_dist
-	g._refresh_marks()
 	labels = g._labels.map(func(l: Label3D): return l.text)
-	_check(labels.has(g.cities[0]["name"]), "zoomed in, cities are named (%s)" % g.cities[0]["name"])
+	print("labels: %s" % [labels])
+	_check(labels.has("Your tree") and labels.has(cap["name"]), "the tree and %s are marked" % cap["name"])
+	_check(g._dots.size() == reached + 1, "a marker for each place the roots reached, nothing else")
+	_check(int(g._planet_mat.get_shader_parameter("light_count")) == mini(reached, GlobeView.MAX_LIGHTS), "lights only there")
 	var d0: Vector3 = g._dir
 	g.turn(Vector2(200, 0))
 	_check(g._dir.angle_to(d0) > 0.05, "dragging turns it")

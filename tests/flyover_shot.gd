@@ -105,7 +105,6 @@ func _process(_delta: float) -> bool:
 			_main.hud.show_stranger(info)
 		if shot[0].begins_with("globe"):
 			_main.globe.finish_build()
-			_main.globe.finish_cities()
 			_main.globe.open_now(shot[4])
 			_main.globe._refresh_marks()
 		if shot[0].begins_with("banner_") or shot[0].begins_with("raid") or shot[0].begins_with("globe"):

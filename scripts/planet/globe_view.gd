@@ -22,8 +22,7 @@ const MIN_DIST := R * 1.025
 const MAX_DIST := R * 5.0
 const HOME_DIST := R * 3.1
 const KNOWN_MIN := 250.0  ## km round the tree that's always lit.
-const CITY_CELLS := 6  ## Cities are looked for this many city cells (192 km) round the spawn each way.
-const CITY_LABELS := R * 1.8  ## City names show when the camera is closer than this.
+const TOWN_LABELS := R * 1.8  ## Names of plain towns and villages show when the camera is closer than this.
 const MAX_LIGHTS := 64
 
 
@@ -60,9 +59,6 @@ var _mark_clock := 0.0
 var _dots: Array = []  ## [MeshInstance3D, globe position]
 var _labels: Array = []
 var _age := 0.0
-var cities: Array = []  ## Cities found round the spawn (settlement dictionaries), nearest first.
-var _city_task := -1
-var _found: Array = []
 
 
 func setup(main) -> void:
@@ -168,10 +164,6 @@ func open() -> void:
 	if _main.hud != null:
 		_main.hud.set_globe(true)
 	_roots_version = -1
-	if _city_task < 0 and cities.is_empty() and _found.is_empty():
-		# Looked for only once the globe is first opened: rolling cities builds river tiles, which
-		# the ground's streaming also needs.
-		_city_task = WorkerThreadPool.add_task(_find_cities.bind(_main.terrain.heights.settlements))
 	_set_lights()
 	_place_camera()
 	_refresh_marks()
@@ -217,8 +209,6 @@ func _process(delta: float) -> void:
 		_task = -1
 	if _task < 0 and not ready_mesh and not _arrays.is_empty():
 		_upload_face()
-	if _city_task >= 0 and WorkerThreadPool.is_task_completed(_city_task):
-		finish_cities()
 	if not is_open and _t <= 0.0:
 		return
 	var was := _t
@@ -342,38 +332,19 @@ func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
-	if _city_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_city_task)
-		_city_task = -1
 
 
-## Rolls the city lattice round the spawn (worker thread: each cell can build river tiles, ~50 ms).
-func _find_cities(st: Settlements) -> void:
+## The places the tree's roots have reached (TownLife's records: any town, city or the capital).
+## Nothing else is shown: the rest of the world is only land and sea until the roots get there.
+func known() -> Array:
 	var out := []
-	for cx in range(-CITY_CELLS, CITY_CELLS):
-		for cz in range(-CITY_CELLS, CITY_CELLS):
-			var c := st.cell(Vector2i(cx, cz), Settlements.CITY)
-			if not c.is_empty():
-				out.append(c)
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return (a["pos"] as Vector2).length() < (b["pos"] as Vector2).length())
-	_found = out
+	if _main.town_life != null:
+		for id in _main.town_life.towns:
+			out.append(_main.town_life.towns[id])
+	return out
 
 
-## Waits for the city search (tests) and takes its result.
-func finish_cities() -> void:
-	if _city_task < 0 and cities.is_empty() and _found.is_empty():
-		_city_task = WorkerThreadPool.add_task(_find_cities.bind(_main.terrain.heights.settlements))
-	if _city_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_city_task)
-		_city_task = -1
-	cities = _found
-	_set_lights()
-	if is_open:
-		_refresh_marks()
-
-
-## Night lights: every city found, the capital, and the towns the tree knows.
+## Night lights: the places the roots have reached.
 func _set_lights() -> void:
 	var lights := []  # A plain Array: lambdas would get a copy of a packed one.
 	var add := func(p: Vector2, people: float) -> void:
@@ -381,16 +352,8 @@ func _set_lights() -> void:
 			var d := WorldHeight._direction(p.x, p.y)
 			# Angular size of the glow: exaggerated (a city of 20,000 is ~3 km across, a pinprick).
 			lights.append(Vector4(d.x, d.y, d.z, (8.0 + 3.0 * log(maxf(people, 1.0)) / log(10.0)) / R))
-	var cap: Dictionary = _main.terrain.heights.settlements.capital
-	if not cap.is_empty():
-		add.call(cap["pos"], float(cap["people"]) * 2.0)
-	if _main.town_life != null:
-		for id in _main.town_life.towns:
-			var t: Dictionary = _main.town_life.towns[id]
-			if not t["s"].get("capital", false):
-				add.call(t["s"]["pos"], float(t["s"]["people"]))
-	for c: Dictionary in cities:
-		add.call(c["pos"], float(c["people"]))
+	for t: Dictionary in known():
+		add.call(t["s"]["pos"], float(t["s"]["people"]) * (2.0 if t["s"].get("capital", false) else 1.0))
 	var n := lights.size()
 	while lights.size() < MAX_LIGHTS:
 		lights.append(Vector4(0, 0, 0, 0))
@@ -519,33 +482,26 @@ func _refresh_marks() -> void:
 	_labels.clear()
 	_dot(to_globe(0, 0, 2.0), Color(0.55, 1.0, 0.4), 1.6, "Your tree")
 	var church: Church = _main.church
-	var cap: Dictionary = _main.terrain.heights.settlements.capital
-	if not cap.is_empty():
-		var cp: Vector2 = cap["pos"]
-		var fallen: bool = church != null and church.fallen
-		_dot(to_globe(cp.x, cp.y, 2.0), Color(0.2, 0.65, 0.25) if fallen else TownKit.CHURCH_PURPLE, 1.3,
-			"%s%s" % [cap["name"], " (yours)" if fallen else ""])
-	var life: TownLife = _main.town_life
-	if life != null:
-		for id in life.towns:
-			var t: Dictionary = life.towns[id]
-			if t["s"].get("capital", false):
-				continue
-			var p: Vector2 = t["s"]["pos"]
-			var c := Color(0.9, 0.88, 0.8)
-			var label := ""
-			match t["rule"]:
-				"sworn":
-					c = TownKit.BANNER_GREEN.lightened(0.2)
-					label = "%s, sworn" % t["s"]["name"]
-				"taken":
-					c = TownKit.BANNER_RED
-					label = "%s, taken" % t["s"]["name"]
-			_dot(to_globe(p.x, p.y, 2.0), c, 0.8, label)
-	var named := _dist < CITY_LABELS
-	for c: Dictionary in cities:
-		var p: Vector2 = c["pos"]
-		_dot(to_globe(p.x, p.y, 2.0), Color(0.98, 0.86, 0.55), 0.6, c["name"] if named else "")
+	var fallen: bool = church != null and church.fallen
+	var close := _dist < TOWN_LABELS
+	for t: Dictionary in known():
+		var st: Dictionary = t["s"]
+		var p: Vector2 = st["pos"]
+		var big: bool = st.get("capital", false) or int(st["tier"]) == Settlements.CITY
+		var c := Color(0.98, 0.86, 0.55)
+		var name: String = st["name"]
+		var label := name if big or close else ""
+		match t["rule"]:
+			"sworn":
+				c = TownKit.BANNER_GREEN.lightened(0.2)
+				label = "%s, sworn" % name
+			"taken":
+				c = TownKit.BANNER_RED
+				label = "%s, taken" % name
+		if st.get("capital", false):
+			c = Color(0.2, 0.65, 0.25) if fallen else TownKit.CHURCH_PURPLE
+			label = "%s%s" % [name, " (yours)" if fallen else ""]
+		_dot(to_globe(p.x, p.y, 2.0), c, 1.3 if big else 0.7, label)
 	if church != null:
 		for b: Church.Band in church.bands:
 			if b.kind == "guard" or b.route.size() < 2:
