@@ -23,6 +23,7 @@ const MAX_DIST := R * 5.0
 const HOME_DIST := R * 3.1
 const KNOWN_MIN := 250.0  ## km round the tree that's always lit.
 const TOWN_LABELS := R * 1.8  ## Names of plain towns and villages show when the camera is closer than this.
+const ROOTED_NEAR := 60.0  ## A place's middle counts as reached with a root this close (m).
 const MAX_LIGHTS := 64
 
 
@@ -280,6 +281,12 @@ func _input(event: InputEvent) -> void:
 			if rig.at_max_zoom() and not _main.skill_panel.visible:
 				open()
 				get_viewport().set_input_as_handled()
+
+
+## The mouse on the open globe. Unhandled input, so the HUD's buttons (speed, skill tree) get
+## their clicks first.
+func _unhandled_input(event: InputEvent) -> void:
+	if _main == null or not is_open:
 		return
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -323,13 +330,31 @@ func pick(at: Vector2) -> Vector2:
 	return out
 
 
-## Dives back down to map position `xz` instead of where the camera was looking.
+## Dives back down to map position `xz` instead of where the camera was looking. For a place, that's
+## the root nearest its middle: roots at a big city's edge make it known, but its middle may still
+## be out of the tree's senses.
 func dive(xz: Vector2) -> void:
+	xz = _rooted_spot(xz)
 	var rig: CameraRig = _main.rig
 	rig.target_x = xz.x
 	rig.target_z = xz.y
 	_home = WorldHeight._direction(xz.x, xz.y)
 	close()
+
+
+func _rooted_spot(xz: Vector2) -> Vector2:
+	var is_place := false
+	for t: Dictionary in known():
+		is_place = is_place or t["s"]["pos"] == xz
+	if not is_place or _main.roots == null:
+		return xz
+	var roots: RootNetwork = _main.roots
+	var i := roots.nearest_point(Vector3(xz.x, 0.0, xz.y), INF)
+	if i < 0:
+		return xz
+	var r := roots.points[i]
+	var at := Vector2(r.x, r.z)
+	return xz if at.distance_to(xz) < ROOTED_NEAR else at
 
 
 ## Turns the globe under the camera by a mouse drag of `px` pixels.
@@ -453,7 +478,7 @@ static func build_faces(heights: WorldHeight, n: int) -> Array:
 					for q: int in order:
 						verts.append(pos[q])
 						normals.append(fn)
-						uvs.append(Vector2(hs[q], 0.0))
+						uvs.append(Vector2(hs[q], _rise(hs, q, n)))
 						uv2s.append(cls[q])
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
@@ -463,6 +488,23 @@ static func build_faces(heights: WorldHeight, n: int) -> Array:
 		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 		out.append(arrays)
 	return out
+
+
+## How much the height changes over one cell round vertex `k` (m): how far the shader's coast noise
+## may push the coast, so it only wiggles where the mesh is too coarse to say exactly.
+static func _rise(hs: PackedFloat32Array, k: int, n: int) -> float:
+	var w := n + 1
+	var i := k % w
+	var j := k / w
+	var lo := hs[k]
+	var hi := hs[k]
+	for o: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+		var ii := i + o.x
+		var jj := j + o.y
+		if ii >= 0 and ii < w and jj >= 0 and jj < w:
+			lo = minf(lo, hs[jj * w + ii])
+			hi = maxf(hi, hs[jj * w + ii])
+	return (hi - lo) * 0.5
 
 
 ## Spreads a cube point onto the sphere evenly (no bunching at the corners).
@@ -631,7 +673,28 @@ uniform vec4 lights[64];
 uniform int light_count = 0;
 varying vec3 world_dir;
 varying float height;
+varying float rise;
 varying vec2 climate;
+float hash3(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+float vnoise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z) * 2.0 - 1.0;
+}
+// Coast detail finer than the mesh (its points are ~80 km apart, which drew coasts as steps):
+// noise in metres added to the height, up to about how much the ground rises over a cell there,
+// so it moves a coast by about a cell at most and can't sprinkle lakes over flat lowland.
+float coast_detail(vec3 d, float r) {
+	vec3 p = d * 6371.0 / 60.0;  // In 60 km cells.
+	float n = vnoise(p) * 0.55 + vnoise(p * 2.3 + 17.0) * 0.3 + vnoise(p * 5.1 + 41.0) * 0.15;
+	return n * r * 1.5;
+}
 // Biomes.classify, per pixel (temperature C, moisture 0-1, height above the sea m).
 vec3 biome(float t, float m, float h) {
 	vec3 c;
@@ -656,14 +719,16 @@ vec3 biome(float t, float m, float h) {
 void vertex() {
 	world_dir = normalize(VERTEX);
 	height = UV.x;
+	rise = UV.y;
 	climate = UV2;
 }
 void fragment() {
-	vec3 land = pow(biome(climate.x, climate.y, max(height, 1.0)), vec3(2.2)) * 1.3;  // Colours are sRGB.
+	float h = height + coast_detail(world_dir, rise);
+	vec3 land = pow(biome(climate.x, climate.y, max(h, 1.0)), vec3(2.2)) * 1.3;  // Colours are sRGB.
 	vec3 shallow = pow(vec3(0.20, 0.45, 0.66), vec3(2.2));
 	vec3 deep = pow(vec3(0.06, 0.16, 0.38), vec3(2.2));
-	vec3 sea = mix(shallow, deep, clamp(-height / 3000.0, 0.0, 1.0));
-	float is_land = step(0.0, height);
+	vec3 sea = mix(shallow, deep, clamp(-h / 3000.0, 0.0, 1.0));
+	float is_land = smoothstep(-0.5, 0.5, h / max(fwidth(h), 0.001));
 	vec3 c = mix(sea, land, is_land);
 	// Land the tree doesn't know is dimmer and greyer (it senses it only faintly).
 	float known = smoothstep(known_cos - 0.0006, known_cos + 0.0002, dot(world_dir, home_dir));
@@ -676,7 +741,8 @@ void fragment() {
 	// Towns and cities glow after dark: a bright core and a soft halo of farms and lanterns.
 	float glow = 0.0;
 	for (int i = 0; i < light_count; i++) {
-		float ang = acos(clamp(dot(world_dir, lights[i].xyz), -1.0, 1.0));
+		// The chord, not acos of a dot near 1: in 32-bit floats that came out in steps (a square glow).
+		float ang = length(normalize(world_dir) - lights[i].xyz);
 		float r = lights[i].w;
 		glow += smoothstep(r, 0.0, ang) + 0.35 * smoothstep(r * 3.0, 0.0, ang);
 	}

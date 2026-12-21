@@ -107,6 +107,22 @@ func _process(_delta: float) -> bool:
 	for i in 100:
 		g._process(0.02)
 	_check(not g.is_open and Vector2(rig.target_x, rig.target_z).distance_to(c) < 1.0, "and the camera lands there")
+	# Roots only at the city's edge: diving to it lands on the nearest root, not the dark middle.
+	var short_pts := PackedVector3Array()
+	var short_parents := PackedInt32Array()
+	for k in pts.size():
+		if Vector2(pts[k].x, pts[k].z).distance_to(c) > 1500.0:
+			short_pts.append(pts[k])
+			short_parents.append(parents[k])
+	roots.load_points(short_pts, short_parents)
+	var edge := Vector2(short_pts[short_pts.size() - 1].x, short_pts[short_pts.size() - 1].z)
+	g.open_now()
+	g.dive(c)
+	for i in 100:
+		g._process(0.02)
+	var landed := Vector2(rig.target_x, rig.target_z)
+	_check(landed.distance_to(edge) < 1.0, "with roots only at its edge, a dive to %s lands on the last root (%.0f m from the middle)" % [cap["name"], landed.distance_to(c)])
+	roots.load_points(pts, parents)
 	g.dive(Vector2(6, 4))  # (Closed already: just puts the camera home.)
 	_key(KEY_M)
 	for i in 100:
