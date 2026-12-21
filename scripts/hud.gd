@@ -14,6 +14,7 @@ var _water := ProgressBar.new()
 var _nutrients := ProgressBar.new()
 var _status := Label.new()
 var towns_line := ""  ## How many towns are the tree's, once any are.
+var threat_line := ""  ## Trouble at the tree right now (Threats).
 var biome_line := ""  ## The biome under the camera, when it is not the home woodland.
 var _help := Label.new()
 var _globe := false  ## The planet view is open.
@@ -168,6 +169,8 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	var lines := PackedStringArray()
 	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Planet" if _globe else ("Root" if root_view else "Surface")])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
+	if threat_line != "":
+		lines.append(threat_line)
 	if towns_line != "":
 		lines.append(towns_line)
 	if biome_line != "":

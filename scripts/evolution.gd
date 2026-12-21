@@ -190,7 +190,7 @@ func sim_step(delta: float, taken_nutrients: float, raining: bool = false) -> vo
 		if _strike_timer <= 0.0:
 			_strike_timer = _rng.randf_range(4.0, 8.0) if _tree.skills.has("thunderhead") else _rng.randf_range(7.0, 12.0)
 			_natural_strike()
-	elif _tree.skills.has("evo_storm") and _main.church != null and not _main.church.bands.is_empty():
+	elif _tree.skills.has("evo_storm") and _main.church != null and (not _main.church.bands.is_empty() or _main.threats.busy()):
 		# The sky keeps watch for the Storm Oak: bolts find zealots near it even without rain.
 		_zealot_strike_timer -= delta
 		if _zealot_strike_timer <= 0.0:
@@ -398,7 +398,7 @@ func _step_thralls(delta: float) -> void:
 				hunting = v
 				break
 	var church = _main.church
-	var zealots: bool = church != null and not church.bands.is_empty()
+	var zealots: bool = church != null and (not church.bands.is_empty() or _main.threats.busy())
 	for t in thralls:
 		t["timer"] -= delta
 		# The dead go for zealots first: anyone with a torch near them or the trunk.

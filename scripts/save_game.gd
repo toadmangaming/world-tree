@@ -25,6 +25,7 @@ static func save(main, path: String = PATH) -> bool:
 		"skills": tree.skills.to_dict(),
 		"evolution": main.evolution.to_dict(),
 		"church": main.church.to_dict(),
+		"threats": main.threats.to_dict(),
 		"towns": main.town_life.to_dict(),
 		"wardens": main.wardens.to_dict(),
 		"offshoots": main.offshoots.map(func(o: Vector3): return [o.x, o.z]),
@@ -80,6 +81,7 @@ static func load_into(main, path: String = PATH) -> bool:
 	main.set_offshoots(shoots)
 	main.evolution.from_dict(data.get("evolution", {}))
 	main.church.from_dict(data.get("church", {}))
+	main.threats.from_dict(data.get("threats", {}))
 	main.town_life.from_dict(data.get("towns", {}))
 	main.wardens.from_dict(data.get("wardens", []))
 	return true

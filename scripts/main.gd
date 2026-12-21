@@ -90,6 +90,7 @@ var _follow := false
 var _biome_check := 0.0
 var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
+var threats: Threats  ## Trouble that comes long before the church: deer, boars, bandits, woodsmen...
 var town_life: TownLife  ## How the generated towns feel about the tree.
 var wardens: Wardens  ## The tree's bands of root wardens.
 var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
@@ -166,6 +167,20 @@ func _ready() -> void:
 		if speed > 1:
 			set_speed(1))  # Give the player time to answer.
 	church.roots_lost.connect(func(_m: float):
+		_sight_signature = ""
+		rebuild_perception()
+		evolution.refresh())
+
+	threats = Threats.new()
+	add_child(threats)
+	threats.setup(self, WORLD_SEED)
+	threats.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	threats.banner.connect(func(text: String):
+		if hud != null:
+			hud.show_banner(text)
+		if speed > 1:
+			set_speed(1))  # Give the player time to answer.
+	threats.roots_lost.connect(func(_m: float):
 		_sight_signature = ""
 		rebuild_perception()
 		evolution.refresh())
@@ -277,6 +292,7 @@ func sim_step(delta: float) -> void:
 	village.sim_step(delta, sim_time, hour(), raining)
 	hazards.sim_step(delta, daylight(), raining)
 	church.sim_step(delta)
+	threats.sim_step(delta)
 	town_life.sim_step(delta)
 	wardens.sim_step(delta)
 	tree.step(delta, daylight())
@@ -569,6 +585,7 @@ func _process(delta: float) -> void:
 		if ruled.y > 0:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
+		hud.threat_line = threats.status_line()
 		towns.set_rules(town_life.rules())
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
@@ -756,6 +773,7 @@ func use_power(power: String) -> bool:
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
 			if z > 0:
 				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)
+			threats.writhe(1.0 + tree.skills.level("strangling_roots"))
 			hud.add_message("Your roots heave the earth. %d people saw it." % n if n > 0 else "Your roots heave the earth. No one saw.")
 		"rain":
 			if not tree.skills.has("call_rain"):
