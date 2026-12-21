@@ -22,6 +22,9 @@ const MIN_DIST := R * 1.025
 const MAX_DIST := R * 5.0
 const HOME_DIST := R * 3.1
 const KNOWN_MIN := 250.0  ## km round the tree that's always lit.
+const CITY_CELLS := 6  ## Cities are looked for this many city cells (192 km) round the spawn each way.
+const CITY_LABELS := R * 1.8  ## City names show when the camera is closer than this.
+const MAX_LIGHTS := 64
 
 const BIOME_COLORS := {
 	Biomes.TEMPERATE: Color(0.40, 0.55, 0.24), Biomes.BOREAL: Color(0.18, 0.36, 0.22),
@@ -64,6 +67,9 @@ var _mark_clock := 0.0
 var _dots: Array = []  ## [MeshInstance3D, globe position]
 var _labels: Array = []
 var _age := 0.0
+var cities: Array = []  ## Cities found round the spawn (settlement dictionaries), nearest first.
+var _city_task := -1
+var _found: Array = []
 
 
 func setup(main) -> void:
@@ -169,6 +175,7 @@ func open() -> void:
 	if _main.hud != null:
 		_main.hud.set_globe(true)
 	_roots_version = -1
+	_set_lights()
 	_place_camera()
 	_refresh_marks()
 	opened.emit()
@@ -210,6 +217,10 @@ func _process(delta: float) -> void:
 		_start_build()
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		finish_build()
+	if ready_mesh and _city_task < 0 and cities.is_empty() and _found.is_empty():
+		_city_task = WorkerThreadPool.add_task(_find_cities.bind(_main.terrain.heights.settlements))
+	if _city_task >= 0 and WorkerThreadPool.is_task_completed(_city_task):
+		finish_cities()
 	if not is_open and _t <= 0.0:
 		return
 	var was := _t
@@ -328,6 +339,60 @@ func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+	if _city_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_city_task)
+		_city_task = -1
+
+
+## Rolls the city lattice round the spawn (worker thread: each cell can build river tiles, ~50 ms).
+func _find_cities(st: Settlements) -> void:
+	var out := []
+	for cx in range(-CITY_CELLS, CITY_CELLS):
+		for cz in range(-CITY_CELLS, CITY_CELLS):
+			var c := st.cell(Vector2i(cx, cz), Settlements.CITY)
+			if not c.is_empty():
+				out.append(c)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return (a["pos"] as Vector2).length() < (b["pos"] as Vector2).length())
+	_found = out
+
+
+## Waits for the city search (tests) and takes its result.
+func finish_cities() -> void:
+	if _city_task < 0 and cities.is_empty() and _found.is_empty():
+		_city_task = WorkerThreadPool.add_task(_find_cities.bind(_main.terrain.heights.settlements))
+	if _city_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_city_task)
+		_city_task = -1
+	cities = _found
+	_set_lights()
+	if is_open:
+		_refresh_marks()
+
+
+## Night lights: every city found, the capital, and the towns the tree knows.
+func _set_lights() -> void:
+	var lights := []  # A plain Array: lambdas would get a copy of a packed one.
+	var add := func(p: Vector2, people: float) -> void:
+		if lights.size() < MAX_LIGHTS:
+			var d := WorldHeight._direction(p.x, p.y)
+			# Angular size of the glow: exaggerated (a city of 20,000 is ~3 km across, a pinprick).
+			lights.append(Vector4(d.x, d.y, d.z, (8.0 + 3.0 * log(maxf(people, 1.0)) / log(10.0)) / R))
+	var cap: Dictionary = _main.terrain.heights.settlements.capital
+	if not cap.is_empty():
+		add.call(cap["pos"], float(cap["people"]) * 2.0)
+	if _main.town_life != null:
+		for id in _main.town_life.towns:
+			var t: Dictionary = _main.town_life.towns[id]
+			if not t["s"].get("capital", false):
+				add.call(t["s"]["pos"], float(t["s"]["people"]))
+	for c: Dictionary in cities:
+		add.call(c["pos"], float(c["people"]))
+	var n := lights.size()
+	while lights.size() < MAX_LIGHTS:
+		lights.append(Vector4(0, 0, 0, 0))
+	_planet_mat.set_shader_parameter("lights", PackedVector4Array(lights))
+	_planet_mat.set_shader_parameter("light_count", n)
 
 
 ## Flat-shaded cube-sphere of the whole planet, `n` quads along each face edge. Vertex colours
@@ -486,6 +551,10 @@ func _refresh_marks() -> void:
 					c = TownKit.BANNER_RED
 					label = "%s, taken" % t["s"]["name"]
 			_dot(to_globe(p.x, p.y, 2.0), c, 0.8, label)
+	var named := _dist < CITY_LABELS
+	for c: Dictionary in cities:
+		var p: Vector2 = c["pos"]
+		_dot(to_globe(p.x, p.y, 2.0), Color(0.98, 0.86, 0.55), 0.6, c["name"] if named else "")
 	if church != null:
 		for b: Church.Band in church.bands:
 			if b.kind == "guard" or b.route.size() < 2:
@@ -517,6 +586,8 @@ func _dot(at: Vector3, color: Color, size: float, label: String) -> void:
 		l.font_size = 26
 		l.outline_size = 8
 		l.modulate = Color(1, 1, 1, 0.95)
+		l.no_depth_test = true  # Hills would cut the letters; the far side is hidden by hand instead.
+		l.render_priority = 2
 		l.position = at.normalized() * (at.length() + 4.0)
 		l.offset = Vector2(0, 26)
 		_marks.add_child(l)
@@ -531,8 +602,11 @@ func _scale_marks() -> void:
 		var m: MeshInstance3D = d[0]
 		m.scale = Vector3.ONE * c.distance_to(d[1]) * 0.0045 * float(d[2])
 	var placed := PackedVector2Array()
+	var horizon := R / maxf(c.length(), R)  # Cosine of the angle to the horizon seen from the camera.
+	var cd := c.normalized()
 	for l: Label3D in _labels:
-		if _cam.is_position_behind(l.position):
+		if _cam.is_position_behind(l.position) or l.position.normalized().dot(cd) < horizon:
+			l.visible = false  # Round the back of the planet.
 			continue
 		var sp := _cam.unproject_position(l.position)
 		var clear := true
@@ -565,6 +639,8 @@ render_mode cull_back;
 uniform vec3 home_dir = vec3(0.0, 1.0, 0.0);
 uniform float known_cos = 0.999;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
+uniform vec4 lights[64];
+uniform int light_count = 0;
 varying vec3 world_dir;
 varying float height;
 void vertex() {
@@ -586,6 +662,14 @@ void fragment() {
 	float day = smoothstep(-0.15, 0.15, dot(world_dir, sun_dir));
 	c = mix(c * vec3(0.55, 0.6, 0.85), c, day);
 	ALBEDO = c;
+	// Towns and cities glow after dark: a bright core and a soft halo of farms and lanterns.
+	float glow = 0.0;
+	for (int i = 0; i < light_count; i++) {
+		float ang = acos(clamp(dot(world_dir, lights[i].xyz), -1.0, 1.0));
+		float r = lights[i].w;
+		glow += smoothstep(r, 0.0, ang) + 0.35 * smoothstep(r * 3.0, 0.0, ang);
+	}
+	EMISSION = vec3(1.0, 0.72, 0.35) * min(glow, 1.6) * (1.0 - day) * 1.4;
 	// Half facets, half round: ranges still catch the light without speckling the plains.
 	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(world_dir, 0.0)).xyz, 0.55));
 	ROUGHNESS = mix(0.5, 0.95, is_land);

@@ -54,6 +54,15 @@ func _process(_delta: float) -> bool:
 	print("radius %.0f .. %.0f km" % [r_min, r_max])
 	_check(absf(r_min - GlobeView.R) < 1.0 and r_max < GlobeView.R * 1.03, "a round planet with exaggerated ranges")
 
+	# Cities round the spawn, found on a worker; their lights go to the shader.
+	t0 = Time.get_ticks_msec()
+	g.finish_cities()
+	print("%d cities found in %d ms; nearest: %s" % [g.cities.size(), Time.get_ticks_msec() - t0,
+		g.cities.slice(0, 3).map(func(c): return "%s (%d people, %.0f km)" % [c["name"], c["people"], (c["pos"] as Vector2).length() / 1000.0])])
+	_check(g.cities.size() >= 10, "cities are found round the tree")
+	var lc: int = g._planet_mat.get_shader_parameter("light_count")
+	_check(lc >= mini(g.cities.size(), GlobeView.MAX_LIGHTS - 2) and lc <= GlobeView.MAX_LIGHTS, "their lights are set (%d)" % lc)
+
 	# Opening with M, closing again.
 	var rig: CameraRig = _main.rig
 	_key(KEY_M)
@@ -65,6 +74,12 @@ func _process(_delta: float) -> bool:
 	print("labels: %s" % [labels])
 	var cap: Dictionary = _main.terrain.heights.settlements.capital
 	_check(labels.has("Your tree") and labels.has(cap["name"]), "the tree and %s are marked" % cap["name"])
+	_check(g._dots.size() >= g.cities.size() + 2, "every city has a marker")
+	g._goal_dist = GlobeView.R * 1.3
+	g._dist = g._goal_dist
+	g._refresh_marks()
+	labels = g._labels.map(func(l: Label3D): return l.text)
+	_check(labels.has(g.cities[0]["name"]), "zoomed in, cities are named (%s)" % g.cities[0]["name"])
 	var d0: Vector3 = g._dir
 	g.turn(Vector2(200, 0))
 	_check(g._dir.angle_to(d0) > 0.05, "dragging turns it")

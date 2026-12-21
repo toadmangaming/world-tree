@@ -59,7 +59,9 @@ func _process(_delta: float) -> bool:
 			var gr := GlobeView.R
 			_shots = [["globe_far", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.5, gr * 3.1],
 				["globe_morning", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.3, gr * 2.2],
-				["globe_home", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.5, gr + 1800.0]]
+				["globe_home", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.5, gr + 1800.0],
+				["globe_night", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.75, gr * 2.0],
+				["globe_cities", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.3, gr * 1.3]]
 		if "far" in OS.get_cmdline_user_args():
 			_shots = [["far_1000km_close", Vector3(825336, 0, 564643), 25.0],
 				["far_1000km", Vector3(825336, 0, 564643), 150.0],
@@ -103,6 +105,7 @@ func _process(_delta: float) -> bool:
 			_main.hud.show_stranger(info)
 		if shot[0].begins_with("globe"):
 			_main.globe.finish_build()
+			_main.globe.finish_cities()
 			_main.globe.open_now(shot[4])
 			_main.globe._refresh_marks()
 		if shot[0].begins_with("banner_") or shot[0].begins_with("raid") or shot[0].begins_with("globe"):
