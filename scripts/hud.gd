@@ -16,6 +16,7 @@ var _status := Label.new()
 var towns_line := ""  ## How many towns are the tree's, once any are.
 var biome_line := ""  ## The biome under the camera, when it is not the home woodland.
 var _help := Label.new()
+var _globe := false  ## The planet view is open.
 var _banner := Label.new()
 var _hint := Label.new()
 var _banner_time := 0.0
@@ -165,7 +166,7 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	_set_bar(_nutrients, tree.nutrients, tree.nutrient_cap())
 	var time_word := "Day" if light > 0.35 else ("Dusk" if light > 0.05 else "Night")
 	var lines := PackedStringArray()
-	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Root" if root_view else "Surface"])
+	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Planet" if _globe else ("Root" if root_view else "Surface")])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
 	if towns_line != "":
 		lines.append(towns_line)
@@ -301,6 +302,7 @@ func add_message(text: String) -> void:
 ## The planet view is open: hide the ground's key hints (it shows its own).
 func set_globe(open: bool) -> void:
 	_help.visible = not open
+	_globe = open
 
 
 func show_banner(text: String) -> void:

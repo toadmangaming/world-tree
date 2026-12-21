@@ -20,17 +20,21 @@ func _process(_delta: float) -> bool:
 	_main.process_mode = Node.PROCESS_MODE_DISABLED
 	var g: GlobeView = _main.globe
 	var t0 := Time.get_ticks_msec()
-	var arrays := GlobeView.build_arrays(_main.terrain.heights, 24)
-	print("small globe built in %d ms (%d triangles)" % [Time.get_ticks_msec() - t0, (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3])
+	var faces := GlobeView.build_faces(_main.terrain.heights, 24)
+	print("small globe built in %d ms (%d triangles)" % [Time.get_ticks_msec() - t0, faces.reduce(func(n, f): return n + (f[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3, 0)])
 	t0 = Time.get_ticks_msec()
 	g.finish_build()
 	print("waited %d ms for the full globe" % [Time.get_ticks_msec() - t0])
 	_check(g.ready_mesh and g._planet.mesh != null, "the globe mesh is built")
 	if not g.ready_mesh:
 		return _done()
-	var a := g._planet.mesh.surface_get_arrays(0)
-	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	var hs: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	_check(g._planet.mesh.get_surface_count() == 6, "six cube faces, uploaded one at a time")
+	var verts := PackedVector3Array()
+	var hs := PackedVector2Array()
+	for si in g._planet.mesh.get_surface_count():
+		var a := g._planet.mesh.surface_get_arrays(si)
+		verts.append_array(a[Mesh.ARRAY_VERTEX])
+		hs.append_array(a[Mesh.ARRAY_TEX_UV])
 	var land := 0
 	var best := -1.0
 	var top_land := 0.0

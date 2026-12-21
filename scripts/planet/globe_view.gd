@@ -26,13 +26,6 @@ const CITY_CELLS := 6  ## Cities are looked for this many city cells (192 km) ro
 const CITY_LABELS := R * 1.8  ## City names show when the camera is closer than this.
 const MAX_LIGHTS := 64
 
-const BIOME_COLORS := {
-	Biomes.TEMPERATE: Color(0.40, 0.55, 0.24), Biomes.BOREAL: Color(0.18, 0.36, 0.22),
-	Biomes.TUNDRA: Color(0.58, 0.56, 0.45), Biomes.ICE: Color(0.93, 0.95, 0.98),
-	Biomes.ALPINE: Color(0.55, 0.53, 0.52), Biomes.DESERT: Color(0.86, 0.74, 0.46),
-	Biomes.SAVANNA: Color(0.70, 0.64, 0.33), Biomes.JUNGLE: Color(0.10, 0.42, 0.12),
-	Biomes.SWAMP: Color(0.30, 0.38, 0.30), Biomes.STEPPE: Color(0.66, 0.66, 0.42),
-}
 
 signal opened
 signal closed
@@ -101,7 +94,7 @@ func setup(main) -> void:
 ## Starts building the planet mesh on a worker (once). Waits a few seconds after the game starts
 ## so it doesn't compete with the first terrain and towns streaming in.
 func _start_build() -> void:
-	if _task < 0 and not ready_mesh and _arrays.is_empty():
+	if _task < 0 and not ready_mesh and _arrays.is_empty() and _planet.mesh == null:
 		_task = WorkerThreadPool.add_task(_build.bind(_main.terrain.heights))
 
 
@@ -175,6 +168,10 @@ func open() -> void:
 	if _main.hud != null:
 		_main.hud.set_globe(true)
 	_roots_version = -1
+	if _city_task < 0 and cities.is_empty() and _found.is_empty():
+		# Looked for only once the globe is first opened: rolling cities builds river tiles, which
+		# the ground's streaming also needs.
+		_city_task = WorkerThreadPool.add_task(_find_cities.bind(_main.terrain.heights.settlements))
 	_set_lights()
 	_place_camera()
 	_refresh_marks()
@@ -216,9 +213,10 @@ func _process(delta: float) -> void:
 	if _age > 6.0:
 		_start_build()
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
-		finish_build()
-	if ready_mesh and _city_task < 0 and cities.is_empty() and _found.is_empty():
-		_city_task = WorkerThreadPool.add_task(_find_cities.bind(_main.terrain.heights.settlements))
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+	if _task < 0 and not ready_mesh and not _arrays.is_empty():
+		_upload_face()
 	if _city_task >= 0 and WorkerThreadPool.is_task_completed(_city_task):
 		finish_cities()
 	if not is_open and _t <= 0.0:
@@ -317,22 +315,27 @@ func turn(px: Vector2) -> void:
 # --- The planet mesh ------------------------------------------------------------------------------
 
 func _build(heights: WorldHeight) -> void:
-	_arrays = build_arrays(heights, GRID)
+	_arrays = build_faces(heights, GRID)
 
 
-## Waits for the planet mesh (tests) and puts it in place.
+## Waits for the planet mesh (tests, or opening before it's ready) and puts it all in place.
 func finish_build() -> void:
 	_start_build()
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+	while not ready_mesh and not _arrays.is_empty():
+		_upload_face()
+
+
+## Hands one cube face to the GPU (a sixth of the planet: a few ms, so no hitch).
+func _upload_face() -> void:
 	if _arrays.is_empty():
 		return
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays)
-	_planet.mesh = mesh
-	_arrays = []
-	ready_mesh = true
+	if _planet.mesh == null:
+		_planet.mesh = ArrayMesh.new()
+	(_planet.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays.pop_front())
+	ready_mesh = _arrays.is_empty()
 
 
 func _exit_tree() -> void:
@@ -395,45 +398,41 @@ func _set_lights() -> void:
 	_planet_mat.set_shader_parameter("light_count", n)
 
 
-## Flat-shaded cube-sphere of the whole planet, `n` quads along each face edge. Vertex colours
-## are land (biome) colours; UV.x is the height above the sea in meters.
-static func build_arrays(heights: WorldHeight, n: int) -> Array:
+## Flat-shaded cube-sphere of the whole planet, `n` quads along each face edge: one mesh-arrays
+## per cube face (they're handed to the GPU one a frame). UV.x is the height above the sea in
+## meters; UV2 is the climate (temperature, moisture). The shader picks the land type per pixel,
+## so coasts and the edges between land types come out smooth.
+static func build_faces(heights: WorldHeight, n: int) -> Array:
 	var faces := [[Vector3.RIGHT, Vector3.BACK, Vector3.UP], [Vector3.LEFT, Vector3.FORWARD, Vector3.UP],
 		[Vector3.UP, Vector3.RIGHT, Vector3.BACK], [Vector3.DOWN, Vector3.RIGHT, Vector3.FORWARD],
 		[Vector3.BACK, Vector3.LEFT, Vector3.UP], [Vector3.FORWARD, Vector3.RIGHT, Vector3.UP]]
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
+	var out := []
 	var wl: float = heights.water_level
 	for f: Array in faces:
 		var nrm: Vector3 = f[0]
 		var u: Vector3 = f[1]
 		var v: Vector3 = f[2]
 		var pos := PackedVector3Array()
-		var col := PackedColorArray()
 		var hs := PackedFloat32Array()
+		var cls := PackedVector2Array()
 		pos.resize((n + 1) * (n + 1))
-		col.resize((n + 1) * (n + 1))
 		hs.resize((n + 1) * (n + 1))
+		cls.resize((n + 1) * (n + 1))
 		for j in n + 1:
 			for i in n + 1:
 				var a := 2.0 * i / n - 1.0
 				var b := 2.0 * j / n - 1.0
 				var dir := _cube_to_sphere(nrm + u * a + v * b)
 				var h := heights.continent_height(dir)
-				# Climate without its small-scale noise: sampled ~80 km apart it would only speckle.
-				var cl := heights.climate_of(dir, 0.0, 0.0, h)
-				# The land colour, even under the sea (the coast is drawn where the height crosses the
-				# waterline, between vertices, so it comes out smooth).
-				var biome := Biomes.classify(cl.x, cl.y, maxf(h, wl + 1.0), wl)
-				var c: Color = BIOME_COLORS.get(biome, Color(0.4, 0.55, 0.24))
-				if h > 2500.0 and biome != Biomes.ICE:
-					c = c.lerp(Color(0.92, 0.93, 0.95), smoothstep(2500.0, 4500.0, h))  # Snow on the high ranges.
 				var k := j * (n + 1) + i
-				col[k] = c
+				# Climate without its small-scale noise: sampled ~80 km apart it would only speckle.
+				cls[k] = heights.climate_of(dir, 0.0, 0.0, maxf(h, wl))
 				hs[k] = h - wl
 				pos[k] = dir * (R + maxf(h - wl, 0.0) * EXAG / 1000.0)
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var uv2s := PackedVector2Array()
 		for j in n:
 			for i in n:
 				var k00 := j * (n + 1) + i
@@ -441,34 +440,26 @@ static func build_arrays(heights: WorldHeight, n: int) -> Array:
 				var k01 := k00 + n + 1
 				var k11 := k01 + 1
 				for tri: Array in [[k00, k01, k11], [k00, k11, k10]]:
+					var order: Array = tri
 					var p0 := pos[tri[0]]
-					var p1 := pos[tri[1]]
-					var p2 := pos[tri[2]]
-					var fn := (p1 - p0).cross(p2 - p0).normalized()
+					var fn := (pos[tri[1]] - p0).cross(pos[tri[2]] - p0).normalized()
 					if fn.dot(p0) > 0.0:  # Godot's front faces wind clockwise seen from outside.
-						var t := p1
-						p1 = p2
-						p2 = t
+						order = [tri[0], tri[2], tri[1]]
 					else:
 						fn = -fn  # Normals always point outward.
-					verts.append(p0)
-					verts.append(p1)
-					verts.append(p2)
-					normals.append(fn)
-					normals.append(fn)
-					normals.append(fn)
-					# Colours blend across each face (soft coasts); the light stays faceted.
-					var order: Array = [tri[0], tri[1], tri[2]] if p1 == pos[tri[1]] else [tri[0], tri[2], tri[1]]
 					for q: int in order:
-						colors.append(col[q])
-						uvs.append(Vector2(hs[q], 0.0))  # Height above the sea, for the coast.
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	return arrays
+						verts.append(pos[q])
+						normals.append(fn)
+						uvs.append(Vector2(hs[q], 0.0))
+						uv2s.append(cls[q])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		out.append(arrays)
+	return out
 
 
 ## Spreads a cube point onto the sphere evenly (no bunching at the corners).
@@ -589,7 +580,7 @@ func _dot(at: Vector3, color: Color, size: float, label: String) -> void:
 		l.no_depth_test = true  # Hills would cut the letters; the far side is hidden by hand instead.
 		l.render_priority = 2
 		l.position = at.normalized() * (at.length() + 4.0)
-		l.offset = Vector2(0, 26)
+		l.offset = Vector2(0, -26 if at == to_globe(0, 0, 2.0) else 26)  # The tree's name below it, clear of the capital.
 		_marks.add_child(l)
 		_labels.append(l)
 
@@ -608,7 +599,7 @@ func _scale_marks() -> void:
 		if _cam.is_position_behind(l.position) or l.position.normalized().dot(cd) < horizon:
 			l.visible = false  # Round the back of the planet.
 			continue
-		var sp := _cam.unproject_position(l.position)
+		var sp := _cam.unproject_position(l.position) - Vector2(0, l.offset.y)  # Where the text sits.
 		var clear := true
 		for q in placed:
 			if absf(q.x - sp.x) < 150.0 and absf(q.y - sp.y) < 26.0:
@@ -643,12 +634,35 @@ uniform vec4 lights[64];
 uniform int light_count = 0;
 varying vec3 world_dir;
 varying float height;
+varying vec2 climate;
+// Biomes.classify, per pixel (temperature C, moisture 0-1, height above the sea m).
+vec3 biome(float t, float m, float h) {
+	vec3 c;
+	if (t < -9.0) c = vec3(0.93, 0.95, 0.98);  // ice
+	else if (h > 900.0 && t < 4.0) c = vec3(0.55, 0.53, 0.52);  // mountains
+	else if (t < -1.0) c = vec3(0.58, 0.56, 0.45);  // tundra
+	else if (t < 6.0) c = m > 0.3 ? vec3(0.18, 0.36, 0.22) : vec3(0.58, 0.56, 0.45);  // boreal, tundra
+	else if (t < 19.0) {
+		if (m < 0.18) c = vec3(0.86, 0.74, 0.46);  // desert
+		else if (m < 0.33) c = vec3(0.66, 0.66, 0.42);  // steppe
+		else if (m > 0.86 && h < 60.0) c = vec3(0.30, 0.38, 0.30);  // swamp
+		else c = vec3(0.40, 0.55, 0.24);  // temperate
+	} else {
+		if (m < 0.28) c = vec3(0.86, 0.74, 0.46);
+		else if (m < 0.52) c = vec3(0.70, 0.64, 0.33);  // savanna
+		else if (m > 0.88 && h < 60.0) c = vec3(0.30, 0.38, 0.30);
+		else c = vec3(0.10, 0.42, 0.12);  // jungle
+	}
+	if (h > 2500.0 && t >= -9.0) c = mix(c, vec3(0.92, 0.93, 0.95), smoothstep(2500.0, 4500.0, h));  // snow
+	return c;
+}
 void vertex() {
 	world_dir = normalize(VERTEX);
 	height = UV.x;
+	climate = UV2;
 }
 void fragment() {
-	vec3 land = pow(COLOR.rgb, vec3(2.2)) * 1.3;  // Vertex colours are written in sRGB.
+	vec3 land = pow(biome(climate.x, climate.y, max(height, 1.0)), vec3(2.2)) * 1.3;  // Colours are sRGB.
 	vec3 shallow = pow(vec3(0.20, 0.45, 0.66), vec3(2.2));
 	vec3 deep = pow(vec3(0.06, 0.16, 0.38), vec3(2.2));
 	vec3 sea = mix(shallow, deep, clamp(-height / 3000.0, 0.0, 1.0));
