@@ -8,6 +8,10 @@ extends Node3D
 ##   - Crusades of zealots with torches set out for the trunk itself, along the roads. Most of the
 ##     way is a journey of a couple of game days, unseen; the last stretch they march down the
 ##     valley road, then cross to the trunk and set it on fire.
+##   - Once a town has sworn itself to the tree, raids of zealots set out to punish it: they march
+##     by road to the town and, until driven off, burn roots in its streets and frighten its people
+##     back toward the church (enough of that and the town renounces the tree). Its levy, the
+##     tree's wardens or rain can stop them.
 ## The tree fights back with what it already has: rain drowns their torches, Writhe frightens
 ## them (they are harder to scare than villagers), and the Storm Oak's lightning scatters them.
 ##
@@ -32,6 +36,15 @@ const BURN_HURT := 0.3  ## Health per second each zealot's fire takes from the t
 const WRITHE_FEAR := 0.25  ## Zealots are fanatics: a villager takes 0.35 from one Writhe.
 const ROUT := 0.6  ## A band breaks and runs when its average fear passes this.
 const SPACING := 1.7
+const RAID_FIRST := 300.0  ## Game seconds from the first town swearing to the tree to the first raid.
+const RAID_EVERY := 1000.0  ## Between raids (one at a time).
+const RAID_SIZE := 8
+const RAID_JOURNEY := 420.0  ## Game seconds for the unseen part of a raid's road.
+const RAID_STAY := 240.0  ## Game seconds the raiders ravage a town before going home.
+const RAID_TICK := 20.0  ## Every this long while ravaging they burn a patch and preach.
+const RAID_BURN := 14.0  ## Meters of root burned round each patch.
+const RAID_FAITH := 0.02  ## Faith_base added to the town each tick (they cow and convert).
+const RAID_FEAR := 0.05
 const GUARD_SIZE := 16  ## Templars holding the cathedral close once the church is roused.
 const GUARD_GRIT := 0.35  ## Templars take this share of the fear zealots would (one band of wardens isn't enough).
 const GUARD_CALM := 0.01  ## Per second: how fast a templar's fear fades.
@@ -42,6 +55,7 @@ var next_crusade := 0.0  ## Game time the next crusade sets out.
 var recruits := 0  ## Extra zealots frightened towns have sent for the next crusade (TownLife).
 var bands: Array = []  ## Each a Band.
 var fallen := false  ## The tree's wardens took the cathedral close: no more crusades.
+var next_raid := -1.0  ## Game time the next raid on a sworn town sets out (-1: none sworn yet).
 
 var _main
 var _capital := {}
@@ -55,17 +69,21 @@ var _reloads := -1
 var _route_task := -1
 var _route := PackedVector2Array()  ## Capital to trunk, along the roads (built on a worker).
 var _route_from := ""  ## The last town a crusade passes before the valley.
+var _raid_task := -1
+var _raid_town := {}  ## The sworn town the next raid is for (settlement dictionary).
+var _raid_route := PackedVector2Array()  ## Cathedral to that town, by road (built on a worker).
 var _views: Array = []  ## MeshInstance3D pool for zealots.
 var _lights: Array = []  ## One torch light per band.
 var _body_mesh: ArrayMesh
 var _flame_mesh: ArrayMesh
 var _fire := Node3D.new()  ## Flames at the trunk's foot while a crusade burns it.
 var _fire_light := OmniLight3D.new()
+var _town_fire := Node3D.new()  ## Flames raiders light in a sworn town.
 var _rng := RandomNumberGenerator.new()
 
 
 class Band:
-	var kind := "cleanse"  ## "cleanse" (in the capital) or "crusade" (at the trunk).
+	var kind := "cleanse"  ## "cleanse" (in the capital), "crusade" (at the trunk), "raid" (a sworn town), "guard".
 	var route := PackedVector2Array()
 	var cum := PackedFloat32Array()
 	var s := 0.0  ## Meters along the route.
@@ -73,6 +91,9 @@ class Band:
 	var fear := PackedFloat32Array()  ## One per zealot.
 	var burning := 0.0  ## Seconds spent burning the trunk.
 	var said := {}  ## Warnings already given.
+	var town := {}  ## A raid's town (settlement dictionary).
+	var clock := 0.0  ## A raid: seconds spent ravaging; till the next tick.
+	var tick := 0.0
 
 	func length() -> float:
 		return cum[cum.size() - 1]
@@ -101,6 +122,14 @@ func setup(main, world_seed: int) -> void:
 		f.material_override = _flame_material()
 		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_fire.add_child(f)
+	add_child(_town_fire)
+	for k in 8:
+		var f := MeshInstance3D.new()
+		f.mesh = _flame_mesh
+		f.material_override = _flame_material()
+		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		f.visible = false
+		_town_fire.add_child(f)
 	_fire_light.light_color = Color(1.0, 0.55, 0.2)
 	_fire_light.omni_range = 18.0
 	_fire_light.light_energy = 4.0
@@ -142,8 +171,70 @@ func sim_step(delta: float) -> void:
 	# Crusades.
 	if t >= next_crusade and not _has_band("crusade") and _route_ready():
 		_send_crusade()
+	_raids(t)
 	for b: Band in bands.duplicate():
 		_step_band(b, delta)
+
+
+## Raids on towns sworn to the tree: one at a time, the first RAID_FIRST after a town first
+## swears, then every RAID_EVERY. Picks the sworn town with no wardens or levy standing in it, the
+## nearest to the capital first.
+func _raids(t: float) -> void:
+	var life: TownLife = _main.town_life
+	if life == null:
+		return
+	var sworn := []
+	for id in life.towns:
+		if life.towns[id]["rule"] == "sworn":
+			sworn.append(life.towns[id]["s"])
+	if sworn.is_empty():
+		return
+	if next_raid < 0.0:
+		next_raid = t + RAID_FIRST
+		return
+	if _raid_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_raid_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_raid_task)
+		_raid_task = -1
+		if not _raid_route.is_empty() and life.towns.get(_raid_town["id"], {}).get("rule", "") == "sworn":
+			_send_raid()
+		return
+	if t < next_raid or _has_band("raid"):
+		return
+	var c: Vector2 = _capital["pos"]
+	sworn.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ga: bool = life.guarded.has(a["id"]) or _main.wardens.levy_of(a["id"]) >= 0
+		var gb: bool = life.guarded.has(b["id"]) or _main.wardens.levy_of(b["id"]) >= 0
+		if ga != gb:
+			return gb  # Unguarded first.
+		return (a["pos"] as Vector2).distance_to(c) < (b["pos"] as Vector2).distance_to(c))
+	_raid_town = sworn[0]
+	_raid_route = PackedVector2Array()
+	next_raid = t + RAID_EVERY
+	_raid_task = WorkerThreadPool.add_task(_build_raid_route)
+
+
+## Waits for a raid's road to be worked out (tests).
+func finish_raid_route() -> void:
+	if _raid_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_raid_task)
+		_raid_task = -1
+		if not _raid_route.is_empty():
+			_send_raid()
+
+
+func _send_raid() -> void:
+	var b := Band.new()
+	b.kind = "raid"
+	b.town = _raid_town
+	b.route = _raid_route
+	b.cum = Crowds._running(_raid_route)
+	b.fear.resize(RAID_SIZE + mini(crusades, 6))
+	bands.append(b)
+	var days := (RAID_JOURNEY + NEAR / WALK) / float(_main.DAY_LENGTH)
+	message.emit("The archbishop sends %d zealots to punish %s for swearing to you. They will be there in about %s." % [
+		b.size(), b.town["name"], "a day" if days < 1.5 else "%d days" % roundi(days)])
 
 
 ## The church sees the roots in its city: cleansers go out at once, the first crusade soon after.
@@ -167,6 +258,17 @@ func _step_band(b: Band, delta: float) -> void:
 			var speed := WALK
 			if b.kind == "crusade" and b.s < b.length() - NEAR:
 				speed = maxf((b.length() - NEAR) / JOURNEY, WALK)
+			elif b.kind == "raid" and b.s < b.length() - NEAR:
+				speed = maxf((b.length() - NEAR) / RAID_JOURNEY, WALK)
+			if b.kind == "raid":
+				var left_r := b.length() - b.s
+				if left_r < NEAR and not b.said.has("near"):
+					b.said["near"] = true
+					banner.emit("Zealots are coming to %s" % b.town["name"])
+					message.emit("%d zealots are on the road into %s, with torches and the archbishop's writ." % [b.size(), b.town["name"]])
+				if raining and left_r < NEAR * 2.0:
+					_go_home(b, "Rain drowned the raiders' torches on the road to %s. They turn back." % b.town["name"])
+					return
 			b.s = minf(b.s + speed * delta, b.length())
 			if b.kind == "crusade":
 				var left := b.length() - b.s
@@ -179,6 +281,11 @@ func _step_band(b: Band, delta: float) -> void:
 					return
 			if b.s >= b.length():
 				_arrive(b)
+		"ravage":
+			if raining:
+				_go_home(b, "The rain put out the raiders' fires in %s. They slink home." % b.town["name"])
+				return
+			_ravage(b, delta)
 		"burn":
 			if raining:
 				_go_home(b, "The rain put out the fire at your trunk. The zealots fall back.")
@@ -190,12 +297,46 @@ func _step_band(b: Band, delta: float) -> void:
 				_go_home(b, "The zealots cheer as your bark blackens, and march home singing.")
 		"home":
 			b.s -= WALK * delta
-			var gone := b.s <= 0.0 or (b.kind == "crusade" and b.s < b.length() - NEAR * 1.5)
+			var gone := b.s <= 0.0 or (b.kind in ["crusade", "raid"] and b.s < b.length() - NEAR * 1.5)
 			if gone:
 				bands.erase(b)
 
 
+## Raiders in a sworn town: every RAID_TICK they burn a patch of roots and preach; the town grows
+## afraid and its faith creeps back. They leave after RAID_STAY.
+func _ravage(b: Band, delta: float) -> void:
+	b.clock += delta
+	b.tick += delta
+	var id: String = b.town["id"]
+	var life: TownLife = _main.town_life
+	var rec: Dictionary = life.towns.get(id, {}) if life != null else {}
+	if rec.is_empty() or rec["rule"] != "sworn":
+		_go_home(b, "Their work in %s done, the raiders march home." % b.town["name"])
+		return
+	if b.tick >= RAID_TICK:
+		b.tick = 0.0
+		var c: Vector2 = b.town["pos"]
+		var a := _rng.randf() * TAU
+		var at := c + Vector2(cos(a), sin(a)) * _rng.randf() * float(b.town["radius"]) * 0.6
+		var lost: float = _main.roots.cut_area(Vector3(at.x, 0, at.y), RAID_BURN, _main.offshoots)
+		if lost > 0.0:
+			roots_lost.emit(lost)
+		var k := float(_standing(b)) / maxf(b.size(), 1.0)
+		rec["faith_base"] = minf(float(rec["faith_base"]) + RAID_FAITH * k, 1.0)
+		rec["fear"] = minf(float(rec["fear"]) + RAID_FEAR * k, 1.0)
+		if lost > 0.5:
+			message.emit("Raiders burned %.0f m of your roots in %s and preached in its market." % [lost, b.town["name"]])
+	if b.clock >= RAID_STAY:
+		_go_home(b, "The raiders leave %s, singing. Its people look at your roots differently now." % b.town["name"])
+
+
 func _arrive(b: Band) -> void:
+	if b.kind == "raid":
+		b.state = "ravage"
+		b.tick = RAID_TICK * 0.5
+		banner.emit("Zealots are burning roots in %s" % b.town["name"])
+		message.emit("Raiders are burning your roots in %s. Send its levy or your wardens, or bring rain." % b.town["name"])
+		return
 	if b.kind == "cleanse":
 		var at: Vector2 = b.route[b.route.size() - 1]
 		var lost: float = _main.roots.cut_area(Vector3(at.x, 0, at.y), CLEANSE_RADIUS, _main.offshoots)
@@ -214,7 +355,7 @@ func _go_home(b: Band, text: String) -> void:
 	if b.state == "home":
 		return
 	b.state = "home"
-	if b.kind == "crusade" and b.s >= b.length():
+	if b.kind in ["crusade", "raid"] and b.s >= b.length():
 		b.s = b.length()
 	message.emit(text)
 
@@ -265,7 +406,7 @@ func _fall() -> void:
 			bands.erase(b)
 		else:
 			b.state = "home"
-			if b.kind == "crusade" and b.s >= b.length():
+			if b.kind in ["crusade", "raid"] and b.s >= b.length():
 				b.s = b.length()
 	var city: String = _capital.get("name", "the capital")
 	banner.emit("The cathedral of %s has fallen" % city)
@@ -312,7 +453,7 @@ func lightning(at: Vector3, radius: float) -> void:
 func frighten_at(at: Vector3, radius: float, amount: float) -> int:
 	var n := 0
 	for b: Band in bands:
-		if b.state == "home" or (b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR):
+		if b.state == "home" or _far(b):
 			continue  # Gone, or still far off on the long road.
 		var pos := zealot_positions(b)
 		var hit := false
@@ -335,7 +476,7 @@ func nearest_zealot(at: Vector3, max_d: float, unbroken := false) -> Vector3:
 	var best := Vector3.INF
 	var best_d := max_d
 	for b: Band in bands:
-		if b.state == "home" or (b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR):
+		if b.state == "home" or _far(b):
 			continue
 		var pos := zealot_positions(b)
 		for i in pos.size():
@@ -349,6 +490,19 @@ func nearest_zealot(at: Vector3, max_d: float, unbroken := false) -> Vector3:
 	return best
 
 
+## Whether raiders are in (or on the last stretch into) town `id`.
+func raiding(id: String) -> bool:
+	for b: Band in bands:
+		if b.kind == "raid" and b.town.get("id", "") == id and b.state != "home" and not _far(b):
+			return true
+	return false
+
+
+## Still on the long, unseen part of the road.
+static func _far(b: Band) -> bool:
+	return b.kind in ["crusade", "raid"] and b.state == "go" and b.s < b.length() - NEAR
+
+
 func _maybe_rout(b: Band) -> void:
 	var total := 0.0
 	for f in b.fear:
@@ -358,7 +512,7 @@ func _maybe_rout(b: Band) -> void:
 			_fall()
 		return
 	if b.size() > 0 and total / b.size() > ROUT:
-		_go_home(b, "The zealots broke and ran!")
+		_go_home(b, "The raiders broke and ran from %s!" % b.town["name"] if b.kind == "raid" else "The zealots broke and ran!")
 
 
 ## True if any root has reached the capital (checks only new roots, from the roots' grow log).
@@ -415,6 +569,9 @@ func _exit_tree() -> void:
 	if _route_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_route_task)
 		_route_task = -1
+	if _raid_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_raid_task)
+		_raid_task = -1
 
 
 func _start_route() -> void:
@@ -441,13 +598,61 @@ func finish_route() -> void:
 ## Shortest way by road from the capital to Thornwick's road, then down the valley road to the
 ## trunk. Runs on a worker thread (road lookups can roll many settlements).
 func _build_route() -> void:
+	var found := _road_path(Roads.THORNWICK, _main.terrain.heights.roads.thornwick["pos"])
+	var out: PackedVector2Array = found[0]
+	if out.is_empty():
+		# No road found: march straight across country.
+		out = PackedVector2Array([_capital["pos"], Vector2(WorldLayout.ROAD[0].x, WorldLayout.ROAD[0].z)])
+		_route_from = "the east"
+	else:
+		_route_from = found[1]
+	out.insert(0, _seat)
+	# Down the valley road toward the tree, then across to the trunk.
+	for i in range(1, 4):
+		var q: Vector3 = WorldLayout.ROAD[i]
+		out.append(Vector2(q.x, q.z))
+	out.append(Vector2(-4.0, -4.0))
+	_route = out
+
+
+## The road from the cathedral to the town a raid is for, ending in its market (worker thread).
+func _build_raid_route() -> void:
+	var town := with_spot(_raid_town, _main.terrain.heights)
+	var goal: Vector2 = town["spot"]
+	var found := _road_path(town["id"], town["pos"])
+	var out: PackedVector2Array = found[0]
+	if out.is_empty():
+		out = PackedVector2Array([_capital["pos"]])
+	out.insert(0, _seat)
+	if out[out.size() - 1].distance_to(goal) > 1.0:
+		out.append(goal)
+	_raid_route = out
+	_raid_town = town
+
+
+## A copy of settlement `s` with "spot" (world x, z of its market or green, where raiders gather)
+## and "spot_r" (that square's radius).
+static func with_spot(s: Dictionary, heights) -> Dictionary:
+	var town := s.duplicate()
+	var c: Vector2 = s["pos"]
+	town["spot"] = c
+	town["spot_r"] = 10.0
+	var plan := TownPlan.make(s, heights)
+	if plan != null and not plan.squares.is_empty():
+		town["spot"] = c + (plan.squares[0][0] as Vector2)
+		town["spot_r"] = maxf(float(plan.squares[0][1]), 6.0)
+	return town
+
+
+## Shortest way by road (A* over Roads.links_of) from the capital to settlement `goal_id` at
+## `goal_pos`: [path, name of the last place passed before it], or [empty, ""] if none.
+func _road_path(goal_id: String, goal_pos: Vector2) -> Array:
 	var roads: Roads = _main.terrain.heights.roads
 	var dist := {_capital["id"]: 0.0}
 	var prev := {}  ## id -> [previous settlement, path from it]
 	var nodes := {_capital["id"]: _capital}
 	var done := {}
 	var goal := ""
-	var goal_pos: Vector2 = roads.thornwick["pos"]
 	for step in 3000:
 		var best := ""
 		var best_d := INF
@@ -460,7 +665,7 @@ func _build_route() -> void:
 				best = id
 		if best == "":
 			break
-		if best == Roads.THORNWICK:
+		if best == goal_id:
 			goal = best
 			break
 		best_d = dist[best]
@@ -474,29 +679,21 @@ func _build_route() -> void:
 				prev[o["id"]] = [nodes[best], path]
 				nodes[o["id"]] = o
 	var out := PackedVector2Array()
+	var from := ""
 	if goal == "":
-		# No road found: march straight across country.
-		out = PackedVector2Array([_capital["pos"], Vector2(WorldLayout.ROAD[0].x, WorldLayout.ROAD[0].z)])
-		_route_from = "the east"
-	else:
-		var chain := []
-		var id := goal
-		while prev.has(id):
-			chain.push_front(prev[id][1])
-			if _route_from == "" and prev[id][0]["id"] != Roads.THORNWICK:
-				_route_from = prev[id][0]["name"]
-			id = prev[id][0]["id"]
-		for path: PackedVector2Array in chain:
-			for q in path:
-				if out.is_empty() or out[out.size() - 1].distance_to(q) > 0.5:
-					out.append(q)
-	out.insert(0, _seat)
-	# Down the valley road toward the tree, then across to the trunk.
-	for i in range(1, 4):
-		var q: Vector3 = WorldLayout.ROAD[i]
-		out.append(Vector2(q.x, q.z))
-	out.append(Vector2(-4.0, -4.0))
-	_route = out
+		return [out, from]
+	var chain := []
+	var id := goal
+	while prev.has(id):
+		chain.push_front(prev[id][1])
+		if from == "" and prev[id][0]["id"] != goal_id:
+			from = prev[id][0]["name"]
+		id = prev[id][0]["id"]
+	for path: PackedVector2Array in chain:
+		for q in path:
+			if out.is_empty() or out[out.size() - 1].distance_to(q) > 0.5:
+				out.append(q)
+	return [out, from]
 
 
 # --- Where the zealots are, and drawing them ------------------------------------------------------
@@ -512,6 +709,14 @@ func zealot_positions(b: Band) -> PackedVector3Array:
 			var a := TAU * i / n + 0.4
 			var back := 2.5 if b.fear[i] >= 0.9 else 0.0
 			out.append(_ground(Vector2(cos(a), sin(a)) * (r + back)))
+		return out
+	if b.state == "ravage":  # Scattered round the market, torches out; the broken hang back.
+		var c: Vector2 = b.town.get("spot", b.town["pos"])
+		var sr: float = minf(b.town.get("spot_r", 10.0), 16.0)
+		for i in n:
+			var a := TAU * float(i) / n + 0.3 * sin(b.clock * 0.2 + i)
+			var r := sr * (0.45 + 0.2 * float(i % 3)) + (8.0 if b.fear[i] >= 0.9 else 0.0)
+			out.append(_ground(c + Vector2(cos(a), sin(a)) * r))
 		return out
 	if b.state == "hold":  # Ranks on the cathedral steps, facing the market; the broken shrink aside.
 		var f: Vector2 = _close["front"]
@@ -544,13 +749,26 @@ func _process(_delta: float) -> void:
 	var lights := 0
 	var t := Time.get_ticks_msec() * 0.001
 	var burning := false
+	var fires := 0
 	for b: Band in bands:
-		if b.kind == "crusade" and b.state == "go" and b.s < b.length() - NEAR:
+		if _far(b):
 			continue  # Still on the long road.
 		var holding := b.state == "hold"
 		if b.state == "burn":
 			burning = true
 		var pos := zealot_positions(b)
+		if b.state == "ravage":  # Small fires where they've been, round the market.
+			for i in mini(b.size(), _town_fire.get_child_count()):
+				if b.fear[i] >= 0.9 or not _main.perception.sees(pos[i]):
+					continue
+				var f: MeshInstance3D = _town_fire.get_child(fires)
+				fires += 1
+				var sp: Vector2 = b.town.get("spot", b.town["pos"])
+				var o := (Vector2(pos[i].x, pos[i].z) - sp).normalized() * 1.6
+				f.visible = true
+				f.position = _ground(Vector2(pos[i].x, pos[i].z) + o)
+				var sc := 7.0 + sin(t * 9.0 + i * 1.7) * 1.5
+				f.scale = Vector3(sc, sc * (1.2 + sin(t * 13.0 + i) * 0.3), sc)
 		var lit := false
 		for i in b.size():
 			var p: Vector3 = pos[i]
@@ -564,6 +782,9 @@ func _process(_delta: float) -> void:
 			var face := Vector2(ahead.x - p.x, ahead.z - p.z)
 			if holding:
 				face = _close["front"]
+			elif b.state == "ravage":
+				var c: Vector2 = b.town.get("spot", b.town["pos"])
+				face = Vector2(p.x - c.x, p.z - c.y)  # Outward, torches to the houses.
 			if b.state == "home":
 				face = -face
 			if face.length_squared() > 0.01:
@@ -580,6 +801,8 @@ func _process(_delta: float) -> void:
 		_views[k].visible = false
 	for k in range(lights, _lights.size()):
 		_lights[k].visible = false
+	for k in range(fires, _town_fire.get_child_count()):
+		_town_fire.get_child(k).visible = false
 	_fire.visible = burning and _main.perception.sees(Vector3.ZERO)
 	if _fire.visible:
 		var r := maxf(1.0, _main.tree.height * 0.05)
@@ -669,7 +892,7 @@ static func _flame_material() -> StandardMaterial3D:
 
 func to_dict() -> Dictionary:
 	return {"active": active, "crusades": crusades, "next": next_crusade - _main.sim_time, "recruits": recruits,
-		"fallen": fallen}
+		"fallen": fallen, "next_raid": next_raid - _main.sim_time if next_raid >= 0.0 else -1.0}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -677,6 +900,8 @@ func from_dict(d: Dictionary) -> void:
 	crusades = int(d.get("crusades", 0))
 	recruits = int(d.get("recruits", 0))
 	fallen = bool(d.get("fallen", false))
+	var nr := float(d.get("next_raid", -1.0))
+	next_raid = _main.sim_time + nr if nr >= 0.0 else -1.0
 	if _main.towns != null:
 		_main.towns.set_seat_fallen(fallen)
 	next_crusade = _main.sim_time + float(d.get("next", FIRST_CRUSADE))

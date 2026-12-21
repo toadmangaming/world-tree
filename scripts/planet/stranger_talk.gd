@@ -116,6 +116,13 @@ const LINES := {
 		"The archbishop's men came preaching again. We gave them bread and sent them home.",
 		"Since we swore, the wells are full and the barley stands up straight.",
 	],
+	"raid": [
+		"They're burning the roots by the well. Get inside and bar the door.",
+		"A friar read out our names in the market. Mine was third.",
+		"They say we can still be forgiven if we light the fires ourselves.",
+		"My uncle hid the tithe sheaf under the hay. They'll not find it.",
+		"Where's our levy? Where's the tree's men? We swore, didn't we?",
+	],
 	"levy": [
 		"My brother went with the levy. He took his grandfather's spear and a cheese.",
 		"They go down into the roots and come up miles off. He says it smells of wet earth the whole way.",
@@ -218,6 +225,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "night"
 	if ctx.get("fallen", false) and rng.randf() < 0.35:
 		return "fallen"  # The cathedral fell to the tree's wardens.
+	if ctx.get("raid", false) and not ctx.has("to") and rng.randf() < 0.5:
+		return "raid"  # Raiders are burning roots in their streets.
 	if ctx.get("levy", false) and not ctx.has("to") and rng.randf() < 0.3:
 		return "levy"  # Their own folk are out fighting for the tree.
 	if ctx.get("crusade", false) and rng.randf() < 0.35:

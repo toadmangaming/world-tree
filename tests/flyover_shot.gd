@@ -96,7 +96,7 @@ func _process(_delta: float) -> bool:
 			var info: Dictionary = _main.crowds.describe(_main.sim_time + 40.0, _main.hour())
 			print("listening to: %s (seed %d, t %.0f, hour %.1f)" % [info, _main.crowds.selected, _main.sim_time + 40.0, _main.hour()])
 			_main.hud.show_stranger(info)
-		if shot[0].begins_with("banner_"):
+		if shot[0].begins_with("banner_") or shot[0].begins_with("raid"):
 			_main.hud.show_banner("")  # The start banner would cover the flag.
 		if shot.size() > 3:  # A time of day for this shot.
 			_main.sim_time = shot[3]
@@ -148,6 +148,32 @@ func _mood_shots() -> Array:
 			rec2["fear"] = 0.9
 	_main.towns.set_rules(_main.town_life.rules())
 	var p := Vector3(c.x, 0, c.y)
+	if "raid" in OS.get_cmdline_user_args():  # The church's raiders burning roots in the town.
+		var ch: Church = _main.church
+		ch.process_mode = Node.PROCESS_MODE_ALWAYS
+		var b := Church.Band.new()
+		b.kind = "raid"
+		b.town = Church.with_spot(town, _main.terrain.heights)
+		var spot: Vector2 = b.town["spot"]
+		b.route = PackedVector2Array([c + Vector2(-500, 0), spot])
+		b.cum = Crowds._running(b.route)
+		b.s = b.length()
+		b.state = "ravage"
+		b.clock = 30.0
+		b.fear.resize(10)
+		ch.bands.append(b)
+		_main.perception.add_circle(p, 600.0)
+		var sp3 := Vector3(spot.x, 0, spot.y)
+		var shots := [["raid_town", sp3, 40.0, _main.DAY_LENGTH * 0.62], ["raid_day", sp3, 35.0, _main.DAY_LENGTH * 0.25]]
+		if "levy" in OS.get_cmdline_user_args():
+			var w: Wardens = _main.wardens
+			w.process_mode = Node.PROCESS_MODE_ALWAYS
+			w.muster(town)
+			var lv: Wardens.Band = w.bands[w.bands.size() - 1]
+			lv.pos = w._ground(spot + Vector2(minf(float(b.town["spot_r"]), 16.0) + 4.0, 2))
+			lv.face = Vector2(-1, 0)
+			shots.append(["raid_levy", sp3 + Vector3(10, 0, 2), 34.0, _main.DAY_LENGTH * 0.25])
+		return shots
 	var sq: Array = TownPlan.make(town, _main.terrain.heights).squares
 	# The pole stands to one side of the green (TownStreamer._raise_banners); aim at its cloth.
 	var flag := p if sq.is_empty() else p + Vector3(sq[0][0].x + float(sq[0][1]) * 0.55 + 4.0, 0, sq[0][0].y)
