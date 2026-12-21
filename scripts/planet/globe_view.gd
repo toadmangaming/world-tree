@@ -59,6 +59,8 @@ var _mark_clock := 0.0
 var _dots: Array = []  ## [MeshInstance3D, globe position]
 var _labels: Array = []
 var _age := 0.0
+var _press := Vector2.ZERO
+var _dragged := 0.0
 
 
 func setup(main) -> void:
@@ -76,7 +78,7 @@ func setup(main) -> void:
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.visible = false
 	add_child(_rect)
-	_hint.text = "Planet view   Drag to turn it   Scroll to zoom   Scroll in or press M to go back"
+	_hint.text = "Planet view   Drag to turn it   Scroll to zoom   Click a place to go there   Scroll in or M to go back"
 	_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -287,11 +289,47 @@ func _input(event: InputEvent) -> void:
 				close()
 			else:
 				_goal_dist = clampf(_goal_dist / 1.15, MIN_DIST, MAX_DIST)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_press = event.position
+				_dragged = 0.0
+			elif _dragged < 6.0 and _t >= 1.0:  # A click, not a drag: go to the place under it.
+				var where := pick(event.position)
+				if where != Vector2.INF:
+					dive(where)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		if event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
+			_dragged += event.relative.length()
 			turn(event.relative)
 		get_viewport().set_input_as_handled()
+
+
+## The map position (x, z) of the marker under screen point `at` (the tree, a place the roots
+## reached, a band), or INF.
+func pick(at: Vector2) -> Vector2:
+	var best := 22.0
+	var out := Vector2.INF
+	var cd := _cam.position.normalized()
+	var horizon := R / maxf(_cam.position.length(), R)
+	for d in _dots:
+		var p: Vector3 = d[1]
+		if d[3] == Vector2.INF or _cam.is_position_behind(p) or p.normalized().dot(cd) < horizon:
+			continue
+		var dd := _cam.unproject_position(p).distance_to(at)
+		if dd < best:
+			best = dd
+			out = d[3]
+	return out
+
+
+## Dives back down to map position `xz` instead of where the camera was looking.
+func dive(xz: Vector2) -> void:
+	var rig: CameraRig = _main.rig
+	rig.target_x = xz.x
+	rig.target_z = xz.y
+	_home = WorldHeight._direction(xz.x, xz.y)
+	close()
 
 
 ## Turns the globe under the camera by a mouse drag of `px` pixels.
@@ -480,7 +518,7 @@ func _refresh_marks() -> void:
 	for l in _labels:
 		l.queue_free()
 	_labels.clear()
-	_dot(to_globe(0, 0, 2.0), Color(0.55, 1.0, 0.4), 1.6, "Your tree")
+	_dot(to_globe(0, 0, 2.0), Color(0.55, 1.0, 0.4), 1.6, "Your tree", Vector2(6, 4))
 	var church: Church = _main.church
 	var fallen: bool = church != null and church.fallen
 	var close := _dist < TOWN_LABELS
@@ -501,29 +539,30 @@ func _refresh_marks() -> void:
 		if st.get("capital", false):
 			c = Color(0.2, 0.65, 0.25) if fallen else TownKit.CHURCH_PURPLE
 			label = "%s%s" % [name, " (yours)" if fallen else ""]
-		_dot(to_globe(p.x, p.y, 2.0), c, 1.3 if big else 0.7, label)
+		_dot(to_globe(p.x, p.y, 2.0), c, 1.3 if big else 0.7, label, p)
 	if church != null:
 		for b: Church.Band in church.bands:
 			if b.kind == "guard" or b.route.size() < 2:
 				continue
 			var at: Array = Crowds._at(b.route, b.cum, clampf(b.s, 0.0, b.length()))
 			var q: Vector2 = at[0]
-			_dot(to_globe(q.x, q.y, 3.0), Color(0.75, 0.3, 0.95), 0.9, "")
+			_dot(to_globe(q.x, q.y, 3.0), Color(0.75, 0.3, 0.95), 0.9, "", q if not Church._far(b) else Vector2.INF)
 	var wardens: Wardens = _main.wardens
 	if wardens != null:
 		for wb: Wardens.Band in wardens.bands:
-			_dot(to_globe(wb.pos.x, wb.pos.z, 3.0), Color(0.6, 1.0, 0.45) if wb.kind == "warden" else TownKit.BANNER_GOLD, 0.7, "")
+			_dot(to_globe(wb.pos.x, wb.pos.z, 3.0), Color(0.6, 1.0, 0.45) if wb.kind == "warden" else TownKit.BANNER_GOLD, 0.7, "",
+				Vector2(wb.pos.x, wb.pos.z))
 	_scale_marks()
 
 
-func _dot(at: Vector3, color: Color, size: float, label: String) -> void:
+func _dot(at: Vector3, color: Color, size: float, label: String, goto := Vector2.INF) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _dot_mesh
 	m.material_override = _dot_mat(color)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = at
 	_marks.add_child(m)
-	_dots.append([m, at, size])
+	_dots.append([m, at, size, goto])
 	if label != "":
 		var l := Label3D.new()
 		l.text = label

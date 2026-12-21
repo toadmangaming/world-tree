@@ -95,6 +95,22 @@ func _process(_delta: float) -> bool:
 	_check(labels.has("Your tree") and labels.has(cap["name"]), "the tree and %s are marked" % cap["name"])
 	_check(g._dots.size() == reached + 1, "a marker for each place the roots reached, nothing else")
 	_check(int(g._planet_mat.get_shader_parameter("light_count")) == mini(reached, GlobeView.MAX_LIGHTS), "lights only there")
+	# Clicking the capital's marker dives down to it.
+	var cp3 := GlobeView.to_globe(c.x, c.y, 2.0)
+	g._dist = GlobeView.R * 1.2
+	g._goal_dist = g._dist
+	g._place_camera()
+	var where := g.pick(g._cam.unproject_position(cp3) + Vector2(3, -2))
+	_check(where.distance_to(c) < 1.0, "a click on %s's marker picks it" % cap["name"])
+	_check(g.pick(Vector2(5, 5)) == Vector2.INF, "a click on empty land picks nothing")
+	g.dive(where)
+	for i in 100:
+		g._process(0.02)
+	_check(not g.is_open and Vector2(rig.target_x, rig.target_z).distance_to(c) < 1.0, "and the camera lands there")
+	g.dive(Vector2(6, 4))  # (Closed already: just puts the camera home.)
+	_key(KEY_M)
+	for i in 100:
+		g._process(0.02)
 	var d0: Vector3 = g._dir
 	g.turn(Vector2(200, 0))
 	_check(g._dir.angle_to(d0) > 0.05, "dragging turns it")
