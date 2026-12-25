@@ -22,6 +22,7 @@ const WALK := 2.2  ## m/s near the towns.
 const FAR := 30.0  ## Meters of road covered per game second between them.
 const NEAR := 300.0  ## Meters past a town's edge walked at WALK (at most NEAR_MAX from its middle).
 const NEAR_MAX := 900.0
+const HOME_NEAR := 460.0  ## The whole valley road, past the tree, is walked too.
 const MAX_ROAD := 60000.0  ## No one hauls goods farther than this.
 const TOUCH := 6.0  ## Roots this close to a wagon can feel it.
 const WRECK := 60.0  ## Game seconds the wreck lies in the road.
@@ -29,6 +30,7 @@ const FILL := 0.08  ## Food a load brings the town that buys it (twice that for 
 const SOLD := 0.04  ## Food the silver buys the town that sold it.
 const NEWS := 0.1  ## How far a town's feelings move toward those of a town its traders come from.
 const RUMOUR := 0.35  ## The same for a town that has only heard of the tree.
+const HOME_FOOD := 0.5  ## Days of food a load brings Thornwick (twice that for grain and salt fish).
 const SHARE := 0.4  ## Part of a load friendly traders leave.
 
 ## What towns sell: [name, colour of the bales, water, nutrients, energy in a load, feeds people].
@@ -69,6 +71,8 @@ func setup(main) -> void:
 
 ## What settlement `s` sells, as an index into GOODS.
 static func good_of(s: Dictionary) -> int:
+	if s["id"] == Roads.THORNWICK:
+		return 1  # Wool, off its own sheep.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.get("seed", 0)), "goods"])
 	rng.randi()
@@ -84,8 +88,7 @@ func sim_step(delta: float) -> void:
 	_clock = 0.0
 	_learn_roads()
 	var now: float = _main.sim_time
-	var towns: Dictionary = _main.town_life.towns
-	for id: String in towns:
+	for id: String in _main.town_life.places():
 		if not next.has(id):  # The first wagons a while after the roots arrive, not all at once.
 			next[id] = now + float(_main.DAY_LENGTH) * (0.3 + 0.2 * (next.size() % 5))
 		elif out.size() < MAX_OUT and now >= float(next[id]) and _links.has(id) and trades(id):
@@ -115,23 +118,45 @@ func _learn_roads() -> void:
 		if not WorkerThreadPool.is_task_completed(_task):
 			return
 		finish()
-	for id: String in _main.town_life.towns:
+	for id: String in _main.town_life.places():
 		if not _links.has(id):
-			_asked = _main.town_life.towns[id]["s"]
+			_asked = _settlement(id)
 			_task = WorkerThreadPool.add_task(_look.bind(_asked), false, "trade roads")
 			return
+
+
+## Settlement `id` as the roads know it (Thornwick's is the west end of the valley road).
+func _settlement(id: String) -> Dictionary:
+	return _roads.thornwick if id == Roads.THORNWICK else _main.town_life.towns[id]["s"]
 
 
 func _look(s: Dictionary) -> void:
 	var list := []
 	for l in _roads.links_of(s):
 		var path: PackedVector2Array = l[1]
-		if l[0]["id"] == Roads.THORNWICK or path.size() < 2:
+		if path.size() < 2:
 			continue
+		if s["id"] == Roads.THORNWICK:
+			var valley := valley_road()
+			valley.reverse()
+			valley.append_array(path.slice(1))
+			path = valley
+		elif l[0]["id"] == Roads.THORNWICK:
+			path = path.slice(0, path.size() - 1)
+			path.append_array(valley_road())
 		var cum := Crowds._running(path)
 		if cum[cum.size() - 1] <= MAX_ROAD:
 			list.append([l[0], path, cum])
 	_found = list
+
+
+## The valley road, from its west end past the tree to Thornwick's green.
+static func valley_road() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in WorldLayout.ROAD.size() - 1:
+		out.append(Vector2(WorldLayout.ROAD[i].x, WorldLayout.ROAD[i].z))
+	out.append(Vector2(WorldLayout.VILLAGE_CENTER.x, WorldLayout.VILLAGE_CENTER.z))
+	return out
 
 
 ## Waits for the running lookup and takes its answer.
@@ -158,23 +183,35 @@ func _send(id: String) -> void:
 		if not trades(l[0]["id"]):
 			continue
 		trips[id] = n + k + 1
-		var s: Dictionary = _main.town_life.towns[id]["s"]
+		var s := _settlement(id)
+		var to: Dictionary = l[0]
+		var path: PackedVector2Array = l[1]
 		var cum: PackedFloat32Array = l[2]
-		var c := {"from": s, "to": l[0], "good": good_of(s), "path": l[1], "cum": cum, "start": _main.sim_time,
-			"near": near_ends(s, l[0], cum[cum.size() - 1]), "paid": false, "wreck": -1.0, "at": 0.0}
+		if id == Roads.THORNWICK and n % 2 == 1 and _main.town_life.place(to["id"]).is_empty():
+			# Its neighbour isn't known yet, so nothing else would send that place's wagons here.
+			to = s
+			s = l[0]
+			path = path.duplicate()
+			path.reverse()
+			cum = Crowds._running(path)
+		var c := {"from": s, "to": to, "good": good_of(s), "path": path, "cum": cum, "start": _main.sim_time,
+			"near": near_ends(s, to, cum[cum.size() - 1]), "paid": false, "wreck": -1.0, "at": 0.0}
 		c["days"] = travel_time(c)
 		out.append(c)
 		if not told:
 			told = true
 			message.emit("Traders set out from %s with %s for %s. If your roots are under them, Writhe (3) tips the wagons and the load is yours, but both towns will remember it." % [
-				s["name"], GOODS[c["good"]][0], l[0]["name"]])
+				s["name"], GOODS[c["good"]][0], to["name"]])
 		return
 
 
 ## How many meters at each end of a road `length` long are walked at WALK.
 static func near_ends(a: Dictionary, b: Dictionary, length: float) -> Vector2:
-	return Vector2(minf(minf(float(a["radius"]) + NEAR, NEAR_MAX), length * 0.5),
-		minf(minf(float(b["radius"]) + NEAR, NEAR_MAX), length * 0.5))
+	return Vector2(minf(_near(a), length * 0.5), minf(_near(b), length * 0.5))
+
+
+static func _near(s: Dictionary) -> float:
+	return HOME_NEAR if s["id"] == Roads.THORNWICK else minf(float(s["radius"]) + NEAR, NEAR_MAX)
 
 
 ## Game seconds caravan `c` needs for the whole road.
@@ -234,7 +271,7 @@ func over_roots(c: Dictionary) -> bool:
 
 ## Traders from a town fond of the tree leave it some of their load on the way over its roots.
 func _maybe_share(c: Dictionary) -> void:
-	var t: Dictionary = _main.town_life.towns.get(c["from"]["id"], {})
+	var t: Dictionary = _main.town_life.place(c["from"]["id"])
 	if t.is_empty() or (t["rule"] != "sworn" and t["love"] < TownLife.OFFER_LOVE) or not over_roots(c):
 		return
 	c["paid"] = true
@@ -272,6 +309,8 @@ func writhe() -> int:
 				t["love"] = maxf(float(t["love"]) - 0.12, 0.0)
 				t["fear"] = minf(float(t["fear"]) + 0.08, 1.0)
 				_main.houses.deed(id, "robbed")
+			elif id == Roads.THORNWICK:  # Its people saw or heard for themselves.
+				_main.houses.deed(id, "robbed")
 			else:
 				_hear(id, 0.0, 0.6)
 		message.emit("The road heaves and the wagons from %s go over. You swallow the %s: %.0f water, %.0f nutrients, %.0f energy." % [
@@ -281,11 +320,19 @@ func writhe() -> int:
 
 func _arrive(c: Dictionary) -> void:
 	var towns: Dictionary = _main.town_life.towns
-	var from: Dictionary = towns.get(c["from"]["id"], {})
+	var from: Dictionary = _main.town_life.place(c["from"]["id"])
+	var id: String = c["to"]["id"]
+	if id == Roads.THORNWICK:
+		var village: Village = _main.village
+		village.food += village.villagers.size() * HOME_FOOD * (2.0 if GOODS[c["good"]][5] else 1.0)
+		message.emit("Traders from %s are selling %s on Thornwick's green." % [c["from"]["name"], GOODS[c["good"]][0]])
+		if not from.is_empty():
+			for v in village.villagers:
+				v.love = lerpf(v.love, from["love"], NEWS * 0.5)
+		return
 	if from.is_empty():
 		return
 	from["food"] = minf(float(from["food"]) + SOLD, 1.0)
-	var id: String = c["to"]["id"]
 	if towns.has(id):
 		var to: Dictionary = towns[id]
 		to["food"] = minf(float(to["food"]) + FILL * (2.0 if GOODS[c["good"]][5] else 1.0), 1.0)
@@ -344,7 +391,9 @@ func _process(_delta: float) -> void:
 			var at := wagon_at(c, i)
 			var p: Vector2 = at[0]
 			var dir: Vector2 = at[1]
-			var pos := Vector3(p.x, _main.terrain.height_at(p.x, p.y) + Crowds.LIFT, p.y)
+			# Roads out in the country are drawn a little above the ground; the valley's is painted on it.
+			var lift := Crowds.LIFT * smoothstep(190.0, 200.0, maxf(absf(p.x), absf(p.y)))
+			var pos := Vector3(p.x, _main.terrain.height_at(p.x, p.y) + lift, p.y)
 			var seen: bool = _main.perception.sees(pos) and _meters(c) >= i * GAP
 			var wagon: MeshInstance3D = view.get_child(i * 2)
 			var man: MeshInstance3D = view.get_child(i * 2 + 1)

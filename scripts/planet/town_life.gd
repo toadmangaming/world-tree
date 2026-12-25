@@ -409,6 +409,9 @@ func _meters(t: Dictionary) -> Vector2:
 func felt(kind: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	var sweet: float = 1.0 + 0.5 * _main.tree.skills.level("sweet_fruit")
+	var home := place(Roads.THORNWICK)
+	if not home.is_empty() and kind != "writhe":  # The lord only hears of a Writhe someone saw (main).
+		_tell_lord(Roads.THORNWICK, "fed" if kind == "fruit" and home["food"] < 0.3 else kind)
 	for id in towns:
 		var t: Dictionary = towns[id]
 		if t["cells"].is_empty():
@@ -442,6 +445,45 @@ func lightning(at: Vector3) -> void:
 
 
 # --- Reading it -----------------------------------------------------------------------------------
+
+## How town `id` feels, as its record, or an empty dictionary if the tree doesn't know it.
+## Thornwick counts once the tree has found it: its people are simulated one by one, so its record
+## is their average, made fresh each time (changing it does nothing).
+func place(id: String) -> Dictionary:
+	if id != Roads.THORNWICK:
+		return towns.get(id, {})
+	var village: Village = _main.village
+	if village == null or not village.discovered:
+		return {}
+	var c := WorldLayout.VILLAGE_CENTER
+	var s := {"id": id, "name": WorldLayout.VILLAGE_NAME, "tier": Settlements.HAMLET, "pos": Vector2(c.x, c.z),
+		"people": village.villagers.size(), "radius": WorldLayout.VILLAGE_RADIUS, "seed": 0, "capital": false}
+	return {"s": s, "love": village.average_love(), "fear": village.average_fear(), "faith": 0.5,
+		"food": clampf(village.days_of_food() / 10.0, 0.0, 1.0), "rule": "", "fields": 0.0}
+
+
+## Ids of every place the tree knows: the towns its roots reached, and Thornwick once found.
+func places() -> Array:
+	var out: Array = towns.keys()
+	if not place(Roads.THORNWICK).is_empty():
+		out.push_front(Roads.THORNWICK)
+	return out
+
+
+## The root cells in place `id`'s land.
+func cells_in(id: String) -> Array:
+	if id != Roads.THORNWICK:
+		return towns[id]["cells"].keys()
+	var out := []
+	var c := WorldLayout.VILLAGE_CENTER
+	var r := int((WorldLayout.VILLAGE_RADIUS + 30.0) / Soil.CELL_SIZE)
+	for x in range(-r, r + 1):
+		for z in range(-r, r + 1):
+			var i: int = _main.soil.index_at(c + Vector3(x, 0, z) * Soil.CELL_SIZE)
+			if _main.roots.cell_lengths.has(i):
+				out.append(i)
+	return out
+
 
 ## The record of the town called `name`, or an empty dictionary if the roots never reached it.
 func by_name(name: String) -> Dictionary:

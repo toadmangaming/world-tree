@@ -856,6 +856,8 @@ func use_power(power: String) -> bool:
 			town_life.felt("writhe")
 			houses.writhe()
 			caravans.writhe()
+			if n > 0:
+				houses.deed(Roads.THORNWICK, "writhe")
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
 			if z > 0:
 				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)
