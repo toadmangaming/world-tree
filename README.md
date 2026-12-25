@@ -111,6 +111,16 @@ the church's favour, the crown, or peace, so the same deed can please one lord a
 - An enemy sends axemen to cut your roots in their towns every two days. Writhe (3), or wardens or a levy standing
   there, turns them back.
 
+### Traders
+
+Each town your roots reach sells one thing (grain, wool, timber, ale, salt fish, cloth or iron) and sends wagons of it
+to its neighbours by road. A load fills the buyer's barns, and the carters tell people about you, so a place you
+haven't reached yet can already love or fear you when you get there.
+
+- Traders from a town that is fond of you leave a share when they pass over your roots.
+- Writhe (3) under the wagons tips them over and you take the whole load. Both towns and their lords remember it.
+- Nobody trades with a town you took by fear.
+
 ### Goals
 
 Three goals sit at the top left: a quick one, a longer one and a big one (the next growth stage, then towns, the

@@ -137,6 +137,12 @@ const LINES := {
 		"One day we'll take torches to those roots. Not today. But one day.",
 		"The reeve counts out the tribute every dawn and won't look anyone in the eye.",
 	],
+	"trade": [
+		"Three wagons of {good} going out in the morning, if the axle's mended.",
+		"The carters were in last night. They'd drunk half the news before they told it.",
+		"You can't give {good} away here. Two valleys over they'll fight you for it.",
+		"My cousin drives the {good}. He says the road moves some nights. He also drinks.",
+	],
 	"lord": [
 		"{lord}'s steward was round about the rent. He counted the hens, the thief.",
 		"House {house} wants the road mended before the frost. We're to do it, naturally.",
@@ -251,6 +257,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:
 		return ctx["mood"]  # Roots are in their fields: how the town feels about the tree.
+	if ctx.get("good", "") != "" and not ctx.has("to") and rng.randf() < 0.12:
+		return "trade"  # What the town sells, and the carters who take it.
 	if ctx.get("lord_talk", "") != "" and not ctx.has("to") and rng.randf() < 0.15:
 		return ctx["lord_talk"]  # Whoever holds the town, and what they make of the tree.
 	var ward: String = ctx.get("district_kind", "")
@@ -271,4 +279,5 @@ static func _fill(text: String, ctx: Dictionary, rng: RandomNumberGenerator) -> 
 	return text.format({"town": ctx.get("town", "town"), "from": ctx.get("from", "the last town"),
 		"to": ctx.get("to", "the next town"), "capital": ctx.get("capital", "the capital"), "name": neighbour,
 		"district": ctx.get("district", "this street"), "craft": ctx.get("craft", ""),
-		"lord": ctx.get("lord", "his lordship"), "house": ctx.get("house", "")})
+		"lord": ctx.get("lord", "his lordship"), "house": ctx.get("house", ""),
+		"good": ctx.get("good", "goods")})

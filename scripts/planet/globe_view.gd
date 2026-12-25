@@ -10,7 +10,7 @@ extends CanvasLayer
 ##
 ## On it: your roots (lines), the tree, the capital and the towns you know (coloured by whether
 ## they're sworn to you or taken), and the bands out in the world: crusades and raids on the march,
-## your wardens and levies. Land the tree knows (around its roots) is bright; the rest is dim.
+## your wardens and levies, traders' wagons. Land the tree knows (around its roots) is bright; the rest is dim.
 ## The sun follows the game's clock.
 
 const R := WorldHeight.RADIUS / 1000.0  ## Planet radius in globe units (km).
@@ -591,6 +591,10 @@ func _refresh_marks() -> void:
 			var at: Array = Crowds._at(b.route, b.cum, clampf(b.s, 0.0, b.length()))
 			var q: Vector2 = at[0]
 			_dot(to_globe(q.x, q.y, 3.0), Color(0.75, 0.3, 0.95), 0.9, "", q if not Church._far(b) else Vector2.INF)
+	if _main.caravans != null:
+		for tc: Dictionary in _main.caravans.out:
+			var spot: Vector2 = _main.caravans.wagon_at(tc, 0)[0]
+			_dot(to_globe(spot.x, spot.y, 3.0), Color(0.95, 0.72, 0.35), 0.5, "", spot if _main.caravans.close_by(tc) else Vector2.INF)
 	var wardens: Wardens = _main.wardens
 	if wardens != null:
 		for wb: Wardens.Band in wardens.bands:
