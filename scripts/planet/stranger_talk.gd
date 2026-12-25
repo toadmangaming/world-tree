@@ -137,6 +137,24 @@ const LINES := {
 		"One day we'll take torches to those roots. Not today. But one day.",
 		"The reeve counts out the tribute every dawn and won't look anyone in the eye.",
 	],
+	"lord": [
+		"{lord}'s steward was round about the rent. He counted the hens, the thief.",
+		"House {house} wants the road mended before the frost. We're to do it, naturally.",
+		"I saw {lord} ride through once. Smaller than you'd think.",
+		"They've asked at the big house what's to be done about the roots. No answer yet.",
+	],
+	"lord_ally": [
+		"{lord} had the priest's collector turned back at the ford. Said nobody marches on that tree.",
+		"A wagon of muck went out to the roots this morning, with House {house}'s arms on the side. Good muck, too.",
+		"The steward says we're to plough round the roots. {lord}'s orders.",
+		"{lord} walks out to the roots of an evening. Talks to them, the groom says.",
+	],
+	"lord_foe": [
+		"House {house} is paying a penny a day for men with their own axe.",
+		"{lord} swears those roots will be firewood by winter.",
+		"They took my brother for the root cutting. He's got one good hand as it is.",
+		"The smith's done nothing but axe heads all week. {lord}'s paying.",
+	],
 	"ward_market": [
 		"Get here before the bell or the good stalls are gone.",
 		"Three fishwives on one corner. You can hear them from the walls.",
@@ -233,6 +251,8 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:
 		return ctx["mood"]  # Roots are in their fields: how the town feels about the tree.
+	if ctx.get("lord_talk", "") != "" and not ctx.has("to") and rng.randf() < 0.15:
+		return ctx["lord_talk"]  # Whoever holds the town, and what they make of the tree.
 	var ward: String = ctx.get("district_kind", "")
 	if ward != "" and ward != "village" and not ctx.has("to") and rng.randf() < 0.25:
 		return "ward_" + ward  # Talk of the street they're on.
@@ -250,4 +270,5 @@ static func _fill(text: String, ctx: Dictionary, rng: RandomNumberGenerator) -> 
 	var neighbour: String = (Names.MALE + Names.FEMALE)[rng.randi() % (Names.MALE.size() + Names.FEMALE.size())]
 	return text.format({"town": ctx.get("town", "town"), "from": ctx.get("from", "the last town"),
 		"to": ctx.get("to", "the next town"), "capital": ctx.get("capital", "the capital"), "name": neighbour,
-		"district": ctx.get("district", "this street"), "craft": ctx.get("craft", "")})
+		"district": ctx.get("district", "this street"), "craft": ctx.get("craft", ""),
+		"lord": ctx.get("lord", "his lordship"), "house": ctx.get("house", "")})

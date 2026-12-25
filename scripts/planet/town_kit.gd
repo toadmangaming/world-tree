@@ -596,6 +596,25 @@ static func banner(kit: MeshKit, at: Vector3, pole: float, flag: Vector2, sworn:
 	kit.xf = old
 
 
+## A noble house's banner: `field` with one of four simple charges on both faces (0 a stripe down,
+## 1 a stripe across, 2 a cross, 3 a square).
+static func house_banner(kit: MeshKit, at: Vector3, pole: float, flag: Vector2, field: Color, charge: Color, emblem: int, yaw: float) -> void:
+	var old := kit.xf
+	kit.xf = old * Transform3D(Basis(Vector3.UP, yaw), at)
+	var thick := 0.22 * (1.0 + pole / 30.0)
+	kit.box(Vector3(0, pole * 0.5, 0), Vector3(thick, pole, thick), Color(0.30, 0.22, 0.15))
+	kit.box(Vector3(0, pole + 0.2, 0), Vector3(0.4, 0.4, 0.4), charge)
+	var c := Vector3(flag.x * 0.5, pole - flag.y * 0.5 - 0.3, 0)
+	kit.box(c, Vector3(flag.x, flag.y, 0.12), field, true, true)
+	if emblem == 0 or emblem == 2:
+		kit.box(c, Vector3(flag.x * 0.18, flag.y * 0.98, 0.16), charge)
+	if emblem == 1 or emblem == 2:
+		kit.box(c, Vector3(flag.x * 0.98, flag.y * 0.24, 0.17), charge)
+	if emblem == 3:
+		kit.box(c, Vector3(flag.x * 0.36, flag.y * 0.55, 0.16), charge)
+	kit.xf = old
+
+
 ## The archbishop's palace, the church's seat beside the cathedral: a long stone hall with a cross
 ## wing, a tower flying the church's purple and gold, a small chapel behind, and banners on the
 ## front (+z).

@@ -57,6 +57,8 @@ func _process(_delta: float) -> bool:
 			_shots = _storm_shots()
 		if "threats" in OS.get_cmdline_user_args():
 			_shots = _threat_shots()
+		if "lords" in OS.get_cmdline_user_args():
+			_shots = _lord_shots()
 		if "globe" in OS.get_cmdline_user_args():
 			var gr := GlobeView.R
 			_shots = [["globe_far", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.5, gr * 3.1],
@@ -76,7 +78,9 @@ func _process(_delta: float) -> bool:
 	var shot: Array = _shots[0]
 	if _wait == 0 and shot[0].begins_with("threat_"):
 		shot[1] = _stage_threat(shot[0].trim_prefix("threat_").get_slice("_", 0))
+	if _wait == 0:
 		_main.rig.target = shot[1]
+		_main.lords_panel.visible = shot[0] == "lords_panel"
 		_main.rig.distance = shot[2]
 		_main.rig.set("_distance_goal", shot[2])
 		_main.rig._apply()
@@ -230,6 +234,39 @@ func _warden_shots() -> Array:
 	var noon: float = _main.DAY_LENGTH * 0.2
 	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon],
 		["levy_up", lv.pos, 12.0, noon]]
+
+
+## The arms over a house's seat, and a hostile lord's axemen at the roots with the lords panel open.
+func _lord_shots() -> Array:
+	var houses: Houses = _main.houses
+	var life: TownLife = _main.town_life
+	houses.process_mode = Node.PROCESS_MODE_ALWAYS
+	var st: Settlements = _main.terrain.heights.settlements
+	var first := {}
+	for s in st.near(0, 0, 12000.0):
+		var seat := Houses.seat_of(st, s)
+		houses.of[s["id"]] = seat["id"]
+		if not houses.houses.has(seat["id"]):
+			houses.houses[seat["id"]] = houses._new_house(seat)
+			life.towns[s["id"]] = life._new_record(s)
+			if first.is_empty():
+				first = {"town": s, "seat": seat}
+	var k := 0
+	for seat in houses.houses:
+		houses.houses[seat]["standing"] = [-0.6, 0.55, 0.1][k % 3]
+		houses.houses[seat]["stance"] = ["foe", "ally", ""][k % 3]
+		for d in [["writhe", "fruit", "taken"], ["fed", "rain"], ["bloom"]][k % 3]:
+			houses.houses[seat]["deeds"].append([0.0, d, houses.houses[seat]["seat"]["name"]])
+		k += 1
+	var c: Vector2 = first["town"]["pos"]
+	var at := c + Vector2(60, 30)
+	_main.perception.add_circle(Vector3(at.x, 0, at.y), 200.0)
+	houses.cut = {"seat": first["seat"]["id"], "town": first["town"]["id"], "at": at, "from": c, "start": -100.0, "due": 1.0}
+	_main.lords_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	var sp: Vector2 = first["seat"]["pos"]
+	var noon: float = _main.DAY_LENGTH * 0.2
+	return [["lords_men", Vector3(at.x, 0, at.y), 14.0, noon], ["lords_seat", Vector3(sp.x, 0, sp.y), 70.0, noon],
+		["lords_gate", Vector3(sp.x, 0, sp.y), 260.0, noon], ["lords_panel", Vector3(at.x, 0, at.y), 40.0, noon]]
 
 
 ## Three bands of wardens fighting the templars in the cathedral close; with "fallen", after.

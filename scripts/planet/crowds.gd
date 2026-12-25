@@ -585,6 +585,11 @@ func describe(t: float, hour: float) -> Dictionary:
 	var town: Dictionary = _main.town_life.by_name(ctx["town"]) if _main != null and _main.town_life != null else {}
 	if not town.is_empty():
 		ctx["mood"] = TownLife.talk_mood(town)
+		var h: Dictionary = _main.houses.holder(String(town["s"]["id"]))
+		if not h.is_empty():
+			ctx["lord_talk"] = _main.houses.talk(String(town["s"]["id"]))
+			ctx["lord"] = h["lord"]
+			ctx["house"] = h["name"]
 		if _main.wardens != null and _main.wardens.levy_of(String(town["s"]["id"])) >= 0:
 			ctx["levy"] = true  # Their own folk are out with the tree's wardens.
 		if _main.church != null and _main.church.raiding(String(town["s"]["id"])):
@@ -623,6 +628,9 @@ func describe(t: float, hour: float) -> Dictionary:
 		person["district"] = districts.summary(home_i, districts.totals(home_i, town, church_on, day))
 	if not town.is_empty():
 		person["town_mood"] = "%s is %s." % [ctx["town"], TownLife.mood_words(town)]
+		var lord: String = _main.houses.town_line(String(town["s"]["id"]))
+		if lord != "":
+			person["lord"] = lord
 	return person
 
 

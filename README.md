@@ -100,6 +100,17 @@ evolution's power and your wardens fight them just as they fight zealots. Enough
 
 The HUD shows the threat that's here and how many are still bold.
 
+### Lords
+
+Every walled town is the seat of a noble house, and each village answers to the nearest seat. Once your roots
+reach a place, press H to see its lord, what they want, and what they remember you doing. Houses want full barns,
+the church's favour, the crown, or peace, so the same deed can please one lord and anger the next.
+
+- A friend sends water and nutrients every few days, keeps their people out of the crusades, and lets their towns
+  swear to you faster. Hold a close friend's seat with your roots and they swear fealty, and their other towns follow.
+- An enemy sends axemen to cut your roots in their towns every two days. Writhe (3), or wardens or a levy standing
+  there, turns them back.
+
 ### Goals
 
 Three goals sit at the top left: a quick one, a longer one and a big one (the next growth stage, then towns, the
