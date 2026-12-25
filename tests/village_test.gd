@@ -28,6 +28,7 @@ func _run(main) -> void:
 	main.process_mode = Node.PROCESS_MODE_DISABLED
 	var village: Village = main.village
 	var tree: TreeState = main.tree
+	main.petitions.message.connect(func(t: String): _messages.append([main.sim_time, t]))
 	village.message.connect(func(t: String): _messages.append([main.sim_time, t]))
 	var times := {}
 	var offerings := 0
@@ -49,6 +50,7 @@ func _run(main) -> void:
 				Bot.explore(main, tree, main.roots)
 		if t >= next_power:
 			next_power = t + 7.0
+			Bot.answer_prayers(main, tree)
 			_bot_powers(main, village, tree)
 		for key in ["discovered", "knows_tree"]:
 			if village.get(key) and not times.has(key):
@@ -78,6 +80,7 @@ func _run(main) -> void:
 		if not seen.has(m[1]) and not "brought" in m[1]:
 			print("  [%4.0fs] %s" % [m[0], m[1]])
 		seen[m[1]] = true
+	print("prayers answered: %d, ignored: %d" % [main.petitions.answered, main.petitions.ignored])
 	print("offerings received: %d" % offerings)
 	print("offshoots: %d   skills: %s   unspent points: %d" % [main.offshoots.size(), str(tree.skills.levels), tree.skills.points])
 	print("perceived extent: %.0f m   villagers heard right now: %d" % [main.perception.extent,

@@ -41,6 +41,19 @@ const LINES := {
 		"I was dying, and {tree} drew the sickness out of me. I felt its roots in my blood.",
 		"I owe {tree} my life. I'll bring it water every day I live.",
 	],
+	"prayer_answered": [
+		"I asked, and it answered. I don't know what to do with my hands.",
+		"I knelt there feeling like a fool. Then it happened.",
+		"{tree} heard me. I'm taking it something. It's only manners.",
+	],
+	"prayer_answered_other": [
+		"{other} prayed to {tree} and got what was asked for. I might have a word with it myself.",
+		"Did you hear about {other}? Knelt down by a root and it listened.",
+	],
+	"prayer_ignored": [
+		"I went on my knees to a tree. Don't tell anyone.",
+		"It heard me. I'm sure it heard me, and it did nothing.",
+	],
 	"healed_other": [
 		"{tree} healed {other}! I saw it with my own eyes.",
 		"They say {tree} mended {other} overnight. A miracle, or a bargain?",
@@ -373,7 +386,7 @@ static func reply(listener: Villager, topic: String, rng: RandomNumberGenerator)
 	var kind := "agree" if rng.randf() < 0.6 else "disagree"
 	if topic.begins_with("task_") and rng.randf() < 0.6:
 		kind = "work"
-	if topic in ["adore", "fruit", "healed", "healed_other"] and listener.fear > listener.love:
+	if topic in ["adore", "fruit", "healed", "healed_other", "prayer_answered", "prayer_answered_other"] and listener.fear > listener.love:
 		kind = "fear"
 	elif topic in ["resent", "chop", "afraid", "writhe"] and listener.love > 0.6:
 		kind = "love"

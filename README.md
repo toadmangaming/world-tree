@@ -117,6 +117,16 @@ Three goals sit at the top left: a quick one, a longer one and a big one (the ne
 capital and the cathedral). Quick goals pay energy and nutrients, the others pay skill points. A finished goal is
 replaced at once. While a threat is about, the next quick goal is to drive it off.
 
+### Prayers
+
+Once Thornwick has heard of the tree, its people pray for things its powers can do: heal a sick child (2), fruit for
+empty barrels or a wedding (1, or 6 for blossom), rain for the barley (4, once Call the Rain is learned) and wolves
+chased off the sheep (3, with a root near the fold). Anyone near a root is heard where they stand. Otherwise they walk
+to the trunk by day and kneel. The top left shows who is praying, for what, and how long they'll wait, usually about a
+day. An answered prayer gives energy, water and nutrients, makes the village fonder of the tree, and sends the
+petitioner over with a gift. One that runs out costs love. Generated towns with roots in their land pray too. While
+someone is praying, 2 heals the person they asked for unless another villager is selected.
+
 ### Buried finds
 
 In root view, soft lights in the soil near your roots mark buried things. Grow a root into one to find out what it is.
@@ -171,6 +181,12 @@ godot --headless --path . --script res://tests/goals_finds_test.gd
 ```
 
 Digs up every kind of find, finishes goals, and saves and loads both.
+
+```
+godot --headless --path . --script res://tests/petitions_test.gd
+```
+
+Asks for each kind of prayer, answers and ignores them, and saves and loads the open ones.
 
 ```
 godot --headless --path . --script res://tests/threats_test.gd
@@ -235,6 +251,7 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/tree_mesh_builder.gd`, `tree_visual.gd` | Procedural tree mesh that grows smoothly |
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
+| `scripts/petitions.gd` | What people pray to the tree for, and what answering or ignoring them does |
 | `scripts/finds.gd`, `goals.gd` | Things buried in the soil, and the three goals on screen |
 | `scripts/feedback.gd` | Words that rise from the ground and the reward bell |
 | `scripts/threats.gd` | The threat ladder: deer, gatherers, boars, bandits, surveyor and timber crew, witch-hunter |
