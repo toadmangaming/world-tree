@@ -92,6 +92,7 @@ var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
 var threats: Threats  ## Trouble that comes long before the church: deer, boars, bandits, woodsmen...
 var finds: Finds  ## Things buried in the soil for the roots to dig up.
+var petitions: Petitions  ## What people pray to the tree for.
 var goals := Goals.new()  ## The three goals on screen.
 var feedback: Feedback  ## Rising words and the reward bell.
 var town_life: TownLife  ## How the generated towns feel about the tree.
@@ -205,6 +206,10 @@ func _ready() -> void:
 	wardens.setup(self)
 	wardens.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
+	petitions = Petitions.new()
+	add_child(petitions)
+	petitions.setup(self, WORLD_SEED)
+	petitions.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	goals.setup(self, WORLD_SEED)
 	goals.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
@@ -312,6 +317,7 @@ func sim_step(delta: float) -> void:
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
 	finds.sim_step(delta)
+	petitions.sim_step(delta)
 	goals.sim_step(delta)
 	if tree.broken:
 		_die_back()
@@ -602,6 +608,7 @@ func _process(delta: float) -> void:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
 		hud.threat_line = threats.status_line()
+		hud.prayer_lines = petitions.status_lines()
 		hud.show_goals(goals.lines())
 		hud.spirits_line = "" if finds.spirits == 0 else "%d spirit%s awake (9 to let one loose)" % [finds.spirits, "" if finds.spirits == 1 else "s"]
 		towns.set_rules(town_life.rules())
@@ -668,6 +675,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_7:
 				var target = rig.screen_to_ground(get_viewport().get_mouse_position())
 				hud.add_message(evolution.use_power(target))
+				petitions.power_used("evolution")
 			KEY_O:
 				var p = rig.screen_to_ground(get_viewport().get_mouse_position())
 				if not root_view:
@@ -773,15 +781,18 @@ func use_power(power: String) -> bool:
 				fed.insert(0, WorldLayout.VILLAGE_NAME)
 			hud.add_message("Your branches hang heavy with fruit. %s %s well." % [TownLife._names(fed), "eats" if fed.size() == 1 else "eat"])
 		"heal":
-			if village.selected < 0:
+			var who := petitions.patient()  # Someone is praying for them.
+			if who < 0:
+				who = village.selected
+			if who < 0:
 				hud.add_message("Click a person first, then press 2 to heal them")
 				return false
 			if tree.energy < heal_cost():
 				hud.add_message("Healing needs %d energy" % heal_cost())
 				return false
 			tree.energy -= heal_cost()
-			var v := village.villagers[village.selected]
-			var cured := village.heal(village.selected)
+			var v := village.villagers[who]
+			var cured := village.heal(who)
 			hud.add_message("You drew the sickness out of %s" % v.first_name if cured else "You soothed %s" % v.first_name)
 		"writhe":
 			if tree.energy < WRITHE_COST:
@@ -837,6 +848,7 @@ func use_power(power: String) -> bool:
 			tree.energy -= WHISPER_COST
 			village.whisper(village.selected)
 			hud.add_message("You whisper through the roots to %s." % village.villagers[village.selected].first_name)
+	petitions.power_used(power)
 	_power_cooldown = POWER_COOLDOWN * (1.0 - 0.25 * tree.skills.level("patience"))
 	return true
 

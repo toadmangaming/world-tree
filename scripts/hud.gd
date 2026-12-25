@@ -9,6 +9,7 @@ var _skills_button := Button.new()
 var _stage := Label.new()
 var _goals := VBoxContainer.new()
 var _goal_rows: Array = []  ## [Label, ProgressBar] per goal.
+var prayer_lines := PackedStringArray()  ## Who is praying to the tree, for what (Petitions).
 var spirits_line := ""  ## Woken spirits waiting (Finds).
 var _health := ProgressBar.new()
 var _energy := ProgressBar.new()
@@ -167,6 +168,7 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
 	if threat_line != "":
 		lines.append(threat_line)
+	lines.append_array(prayer_lines)
 	if spirits_line != "":
 		lines.append(spirits_line)
 	if towns_line != "":
@@ -274,7 +276,7 @@ func _activity_words(v: Villager) -> String:
 		"gather":
 			return "chatting by the well"
 		"to_tree":
-			return {"offering": "bringing you %s" % v.carrying, "chop": "coming to chop you down",
+			return {"pray": "coming to pray to you", "offering": "bringing you %s" % v.carrying, "chop": "coming to chop you down",
 				"wander": "walking toward you", "visit": "coming to look at you"}.get(v.errand, "walking to you")
 		"at_tree":
 			return "standing beneath you"

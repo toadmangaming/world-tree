@@ -27,6 +27,7 @@ static func save(main, path: String = PATH) -> bool:
 		"church": main.church.to_dict(),
 		"threats": main.threats.to_dict(),
 		"finds": main.finds.to_dict(),
+		"petitions": main.petitions.to_dict(),
 		"goals": main.goals.to_dict(),
 		"towns": main.town_life.to_dict(),
 		"wardens": main.wardens.to_dict(),
@@ -87,5 +88,6 @@ static func load_into(main, path: String = PATH) -> bool:
 	main.town_life.from_dict(data.get("towns", {}))
 	main.wardens.from_dict(data.get("wardens", []))
 	main.finds.from_dict(data.get("finds", {}))
+	main.petitions.from_dict(data.get("petitions", {}))
 	main.goals.from_dict(data.get("goals", {}))
 	return true

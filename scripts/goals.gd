@@ -75,6 +75,8 @@ func _value(id: String) -> float:
 			return _main.finds.count
 		"scare", "scares":
 			return _main.threats.driven_off
+		"prayer", "prayers":
+			return _main.petitions.answered
 		"height", "stage":
 			return tree.height
 		"learn":
@@ -100,7 +102,7 @@ func _value(id: String) -> float:
 
 ## A goal that can't be finished any more is swapped for another without paying.
 func _pointless(id: String) -> bool:
-	return id == "scare" and not _main.threats.busy()
+	return id == "scare" and not _main.threats.busy() or id == "prayer" and _main.petitions.open.is_empty()
 
 
 func _start(slot: String, id: String, text: String, need: float) -> void:
@@ -118,6 +120,10 @@ func _choose(slot: String) -> void:
 		if _main.threats.busy():
 			_start(slot, "scare", "Drive off what's troubling you", 1.0)
 			return
+		if not _main.petitions.open.is_empty():
+			var p: Dictionary = _main.petitions.open[0]
+			_start(slot, "prayer", "Answer %s's prayer" % p["name"], 1.0)
+			return
 		var m := float(clampi(roundi(_main.roots.total_length * 0.12), 8, 400))
 		open.append(["roots", "Grow %d m of root" % m, m])
 		open.append(["find", "Dig up something buried (it shimmers in root view)", 1.0])
@@ -131,6 +137,8 @@ func _choose(slot: String) -> void:
 			open.append(["learn", "Learn a skill (K)", 1.0])
 		if _main.village.knows_tree and _main.village.discovered:
 			open.append(["offerings", "Receive 3 offerings", 3.0])
+		if _main.village.knows_tree:
+			open.append(["prayers", "Answer 2 prayers", 2.0])
 		if tree.skills.has("offshoot"):
 			open.append(["offshoot", "Sprout an offshoot (O in root view)", 1.0])
 		if tree.stage >= 3 and not _main.village.discovered:
