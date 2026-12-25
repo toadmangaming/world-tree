@@ -51,12 +51,13 @@ class Model:
         self.rng = random.Random(seed)
         self.jitter = 0.018
         self.occluder = []  # per face: does it cast ambient shadow on the others?
+        self.keep_small = False  # set True for small things the light version still needs
         self.casts = True  # set False around small details that shouldn't smudge what's under them
 
     # ---- raw parts ----
     def add(self, verts, faces, color, centre=None):
         """Adds a part, turning its faces outward (from `centre` for open shells)."""
-        if self.lo and max(max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3)) < 0.075:
+        if self.lo and not self.keep_small and max(max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3)) < 0.075:
             return
         bm = bmesh.new()
         bv = [bm.verts.new(v) for v in verts]
@@ -106,7 +107,12 @@ class Model:
         if cap_end:
             faces.append([(len(rings) - 1) * n + k for k in range(n)])
             cols.append(color[-1] if per_band else color)
-        self.add(verts, faces, cols)
+        centre = None
+        if not cap_start and not cap_end:
+            # An open band can't work out which way is out by itself: face away from its axis.
+            mid = sum(verts, Vector((0, 0, 0))) / len(verts)
+            centre = lambda p: Vector((mid.x, mid.y, p.z))  # noqa: E731
+        self.add(verts, faces, cols, centre=centre)
 
     def tube(self, path, radii, color, n=8, cap_start=True, cap_end=True, squash=1.0):
         """A tube along a polyline with a radius at each point."""

@@ -104,6 +104,7 @@ var feedback: Feedback  ## Rising words and the reward bell.
 var town_life: TownLife  ## How the generated towns feel about the tree.
 var houses: Houses  ## The lords who hold those towns, and what they think of the tree.
 var lords_panel: LordsPanel
+var caravans: Caravans  ## Trade between the towns the tree knows.
 var wardens: Wardens  ## The tree's bands of root wardens.
 var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
 var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
@@ -217,6 +218,10 @@ func _ready() -> void:
 		_sight_signature = ""
 		rebuild_perception()
 		evolution.refresh())
+	caravans = Caravans.new()
+	add_child(caravans)
+	caravans.setup(self)
+	caravans.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	wardens = Wardens.new()
 	add_child(wardens)
 	wardens.setup(self)
@@ -351,6 +356,7 @@ func sim_step(delta: float) -> void:
 	threats.sim_step(delta)
 	town_life.sim_step(delta)
 	houses.sim_step(delta)
+	caravans.sim_step(delta)
 	wardens.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
@@ -849,6 +855,7 @@ func use_power(power: String) -> bool:
 			var n := village.writhe()
 			town_life.felt("writhe")
 			houses.writhe()
+			caravans.writhe()
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
 			if z > 0:
 				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)

@@ -585,6 +585,7 @@ func describe(t: float, hour: float) -> Dictionary:
 	var town: Dictionary = _main.town_life.by_name(ctx["town"]) if _main != null and _main.town_life != null else {}
 	if not town.is_empty():
 		ctx["mood"] = TownLife.talk_mood(town)
+		ctx["good"] = Caravans.GOODS[Caravans.good_of(town["s"])][0]
 		var h: Dictionary = _main.houses.holder(String(town["s"]["id"]))
 		if not h.is_empty():
 			ctx["lord_talk"] = _main.houses.talk(String(town["s"]["id"]))
@@ -627,7 +628,7 @@ func describe(t: float, hour: float) -> Dictionary:
 		var church_on: bool = _main != null and _main.church != null and _main.church.active
 		person["district"] = districts.summary(home_i, districts.totals(home_i, town, church_on, day))
 	if not town.is_empty():
-		person["town_mood"] = "%s is %s." % [ctx["town"], TownLife.mood_words(town)]
+		person["town_mood"] = "%s is %s. It sells %s." % [ctx["town"], TownLife.mood_words(town), ctx["good"]]
 		var lord: String = _main.houses.town_line(String(town["s"]["id"]))
 		if lord != "":
 			person["lord"] = lord

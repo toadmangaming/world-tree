@@ -51,6 +51,7 @@ const RAID_FAITH := 0.02  ## Faith_base added to the town each tick (they cow an
 const RAID_FEAR := 0.05
 const GUARD_SIZE := 16  ## Templars holding the cathedral close once the church is roused.
 const GUARD_GRIT := 0.35  ## Templars take this share of the fear zealots would (one band of wardens isn't enough).
+const ZEALOT_FLAME := Vector3(0.28, 1.52, 0.17)  ## The tip of the zealot model's torch.
 const GUARD_CALM := 0.01  ## Per second: how fast a templar's fear fades.
 
 var active := false  ## The church has seen the roots in its city.
@@ -78,7 +79,6 @@ var _raid_town := {}  ## The sworn town the next raid is for (settlement diction
 var _raid_route := PackedVector2Array()  ## Cathedral to that town, by road (built on a worker).
 var _views: Array = []  ## MeshInstance3D pool for zealots.
 var _lights: Array = []  ## One torch light per band.
-var _body_mesh: ArrayMesh
 var _flame_mesh: ArrayMesh
 var _fire := Node3D.new()  ## Flames at the trunk's foot while a crusade burns it.
 var _fire_light := OmniLight3D.new()
@@ -116,7 +116,6 @@ func setup(main, world_seed: int) -> void:
 	_seat = c + (plan.seat.get("pos", Vector2.ZERO) if plan != null else Vector2.ZERO)
 	if plan != null and not plan.seat.is_empty():
 		_close = {"centre": c + plan.seat["centre"], "front": plan.seat["front"], "size": plan.seat["size"]}
-	_body_mesh = _zealot_mesh()
 	_flame_mesh = _flame()
 	add_child(_fire)
 	_fire.visible = false
@@ -849,16 +848,13 @@ func _process(_delta: float) -> void:
 func _view(i: int) -> Node3D:
 	while _views.size() <= i:
 		var root := Node3D.new()
-		var body := MeshInstance3D.new()
-		body.mesh = _body_mesh
-		body.material_override = VillagerView.shared_material()
-		root.add_child(body)
+		root.add_child(PeopleModels.figure("zealot", VillagerView.shared_material()))
 		var flame := MeshInstance3D.new()
 		flame.mesh = _flame_mesh
 		flame.material_override = _flame_material()
 		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		flame.position = Vector3(0.28, 1.72, 0.12)
-		flame.scale = Vector3.ONE * 1.6
+		flame.position = ZEALOT_FLAME
+		flame.scale = Vector3.ONE * 1.15
 		root.add_child(flame)
 		add_child(root)
 		_views.append(root)
@@ -874,30 +870,6 @@ func _light(i: int) -> OmniLight3D:
 		add_child(l)
 		_lights.append(l)
 	return _lights[i]
-
-
-## A zealot: a hooded purple robe with a gold cord, the right arm raised with a torch.
-static func _zealot_mesh() -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.03
-	var robe := TownKit.CHURCH_PURPLE
-	var hood := robe.darkened(0.25)
-	var skin := Color(0.85, 0.68, 0.55)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for x: float in [-0.08, 0.08]:
-		kit.box(Vector3(x, 0.04, 0.03), Vector3(0.11, 0.08, 0.2), Color(0.15, 0.1, 0.07))
-	kit.cylinder(Vector3(0, 0.06, 0), 0.24, 1.04, robe, 8, 0.17)
-	kit.cylinder(Vector3(0, 0.72, 0), 0.2, 0.05, TownKit.CHURCH_GOLD, 8, 0.19)  # Cord.
-	kit.cylinder(Vector3(0, 1.08, 0), 0.17, 0.08, robe.darkened(0.06), 8, 0.1)
-	kit.tube(Vector3(-0.2, 1.08, 0), Vector3(-0.25, 0.76, 0.08), 0.06, 0.05, robe.darkened(0.08), 5)
-	kit.tube(Vector3(0.2, 1.08, 0), Vector3(0.28, 1.4, 0.12), 0.06, 0.05, robe.darkened(0.08), 5)  # Raised arm.
-	kit.tube(Vector3(0.28, 1.25, 0.12), Vector3(0.28, 1.72, 0.12), 0.03, 0.025, Color(0.35, 0.22, 0.12), 5)  # Torch.
-	var head := Vector3(0, 1.31, 0)
-	kit.ico(head, Vector3(0.12, 0.135, 0.125), skin, rng, 0.03)
-	kit.ico(head + Vector3(0, 0.04, -0.03), Vector3(0.16, 0.17, 0.16), hood, rng, 0.04)  # Hood.
-	kit.cylinder(Vector3(0, 1.0, -0.12), 0.12, 0.2, hood, 6, 0.16)
-	return kit.commit()
 
 
 static func _flame() -> ArrayMesh:

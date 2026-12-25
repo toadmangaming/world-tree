@@ -57,6 +57,8 @@ func _process(_delta: float) -> bool:
 			_shots = _storm_shots()
 		if "threats" in OS.get_cmdline_user_args():
 			_shots = _threat_shots()
+		if "trade" in OS.get_cmdline_user_args():
+			_shots = _trade_shots()
 		if "lords" in OS.get_cmdline_user_args():
 			_shots = _lord_shots()
 		if "globe" in OS.get_cmdline_user_args():
@@ -118,6 +120,9 @@ func _process(_delta: float) -> bool:
 			_main.hud.show_banner("")  # The start banner would cover the flag.
 		if shot.size() > 3:  # A time of day for this shot.
 			_main.sim_time = shot[3]
+			if shot[0] == "trade_wreck":
+				_main.caravans.out[0]["at"] = _main.caravans._meters(_main.caravans.out[0])
+				_main.caravans.out[0]["wreck"] = shot[3] - 10.0
 			_main._process(0.016)
 		print("trees around: %d" % _main.forest.tree_count())
 		_main._env.fog_density = 0.0009 * minf(1.0, 150.0 / shot[2])
@@ -234,6 +239,31 @@ func _warden_shots() -> Array:
 	var noon: float = _main.DAY_LENGTH * 0.2
 	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon],
 		["levy_up", lv.pos, 12.0, noon]]
+
+
+## Wagons on the road out of a village, then the same wagons tipped over.
+func _trade_shots() -> Array:
+	var trade: Caravans = _main.caravans
+	trade.process_mode = Node.PROCESS_MODE_ALWAYS
+	var st: Settlements = _main.terrain.heights.settlements
+	var noon: float = _main.DAY_LENGTH * 0.2
+	for s in st.near(0, 0, 12000.0):
+		if s["tier"] >= Settlements.TOWN:
+			continue
+		_main.town_life.towns[s["id"]] = _main.town_life._new_record(s)
+		trade._asked = s
+		trade._look(s)
+		trade._links[s["id"]] = trade._found
+		trade._send(s["id"])
+		if not trade.out.is_empty():
+			break
+	var c: Dictionary = trade.out[0]
+	var walked := float(c["from"]["radius"]) + 60.0
+	c["start"] = noon - walked / Caravans.WALK
+	var p: Vector2 = Crowds._at(c["path"], c["cum"], walked - 6.0)[0]
+	var at := Vector3(p.x, 0, p.y)
+	_main.perception.add_circle(at, 200.0)
+	return [["trade_road", at, 26.0, noon], ["trade_wreck", at, 22.0, noon]]
 
 
 ## The arms over a house's seat, and a hostile lord's axemen at the roots with the lords panel open.

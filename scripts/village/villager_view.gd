@@ -2,8 +2,6 @@ class_name VillagerView
 extends Node3D
 ## The visible body of a villager, plus a speech bubble and a selection ring.
 
-const FULL_DETAIL_RANGE := 40.0  ## Past this the light bodies are drawn.
-
 const JOB_COLORS := [
 	Color(0.72, 0.55, 0.20),  # farmer: ochre
 	Color(0.20, 0.42, 0.20),  # woodcutter: forest green
@@ -47,9 +45,9 @@ func setup(v: Villager, _rng: RandomNumberGenerator) -> void:
 		mi.mesh = PeopleModels.mesh(look.model, look.skin, look.hair, look.cloth, light)
 		mi.material_override = shared_material()
 		if light:
-			mi.visibility_range_begin = FULL_DETAIL_RANGE
+			mi.visibility_range_begin = PeopleModels.FULL_DETAIL_RANGE
 		else:
-			mi.visibility_range_end = FULL_DETAIL_RANGE
+			mi.visibility_range_end = PeopleModels.FULL_DETAIL_RANGE
 		_body.add_child(mi)
 	_prop.material_override = shared_material()
 	_prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

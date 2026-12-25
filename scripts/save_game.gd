@@ -34,6 +34,7 @@ static func save(main, path: String = PATH) -> bool:
 		"goals": main.goals.to_dict(),
 		"towns": main.town_life.to_dict(),
 		"houses": main.houses.to_dict(),
+		"caravans": main.caravans.to_dict(),
 		"wardens": main.wardens.to_dict(),
 		"offshoots": main.offshoots.map(func(o: Vector3): return [o.x, o.z]),
 	}
@@ -91,6 +92,7 @@ static func load_into(main, path: String = PATH) -> bool:
 	main.threats.from_dict(data.get("threats", {}))
 	main.town_life.from_dict(data.get("towns", {}))
 	main.houses.from_dict(data.get("houses", {}))
+	main.caravans.from_dict(data.get("caravans", {}))
 	main.wardens.from_dict(data.get("wardens", []))
 	main.finds.from_dict(data.get("finds", {}))
 	main.seasons.from_dict(data.get("seasons", {}))

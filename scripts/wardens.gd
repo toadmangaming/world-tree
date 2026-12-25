@@ -61,9 +61,7 @@ var bands: Array = []
 var selected := -1
 
 var _main
-var _mesh: ArrayMesh
 var _views: Array = []
-var _levy_mesh: ArrayMesh
 var _lviews: Array = []
 var _glows: Array = []
 var _glow_mesh := SphereMesh.new()
@@ -74,8 +72,6 @@ var _clock := 0.0
 
 func setup(main) -> void:
 	_main = main
-	_mesh = _warden_mesh()
-	_levy_mesh = _levy_soldier_mesh()
 	_glow_mesh.radius = 0.9
 	_glow_mesh.height = 1.8
 	_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -351,10 +347,10 @@ func _process(_delta: float) -> void:
 			var off := side * col * SPACING - b.face * row * SPACING
 			var v: MeshInstance3D
 			if b.kind == "levy":
-				v = _view(lused, _lviews, _levy_mesh)
+				v = _view(lused, _lviews, "levy")
 				lused += 1
 			else:
-				v = _view(used, _views, _mesh)
+				v = _view(used, _views, "warden")
 				used += 1
 			v.visible = true
 			v.position = _ground(Vector2(b.pos.x, b.pos.z) + off)
@@ -373,11 +369,9 @@ func _process(_delta: float) -> void:
 		_ring.position = _ground(mid) + Vector3(0, 0.45, 0)
 
 
-func _view(i: int, pool: Array, mesh: ArrayMesh) -> MeshInstance3D:
+func _view(i: int, pool: Array, model: String) -> MeshInstance3D:
 	while pool.size() <= i:
-		var v := MeshInstance3D.new()
-		v.mesh = mesh
-		v.material_override = VillagerView.shared_material()
+		var v := PeopleModels.figure(model, VillagerView.shared_material())
 		add_child(v)
 		pool.append(v)
 	return pool[i]
@@ -392,50 +386,6 @@ func _glow(i: int) -> MeshInstance3D:
 		add_child(g)
 		_glows.append(g)
 	return _glows[i]
-
-
-## A root warden, about 2.3 m: bark body on root legs, branch arms, a leafy crown, facing +z.
-static func _warden_mesh() -> ArrayMesh:
-	var kit := MeshKit.new()
-	var bark := Color(0.36, 0.25, 0.16)
-	var dark := Color(0.24, 0.17, 0.11)
-	var leaf := Color(0.30, 0.55, 0.22)
-	for x: float in [-0.22, 0.22]:
-		kit.box(Vector3(x, 0.45, 0), Vector3(0.22, 0.9, 0.26), dark)
-	kit.box(Vector3(0, 1.3, 0), Vector3(0.7, 0.9, 0.42), bark)
-	kit.box(Vector3(0, 1.85, 0), Vector3(0.5, 0.3, 0.36), bark)
-	for x: float in [-0.48, 0.48]:
-		kit.box(Vector3(x, 1.25, 0.05), Vector3(0.18, 0.95, 0.18), dark)
-	kit.box(Vector3(0.48, 1.0, 0.45), Vector3(0.1, 0.1, 1.2), dark)  # A sharpened stake.
-	kit.box(Vector3(0, 2.05, 0.16), Vector3(0.36, 0.08, 0.06), Color(0.75, 0.95, 0.45))  # Glowing eyes.
-	kit.pyramid(Vector3(0, 0, 0), Vector2(0.9, 0.8), 2.0, 0.45, leaf)
-	return kit.commit()
-
-
-## A levy man, about 1.75 m: green tabard with the tree in gold, leather cap, spear and round shield.
-static func _levy_soldier_mesh() -> ArrayMesh:
-	var kit := MeshKit.new()
-	var skin := Color(0.80, 0.62, 0.48)
-	var hose := Color(0.33, 0.27, 0.20)
-	var green := TownKit.BANNER_GREEN
-	var gold := TownKit.BANNER_GOLD
-	var leather := Color(0.42, 0.29, 0.17)
-	var wood := Color(0.50, 0.36, 0.22)
-	for x: float in [-0.12, 0.12]:
-		kit.box(Vector3(x, 0.4, 0), Vector3(0.14, 0.8, 0.16), hose)
-	kit.box(Vector3(0, 1.08, 0), Vector3(0.46, 0.62, 0.28), green)
-	kit.box(Vector3(0, 1.12, 0.145), Vector3(0.1, 0.3, 0.02), gold)  # The tree on the tabard.
-	kit.box(Vector3(0, 0.79, 0), Vector3(0.48, 0.06, 0.3), leather)  # Belt.
-	kit.box(Vector3(0, 1.52, 0), Vector3(0.24, 0.26, 0.24), skin)
-	kit.box(Vector3(0, 1.68, 0), Vector3(0.28, 0.1, 0.28), leather)  # Cap.
-	for x: float in [-0.3, 0.3]:
-		kit.box(Vector3(x, 1.1, 0.03), Vector3(0.12, 0.55, 0.13), green)
-	kit.box(Vector3(0.34, 1.25, 0.12), Vector3(0.05, 2.1, 0.05), wood)  # Spear.
-	kit.pyramid(Vector3(0.34, 0, 0.12), Vector2(0.09, 0.05), 2.3, 0.22, Color(0.7, 0.72, 0.74))
-	kit.box(Vector3(-0.36, 1.1, 0.1), Vector3(0.06, 0.6, 0.5), wood)  # Shield on the left arm.
-	kit.box(Vector3(-0.375, 1.1, 0.1), Vector3(0.03, 0.52, 0.42), green)
-	kit.box(Vector3(-0.395, 1.1, 0.1), Vector3(0.02, 0.36, 0.1), gold)
-	return kit.commit()
 
 
 func _ground(p: Vector2) -> Vector3:

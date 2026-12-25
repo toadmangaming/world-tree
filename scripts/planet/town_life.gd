@@ -335,7 +335,8 @@ func _find_roots() -> void:
 			if s.is_empty():
 				continue
 			towns[id] = _new_record(s)
-			message.emit("Folk in %s have found your roots in their fields." % s["name"])
+			var heard: String = _main.caravans.meet(towns[id]) if _main.caravans != null else ""
+			message.emit(("Folk in %s have found your roots in their fields. %s" % [s["name"], heard]).strip_edges())
 		var t: Dictionary = towns[id]
 		t["cells"][c] = Vector2(p.x, p.z).distance_to(t["s"]["pos"]) < float(t["s"]["radius"])  # In its fields?
 
