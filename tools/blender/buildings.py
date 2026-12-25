@@ -640,7 +640,254 @@ def church(m):
     face(m, [(-7.85, 13.15, -0.01), (-7.55, 13.5, -0.01), (-7.2, 13.45, -0.01), (-7.3, 13.2, -0.01)], (0.82, 0.65, 0.22), (0, 0, -1))
 
 
-BUILDINGS = {"longhouse": longhouse, "cottage": cottage, "church": church, "smithy": smithy, "well": well}
+# ---- the manor, the barn and the alehouse -----------------------------------------------------
+
+def quoins(m, x, z, sx, sz, y0, y1, colour=(0.7, 0.66, 0.57)):
+    """Dressed stones up a corner whose outward directions are sx and sz."""
+    if m.lo:
+        return
+    i = 0
+    y = y0 + 0.17
+    while y < y1 - 0.1:
+        a, b = (0.55, 0.32) if i % 2 else (0.32, 0.55)
+        block(m, (x - sx * (a / 2 - 0.03), y, z), (a, 0.29, 0.07), vary(m, colour, 0.07))
+        block(m, (x, y, z - sz * (b / 2 - 0.03)), (0.07, 0.29, b), vary(m, colour, 0.07))
+        y += 0.36
+        i += 1
+
+
+def mullioned(m, x, y, z, w, h, lights=2, facing=1):
+    """A square-headed stone window of several lights with a drip mould over it, facing +-z."""
+    f = facing
+    dressed = (0.7, 0.66, 0.57)
+    block(m, (x, y, z + f * 0.02), (w, h, 0.02), (0.13, 0.17, 0.28))
+    for s in (-1, 1):
+        block(m, (x + s * (w / 2 + 0.06), y, z + f * 0.06), (0.12, h + 0.2, 0.11), vary(m, dressed, 0.05))
+    block(m, (x, y - h / 2 - 0.07, z + f * 0.08), (w + 0.34, 0.11, 0.17), dressed)
+    block(m, (x, y + h / 2 + 0.07, z + f * 0.06), (w + 0.24, 0.12, 0.11), dressed)
+    block(m, (x, y + h / 2 + 0.19, z + f * 0.09), (w + 0.42, 0.08, 0.18), shade(dressed, 0.9))
+    if m.lo:
+        return
+    for i in range(1, lights):
+        block(m, (x - w / 2 + w * i / lights, y, z + f * 0.05), (0.07, h, 0.07), dressed)
+    block(m, (x, y + h * 0.12, z + f * 0.04), (w, 0.05, 0.05), dressed)
+    for i in range(lights):
+        for k in (-1, 1):
+            block(m, (x - w / 2 + w * (i + 0.5) / lights + k * w / lights / 6, y, z + f * 0.035), (0.016, h, 0.012),
+                  (0.42, 0.43, 0.47))
+
+
+def manor(m):
+    tile = (0.6, 0.33, 0.23)
+    warm = (0.62, 0.57, 0.48)
+    # Hall and solar wing in coursed stone.
+    stone_box(m, 0, 0, 11.0, 6.5, 0.45, 4.2, warm)
+    stone_box(m, 6.6, 0.5, 3.0, 4.5, 0.4, 3.2, warm)
+    stone_box(m, 0, 0, 11.3, 6.8, 0.0, 0.45, STONE_DARK)
+    stone_box(m, 6.65, 0.5, 3.15, 4.65, 0.0, 0.4, STONE_DARK)
+    for cx, cz, sx, sz, y in ((0, 0, 11.3, 6.8, 0.45), (6.65, 0.5, 3.15, 4.65, 0.4)):  # Plinth ledges.
+        face(m, [(cx - sx / 2, y, cz + sz / 2), (cx + sx / 2, y, cz + sz / 2), (cx + sx / 2, y, cz - sz / 2),
+                 (cx - sx / 2, y, cz - sz / 2)], STONE, (0, 1, 0))
+    block(m, (0, 2.3, 0), (11.16, 0.15, 6.66), (0.7, 0.66, 0.57), bevel=0.04)
+    block(m, (0, 4.12, 0), (11.3, 0.18, 6.8), (0.66, 0.62, 0.54), bevel=0.04)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            quoins(m, sx * 5.5, sz * 3.25, sx, sz, 0.45, 4.1)
+    quoins(m, 8.1, 2.75, 1, 1, 0.4, 3.1)
+    quoins(m, 8.1, -1.75, 1, -1, 0.4, 3.1)
+    # Tiled hip roofs.
+    e = (5.9, 3.65)
+    y0, y1, r = 4.1, 7.3, 3.3
+    tiled_slope(m, (-e[0], y0, e[1]), (e[0], y0, e[1]), (r, y1, 0), (-r, y1, 0), tile, 10, 0.34)
+    tiled_slope(m, (e[0], y0, -e[1]), (-e[0], y0, -e[1]), (-r, y1, 0), (r, y1, 0), tile, 10, 0.34)
+    tiled_slope(m, (e[0], y0, e[1]), (e[0], y0, -e[1]), (r, y1, 0), (r, y1, 0), tile, 10, 0.34)
+    tiled_slope(m, (-e[0], y0, -e[1]), (-e[0], y0, e[1]), (-r, y1, 0), (-r, y1, 0), tile, 10, 0.34)
+    rod(m, (-r - 0.05, y1 + 0.04, 0), (r + 0.05, y1 + 0.04, 0), 0.12, shade(tile, 0.7), n=8)
+    for x in (-r, r):
+        m.tube([G(x, y1, 0), G(x, y1 + 0.35, 0), G(x, y1 + 0.62, 0)], [0.1, 0.14, 0.01], shade(tile, 0.8), n=6)
+    wx, wz, wy0, wy1, wr = (5.0, 8.4), (-2.05, 3.05), 3.1, 5.3, 6.6
+    tiled_slope(m, (wx[0], wy0, wz[1]), (wx[1], wy0, wz[1]), (wr, wy1, 0.5), (wx[0], wy1, 0.5), tile, 7, 0.34)
+    tiled_slope(m, (wx[1], wy0, wz[0]), (wx[0], wy0, wz[0]), (wx[0], wy1, 0.5), (wr, wy1, 0.5), tile, 7, 0.34)
+    tiled_slope(m, (wx[1], wy0, wz[1]), (wx[1], wy0, wz[0]), (wr, wy1, 0.5), (wr, wy1, 0.5), tile, 7, 0.34)
+    rod(m, (wx[0], wy1 + 0.03, 0.5), (wr + 0.05, wy1 + 0.03, 0.5), 0.1, shade(tile, 0.7), n=8)
+    # A tall chimney stack with two pots.
+    stone_box(m, -3.0, -1.2, 0.95, 0.95, 4.4, 7.9, STONE_DARK)
+    block(m, (-3.0, 7.98, -1.2), (1.2, 0.18, 1.2), (0.66, 0.62, 0.54), bevel=0.05)
+    for dx in (-0.25, 0.25):
+        m.tube([G(-3.0 + dx, 8.05, -1.2), G(-3.0 + dx, 8.55, -1.2)], [0.17, 0.13], shade(tile, 0.9), n=8)
+    # Windows: two floors front and back.
+    for x in (-3.9, -1.9, 1.9, 3.9):
+        mullioned(m, x, 1.4, 3.26, 0.95, 1.05)
+    for x in (-3.9, -1.9, 0.0, 1.9, 3.9):
+        if x:
+            mullioned(m, x, 3.2, 3.26, 0.95, 0.95)
+    for x in (-3.3, 0.0, 3.3):
+        mullioned(m, x, 1.5, -3.26, 1.2, 1.0, 3, -1)
+        mullioned(m, x, 3.2, -3.26, 1.2, 0.9, 3, -1)
+    mullioned(m, 6.6, 1.6, 2.76, 1.3, 1.0, 3)
+    # A gabled porch round the great door, up two steps.
+    stone_box(m, 0.0, 3.85, 2.3, 1.2, 0.0, 3.0, warm)
+    for sx in (-1, 1):
+        quoins(m, sx * 1.15, 4.45, sx, 1, 0.1, 2.9)
+    lancet(m, (0.0, 0.34, 4.47), (0, 1), 1.3, 2.3, glass=DOOR, door=True)
+    mullioned(m, 0.0, 3.55, 4.46, 0.55, 0.5)
+    masonry(m, (-1.15, 4.45), (1.15, 4.45), 3.0, 4.3, (0, 1), colour=warm,
+            clip=lambda y: (max(0.0, (y - 3.0) / 1.35) / 2, 1.0 - max(0.0, (y - 3.0) / 1.35) / 2))
+    for sx in (-1, 1):
+        tiled_slope(m, (sx * 1.38, 2.86, 3.2), (sx * 1.38, 2.86, 4.68), (0, 4.45, 4.68), (0, 4.45, 3.2), tile, 6, 0.3)
+        beam(m, (sx * 1.38, 2.84, 4.6), (0, 4.43, 4.6), 0.16, 0.1, (0, 0, 1), (0.7, 0.66, 0.57))
+    block(m, (0, 0.09, 4.72), (2.3, 0.18, 0.6), STONE, bevel=0.04)
+    block(m, (0, 0.24, 4.56), (1.8, 0.13, 0.32), STONE, bevel=0.04)
+
+
+STRAW = (0.62, 0.52, 0.3)
+
+
+def thatch_slope(m, a, b, c, d, colour, courses=5, step=0.34):
+    """One side of a thatched gable: eave a-b, ridge d-c, in ragged overlapping courses."""
+    A, B, C, D = (V(*p) for p in (a, b, c, d))
+    normal = (B - A).cross(D - A).normalized()
+    if normal.y < 0:
+        normal = -normal
+    if m.lo:
+        courses, step = 2, 1.4
+    count = max(1, int((B - A).length / step))
+    down = (A - D).normalized()
+    for c_ in range(courses):
+        t0, t1 = c_ / courses, (c_ + 1) / courses
+        low, high = [], []
+        for i in range(count + 1):
+            u = i / count
+            j = 0.0 if m.lo else m.rng.uniform(-0.09, 0.09)
+            low.append(A.lerp(D, t0).lerp(B.lerp(C, t0), u) + normal * 0.11 + down * j)
+            high.append(A.lerp(D, t1).lerp(B.lerp(C, t1), u))
+        tone = shade(colour, 0.93 + 0.14 * t0)
+        for i in range(count):
+            col = vary(m, tone, 0.09)
+            face(m, [tuple(low[i]), tuple(low[i + 1]), tuple(high[i + 1]), tuple(high[i])], col, tuple(normal))
+            if not m.lo:
+                face(m, [tuple(low[i] - normal * 0.11), tuple(low[i + 1] - normal * 0.11), tuple(low[i + 1]),
+                         tuple(low[i])], shade(col, 0.55), tuple(down))
+
+
+def boarded(m, a, b, y0, y1, out, colour=(0.45, 0.33, 0.22), clip=None, width=0.3):
+    """Upright weatherboards on a wall from a to b (x, z); `clip(x01)` gives the top at that point."""
+    A, B = V(a[0], 0, a[1]), V(b[0], 0, b[1])
+    o = (out[0], 0.0, out[1])
+    proud = V(out[0], 0, out[1])
+    n = max(1, int((B - A).length / (width * (4 if m.lo else 1))))
+    if not m.lo:  # A backing, so no daylight shows between the boards.
+        back = proud * -0.015
+        for i in range(n):
+            p, q = A.lerp(B, i / n) + back, A.lerp(B, (i + 1) / n) + back
+            ha, hb = (clip(i / n), clip((i + 1) / n)) if clip else (y1, y1)
+            face(m, [(p.x, y0, p.z), (q.x, y0, q.z), (q.x, hb, q.z), (p.x, ha, p.z)], shade(colour, 0.45), o)
+    for i in range(n):
+        u0, u1 = i / n, (i + 1) / n
+        lift = proud * (0.0 if m.lo else m.rng.uniform(0.0, 0.025))
+        p, q = A.lerp(B, u0 + 0.0015) + lift, A.lerp(B, u1 - 0.0015) + lift
+        col = vary(m, colour, 0.13)
+        ha, hb = (clip(u0), clip(u1)) if clip else (y1, y1)
+        ys = [y0, y0 + 0.35] if m.lo else [y0, y0 + 0.25]
+        face(m, [(p.x, ys[0], p.z), (q.x, ys[0], q.z), (q.x, ys[1], q.z), (p.x, ys[1], p.z)], shade(col, 0.82), o)
+        face(m, [(p.x, ys[1], p.z), (q.x, ys[1], q.z), (q.x, hb, q.z), (p.x, ha, p.z)], col, o)
+
+
+def barn(m):
+    w, d, h = 13.0, 6.0, 3.0
+    for a, b, out in (((-w / 2, d / 2), (w / 2, d / 2), (0, 1)), ((w / 2, d / 2), (w / 2, -d / 2), (1, 0)),
+                      ((w / 2, -d / 2), (-w / 2, -d / 2), (0, -1)), ((-w / 2, -d / 2), (-w / 2, d / 2), (-1, 0))):
+        boarded(m, a, b, 0.3, h, out)
+        A, B = V(a[0], 0, a[1]), V(b[0], 0, b[1])
+        bays = 1 if m.lo else max(1, int(round((B - A).length / 2.2)))
+        o = (out[0], 0.0, out[1])
+        for i in range(bays + 1):
+            p = A.lerp(B, i / bays) + V(out[0], 0, out[1]) * 0.02
+            beam(m, (p.x, 0.3, p.z), (p.x, h, p.z), 0.2, 0.08, o, TIMBER)
+        beam(m, (A.x, h - 0.1, A.z), (B.x, h - 0.1, B.z), 0.2, 0.09, o, TIMBER)
+    footing(m, w, d, 0.38, 0.14)
+    # The great gabled roof.
+    e, x0, ridge_y = d / 2 + 0.65, w / 2 + 0.35, h + 4.3
+    for s in (1, -1):
+        thatch_slope(m, (-x0, h - 0.25, s * e), (x0, h - 0.25, s * e), (x0, ridge_y, 0), (-x0, ridge_y, 0), STRAW, 7)
+        face(m, [(-x0, h - 0.3, s * e), (x0, h - 0.3, s * e), (x0, ridge_y - 0.06, 0), (-x0, ridge_y - 0.06, 0)],
+             shade(STRAW, 0.5), (0, -1, -s * 0.5))
+    for x, out in ((-w / 2, -1), (w / 2, 1)):
+        boarded(m, (x, d / 2), (x, -d / 2), h, ridge_y, (out, 0),
+                clip=lambda u: h + (ridge_y - h - 0.45) * (1.0 - abs(u * 2 - 1)))
+        lancet_slot = (x + out * 0.06, h + 1.2, 0)
+        block(m, lancet_slot, (0.06, 0.8, 0.16), DARK)
+    m.tube([G(-x0 - 0.1, ridge_y - 0.05, 0), G(-x0, ridge_y + 0.08, 0), G(x0, ridge_y + 0.08, 0),
+            G(x0 + 0.1, ridge_y - 0.05, 0)], [0.1, 0.22, 0.22, 0.1], shade(STRAW, 0.8), n=10)
+    if not m.lo:
+        for i in range(27):
+            x = -x0 + 0.2 + i * (2 * x0 - 0.4) / 26
+            for s in (-1, 1):
+                for lean in (-0.22, 0.22):
+                    rod(m, (x - lean, ridge_y + 0.28, s * 0.07), (x + lean, ridge_y - 0.1, s * 0.3), 0.018, TIMBER, n=4)
+    # The threshing porch with its great doors.
+    for sx in (-1, 1):
+        boarded(m, (sx * 1.8, d / 2), (sx * 1.8, 3.95), 0.0, 3.0, (sx, 0))
+        block(m, (sx * 1.78, 1.55, 3.95), (0.24, 3.1, 0.24), TIMBER, bevel=0.03)
+    boarded(m, (-1.8, 3.9), (1.8, 3.9), 0.0, 3.0, (0, 1))
+    boarded(m, (-1.8, 3.95), (1.8, 3.95), 3.0, 4.6, (0, 1), clip=lambda u: 3.0 + 1.45 * (1.0 - abs(u * 2 - 1)))
+    block(m, (0, 3.0, 3.98), (3.8, 0.22, 0.2), TIMBER, bevel=0.03)
+    for sx in (-1, 1):
+        plank_door(m, sx * 0.66, 3.93, 1.24, 2.6, (0.33, 0.22, 0.13))
+        thatch_slope(m, (sx * 2.2, 2.82, 2.6), (sx * 2.2, 2.82, 4.3), (0, 4.75, 4.3), (0, 4.75, 2.0), STRAW, 4)
+        beam(m, (sx * 2.15, 2.82, 4.22), (0, 4.72, 4.22), 0.14, 0.07, (0, 0, 1), TIMBER)
+    for x in (-5.0, -3.3, 3.3, 5.0):
+        block(m, (x, 1.8, d / 2 + 0.05), (0.14, 0.75, 0.05), DARK)
+    # Sheaves and a cart wheel leaning on the wall.
+    for i, (x, z) in enumerate(((3.0, 3.55), (3.55, 3.45), (3.3, 3.9))):
+        m.tube([G(x, 0.0, z), G(x, 0.45, z), G(x, 0.62, z), G(x, 0.95, z)], [0.27, 0.15, 0.1, 0.25],
+               vary(m, (0.8, 0.66, 0.3), 0.08), n=9)
+        rod(m, (x, 0.47, z), (x, 0.57, z), 0.16, (0.45, 0.33, 0.18), n=8)
+    ring = [(-3.9 + math.cos(2 * math.pi * i / 12) * 0.62, 0.62 + math.sin(2 * math.pi * i / 12) * 0.62) for i in range(13)]
+    for (xa, ya), (xb, yb) in zip(ring, ring[1:]):
+        rod(m, (xa, ya, 3.25), (xb, yb, 3.25), 0.06, (0.34, 0.23, 0.14), n=5)
+    for i in range(0, 12, 2):
+        rod(m, (-3.9, 0.62, 3.25), (ring[i][0], ring[i][1], 3.25), 0.03, (0.45, 0.32, 0.2), n=4)
+
+
+def alehouse(m):
+    w, d = 7.8, 4.5
+    house(m, w, d, 1.85, 2.9, Tint(Tint.CLOTH), True)
+    green = (0.27, 0.42, 0.18)
+    # The ale-stake: a pole out over the street with a green bush on the end.
+    rod(m, (-1.5, 1.75, d / 2 + 0.05), (-1.5, 2.75, d / 2 + 2.1), 0.055, TIMBER)
+    rod(m, (-1.5, 1.15, d / 2 + 0.05), (-1.5, 2.15, d / 2 + 0.85), 0.035, TIMBER)
+    for i in range(7 if m.lo else 46):
+        dx, dy, dz = (m.rng.gauss(0, 0.19) for _ in range(3))
+        r = m.rng.uniform(0.2, 0.3) if m.lo else m.rng.uniform(0.11, 0.18)
+        m.blob(G(-1.5 + dx, 2.72 + dy * 0.8, d / 2 + 2.12 + dz), (r, r, r * 0.8), vary(m, green, 0.25), nu=7, nv=4)
+    # A painted board with a jug on it.
+    for x in (-0.22, 0.22):
+        rod(m, (-1.5 + x * 0.3, 2.28, d / 2 + 1.15), (-1.5 + x * 0.3, 2.0, d / 2 + 1.15), 0.008, IRON, n=4)
+    block(m, (-1.5, 1.78, d / 2 + 1.15), (0.05, 0.46, 0.5), (0.62, 0.2, 0.14), bevel=0.015)
+    for sx in (-1, 1):
+        block(m, (-1.5 + sx * 0.032, 1.74, d / 2 + 1.15), (0.008, 0.2, 0.17), (0.86, 0.68, 0.25))
+        block(m, (-1.5 + sx * 0.032, 1.87, d / 2 + 1.15), (0.008, 0.08, 0.09), (0.86, 0.68, 0.25))
+    # A trestle table with its benches, jugs and mugs, and barrels by the byre door.
+    wood = (0.48, 0.34, 0.2)
+    tz = d / 2 + 1.35
+    block(m, (1.15, 0.62, tz), (1.7, 0.08, 0.66), wood, bevel=0.015)
+    for x in (0.5, 1.8):
+        for s in (-1, 1):
+            rod(m, (x, 0.0, tz + s * 0.26), (x, 0.6, tz - s * 0.1), 0.04, TIMBER)
+    for s in (-1, 1):
+        block(m, (1.15, 0.36, tz + s * 0.62), (1.6, 0.07, 0.24), wood, bevel=0.012)
+        for x in (0.55, 1.75):
+            block(m, (x, 0.17, tz + s * 0.62), (0.08, 0.34, 0.18), TIMBER)
+    for x, z, tall in ((0.7, 0.05, 0.26), (1.25, -0.14, 0.13), (1.55, 0.16, 0.13), (0.95, 0.18, 0.13)):
+        m.tube([G(x, 0.66, tz + z), G(x, 0.66 + tall, tz + z)], [0.07 if tall > 0.2 else 0.05, 0.045],
+               (0.55, 0.36, 0.24) if tall > 0.2 else (0.72, 0.6, 0.42), n=8)
+    for x, z in ((3.55, d / 2 + 0.42), (4.15, d / 2 + 0.3)):
+        barrel(m, x, z, 0.3, 0.72, water=False)
+
+
+BUILDINGS = {"longhouse": longhouse, "cottage": cottage, "church": church, "smithy": smithy, "well": well,
+             "manor": manor, "barn": barn, "alehouse": alehouse}
 
 
 def main():
