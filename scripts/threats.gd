@@ -58,9 +58,10 @@ const KINDS := {
 const ORDER := ["deer", "gatherers", "boars", "bandits", "surveyor", "hunter"]  ## The ladder, for first visits.
 
 ## What each does while at work, per member per second.
-## Which Blender model (tools/blender/figures.py) each band of people wears; the rest are animals.
+## Which Blender model (tools/blender/figures.py) each band of people wears.
 const FIGURES := {"gatherers": "gatherer", "bandits": "bandit", "surveyor": "surveyor",
 	"woodsmen": "woodsman", "hunter": "witch_hunter"}
+const ANIMALS := {"deer": "deer", "boars": "boar"}  ## tools/blender/animals.py
 const DEER_EAT := 0.15  ## Energy.
 const DEER_HURT := 0.05
 const CHOP_HURT := 0.18  ## Gatherers.
@@ -103,7 +104,6 @@ var driven_off := 0  ## Bands that broke and ran, for the goals.
 
 var _main
 var _rng := RandomNumberGenerator.new()
-var _meshes := {}  ## kind -> ArrayMesh
 var _views := {}  ## kind -> Array of MeshInstance3D
 var _fire := MeshInstance3D.new()  ## The bandits' campfire, or the witch-hunter's fire at the trunk.
 var _fire_light := OmniLight3D.new()
@@ -113,8 +113,6 @@ func setup(main, world_seed: int) -> void:
 	_main = main
 	_rng.seed = world_seed + 777
 	for k in KINDS:
-		if not FIGURES.has(k):
-			_meshes[k] = _mesh_for(k)
 		_views[k] = []
 	_fire.mesh = Church._flame()
 	_fire.material_override = Church._flame_material()
@@ -669,47 +667,10 @@ func _view(kind: String, i: int) -> MeshInstance3D:
 		if FIGURES.has(kind):
 			m = PeopleModels.figure(FIGURES[kind], VillagerView.shared_material())
 		else:
-			m = MeshInstance3D.new()
-			m.mesh = _meshes[kind]
-			m.material_override = VillagerView.shared_material()
+			m = PeopleModels.animal(ANIMALS[kind], VillagerView.shared_material())
 		add_child(m)
 		pool.append(m)
 	return pool[i]
-
-
-## The animals: low-poly, facing +Z, in the game's flat-shaded style.
-static func _mesh_for(kind: String) -> ArrayMesh:
-	if kind == "deer":
-		return _beast(Color(0.6, 0.42, 0.26), 1.0, 1.05, true)
-	return _beast(Color(0.24, 0.19, 0.16), 0.8, 0.6, false)
-
-
-static func _beast(coat: Color, length: float, height: float, antlers: bool) -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.04
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11 if antlers else 13
-	var leg := coat.darkened(0.35)
-	var body_y := height * 0.62
-	for x: float in [-0.13, 0.13]:
-		for z: float in [-length * 0.32, length * 0.32]:
-			kit.tube(Vector3(x, body_y - 0.05, z), Vector3(x, 0.0, z), 0.05, 0.035, leg, 5)
-	kit.ico(Vector3(0, body_y, 0), Vector3(0.22, 0.2 if antlers else 0.26, length * 0.5), coat, rng, 0.05)
-	if antlers:  # Deer: a long neck, a slim head, ears, small antlers.
-		var neck_top := Vector3(0, body_y + 0.42, length * 0.52)
-		kit.tube(Vector3(0, body_y + 0.05, length * 0.36), neck_top, 0.09, 0.07, coat, 6)
-		kit.ico(neck_top + Vector3(0, 0.02, 0.1), Vector3(0.08, 0.08, 0.16), coat.lightened(0.05), rng, 0.04)
-		for x: float in [-0.06, 0.06]:
-			kit.tube(neck_top + Vector3(x, 0.06, 0.0), neck_top + Vector3(x * 3.0, 0.3, -0.05), 0.015, 0.01, Color(0.85, 0.8, 0.68), 4)
-		kit.ico(Vector3(0, body_y + 0.05, -length * 0.5), Vector3(0.06, 0.06, 0.05), Color(0.95, 0.93, 0.88), rng, 0.02)
-	else:  # Boar: a heavy head low at the front, a bristly ridge, tusks.
-		var head := Vector3(0, body_y - 0.02, length * 0.55)
-		kit.ico(head, Vector3(0.15, 0.16, 0.2), coat.darkened(0.1), rng, 0.05)
-		kit.cylinder(head + Vector3(0, -0.04, 0.17), 0.06, 0.06, Color(0.4, 0.3, 0.28), 6)
-		for x: float in [-0.07, 0.07]:
-			kit.tube(head + Vector3(x, -0.06, 0.16), head + Vector3(x * 1.3, 0.04, 0.24), 0.015, 0.006, Color(0.95, 0.92, 0.82), 4)
-		kit.box(Vector3(0, body_y + 0.24, 0), Vector3(0.06, 0.06, length * 0.7), coat.darkened(0.3))
-	return kit.commit()
 
 
 # --- Saving ----------------------------------------------------------------------------------------
