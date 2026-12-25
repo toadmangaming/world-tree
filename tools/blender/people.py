@@ -12,7 +12,7 @@ import sys
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kit import Model, V, shade, mix, clear_scene, export_glb  # noqa: E402 (imports bpy first)
+from kit import Model, Tint, V, shade, mix, clear_scene, export_glb  # noqa: E402 (imports bpy first)
 from mathutils import Vector  # noqa: E402
 
 LEATHER = (0.36, 0.23, 0.13)
@@ -360,89 +360,120 @@ def guard_gear(m, p):
 
 # ---- the people ----
 
-def person(**kw):
-    p = dict(female=False, long=False, skin=(0.91, 0.72, 0.58), hair=(0.32, 0.2, 0.11), hose=(0.33, 0.27, 0.21),
-             cloth=(0.6, 0.5, 0.3))
-    p.update(kw)
+# Skin, hair and clothes come from the game, so one model serves many different people.
+SKIN = Tint(Tint.SKIN)
+HAIR = Tint(Tint.HAIR)
+CLOTH = Tint(Tint.CLOTH)
+JOBS = ["farmer", "woodcutter", "herbalist", "smith", "elder", "child", "wanderer", "merchant", "guard"]
+
+
+def spec(job, female, alt=False):
+    """How one kind of person is dressed. `alt` is the second man of a job (beard or not)."""
+    p = dict(female=female, long=female and job != "guard", skin=SKIN, hair=HAIR, cloth=CLOTH,
+             hose=(0.33, 0.27, 0.21), hair_style="short", child=job == "child")
+    if female:
+        p["hair_style"] = "long" if job in ("herbalist", "child") else "bun"
+    hose = {"farmer": (0.38, 0.29, 0.18), "woodcutter": (0.28, 0.24, 0.17), "smith": (0.2, 0.17, 0.14),
+            "guard": (0.24, 0.26, 0.32), "child": (0.36, 0.3, 0.22), "merchant": (0.17, 0.17, 0.25)}
+    p["hose"] = hose.get(job, p["hose"])
+    eyes = [(0.2, 0.13, 0.08), (0.22, 0.34, 0.42), (0.2, 0.4, 0.2)]
+    p["eyes"] = eyes[(JOBS.index(job) + (1 if female else 0) + (1 if alt else 0)) % 3]
+    if job == "herbalist":
+        p.update(long=True, trim=(0.82, 0.68, 0.35), wide_sleeves=True)
+    elif job == "elder":
+        p.update(long=True, wide_sleeves=True, hair_style=p["hair_style"] if female else "bald")
+    elif job == "guard":
+        p.update(cloth=(0.55, 0.51, 0.43), trim=(0.38, 0.33, 0.27), wide=1.0 if female else 1.06)
+    elif job == "merchant":
+        p.update(trim=(0.85, 0.66, 0.28), wide=1.0 if female else 1.1)
+    elif job == "smith":
+        p.update(bare_arms=True, wide=1.05 if female else 1.16, hair_style="bun" if female else "bald")
+    elif job in ("farmer", "woodcutter"):
+        p.update(bare_arms=True, wide=1.08 if job == "woodcutter" and not female else 1.0)
+    if not female and not p["child"]:
+        bearded = {"farmer": "short", "woodcutter": "short", "smith": "long", "elder": "long",
+                   "wanderer": "long", "merchant": "short"}.get(job)
+        if alt and job in ("farmer", "woodcutter", "merchant"):
+            bearded = None
+        elif alt and job == "guard":
+            bearded = "short"
+        if bearded:
+            p["beard"] = bearded
     return p
 
 
-PEOPLE = {
-    "farmer": person(cloth=(0.73, 0.56, 0.23), hose=(0.38, 0.29, 0.18), hair=(0.45, 0.27, 0.12), beard="short",
-                     bare_arms=True),
-    "farmer_woman": person(female=True, long=True, cloth=(0.55, 0.33, 0.2), trim=(0.36, 0.2, 0.13),
-                           hair=(0.62, 0.42, 0.18), hair_style="bun", skin=(0.93, 0.76, 0.63), eyes=(0.22, 0.34, 0.42)),
-    "woodcutter": person(cloth=(0.22, 0.42, 0.21), hose=(0.28, 0.24, 0.17), hair=(0.17, 0.1, 0.06), beard="short",
-                         skin=(0.76, 0.55, 0.4), wide=1.08, bare_arms=True),
-    "smith": person(cloth=(0.29, 0.27, 0.27), hose=(0.2, 0.17, 0.14), hair=(0.12, 0.08, 0.05), hair_style="bald",
-                    beard="long", skin=(0.62, 0.43, 0.31), wide=1.16, bare_arms=True),
-    "guard": person(cloth=(0.55, 0.51, 0.43), trim=(0.38, 0.33, 0.27), hose=(0.24, 0.26, 0.32), hair=(0.22, 0.13, 0.07),
-                    wide=1.06),
-    "herbalist": person(female=True, long=True, cloth=(0.45, 0.27, 0.56), trim=(0.82, 0.68, 0.35), hair=(0.55, 0.2, 0.08),
-                        hair_style="long", skin=(0.95, 0.78, 0.66), eyes=(0.2, 0.4, 0.2), wide_sleeves=True),
-    "elder": person(long=True, cloth=(0.5, 0.55, 0.66), hair=(0.85, 0.84, 0.81), hair_style="bald", beard="long",
-                    skin=(0.86, 0.66, 0.53), brow=(0.82, 0.81, 0.78), wide_sleeves=True),
-    "child": person(cloth=(0.28, 0.48, 0.74), hose=(0.36, 0.3, 0.22), hair=(0.72, 0.52, 0.24), child=True,
-                    skin=(0.94, 0.77, 0.64), eyes=(0.2, 0.32, 0.44)),
-    "merchant": person(cloth=(0.62, 0.17, 0.15), trim=(0.85, 0.66, 0.28), hose=(0.17, 0.17, 0.25), hair=(0.2, 0.12, 0.07),
-                       beard="short", skin=(0.84, 0.63, 0.47), wide=1.1),
-}
-
-
-def build(name):
-    p = PEOPLE[name]
-    m = Model(seed=sum(map(ord, name)))
-    legs(m, p)
-    body(m, p)
-    arms(m, p)
-    head(m, p)
-    if name == "farmer":
-        straw_hat(m)
-        pouch(m, 0.1)
-    elif name == "farmer_woman":
-        apron(m, p, LINEN, bib=False, bottom=0.27)
+def outfit(m, p, job):
+    female = p["female"]
+    if female and job not in ("herbalist", "child", "elder", "wanderer", "merchant", "guard", "woodcutter"):
         coif(m)
-        pouch(m, -0.11)
-    elif name == "woodcutter":
+    if job == "farmer":
+        if female:
+            apron(m, p, LINEN, bib=False, bottom=0.27)
+        else:
+            straw_hat(m)
+        pouch(m, 0.1 if not female else -0.11)
+    elif job == "woodcutter":
         axe(m)
         pouch(m, -0.11)
-        cap = (0.6, 0.23, 0.14)
-        m.cap(HEAD + V(0, 0.012, 0.012), (0.128, 0.133, 0.15), cap,
+        red = (0.6, 0.23, 0.14)
+        m.cap(HEAD + V(0, 0.012, 0.012), (0.128, 0.133, 0.15), red,
               lambda x, y: 0.25 + 0.3 * smooth(0.1, 0.6, max(0.0, -y)))
-        m.tube([V(0, 0.07, 1.39), V(0, 0.14, 1.37), V(0, 0.17, 1.31)], [0.055, 0.03, 0.006], cap, n=8)
-    elif name == "smith":
+        m.tube([V(0, 0.07, 1.39), V(0, 0.14, 1.37), V(0, 0.17, 1.31)], [0.055, 0.03, 0.006], red, n=8)
+    elif job == "smith":
         apron(m, p, (0.45, 0.3, 0.17), bottom=0.3)
         hammer(m)
         for s in (-1, 1):
             _sh, _up, el, wr = arm_points(s, p)
             m.tube([wr.lerp(el, 0.3), wr.lerp(el, 0.02)], [0.046, 0.037], LEATHER, n=10)
-    elif name == "guard":
+    elif job == "guard":
         guard_gear(m, p)
         kettle_hat(m)
         spear(m)
-    elif name == "herbalist":
+    elif job == "herbalist":
         cloak(m, p, (0.24, 0.34, 0.2), hood=False)
-        m.box(V(-0.2, 0.015, 0.64), (0.085, 0.17, 0.13), LEATHER, bevel=0.022)
-        m.box(V(-0.248, 0.015, 0.68), (0.012, 0.176, 0.065), shade(LEATHER, 1.3), bevel=0.004)
-        m.tube([V(-0.2, -0.04, 0.7), V(-0.08, -0.135, 0.9), V(0.08, -0.11, 1.09), V(0.11, 0.0, 1.125)],
-               [0.013, 0.013, 0.013, 0.013], LEATHER, n=5)
-        for k in range(7):  # Herbs poking out of the satchel.
-            a = k * 0.9
-            m.tube([V(-0.2 + 0.02 * math.sin(a), 0.0, 0.69), V(-0.21 + 0.04 * math.sin(a), 0.05 * math.cos(a), 0.775)],
-                   [0.008, 0.014], (0.36, 0.55, 0.22), n=5)
-    elif name == "elder":
+        satchel(m)
+    elif job == "elder":
         cloak(m, p, (0.33, 0.25, 0.2), hood=True)
         staff(m, 0.27)
-    elif name == "merchant":
+    elif job == "wanderer":
+        cloak(m, p, (0.33, 0.24, 0.16), hood=True)
+        staff(m, -0.27)
+        pouch(m, 0.11)
+    elif job == "merchant":
         cloak(m, p, (0.2, 0.22, 0.36), hood=False)
         pouch(m, -0.1, (0.55, 0.38, 0.18))
         pouch(m, 0.11, (0.5, 0.3, 0.14))
-        hat = (0.36, 0.12, 0.13)
-        m.blob(V(0.012, 0.0, 1.385), (0.155, 0.158, 0.068), hat, nu=20, nv=9)
-        m.loft([ring(1.338, 0.128, 0.133, 20, 0.002), ring(1.372, 0.132, 0.136, 20, 0.002)], BRASS,
-               cap_start=False, cap_end=False)
-        m.tube([V(0.12, -0.05, 1.38), V(0.17, 0.02, 1.48), V(0.16, 0.14, 1.53), V(0.13, 0.22, 1.5)],
-               [0.008, 0.042, 0.034, 0.004], (0.94, 0.9, 0.78), n=8, squash=0.45)
+        merchant_hat(m)
+
+
+def satchel(m):
+    m.box(V(-0.2, 0.015, 0.64), (0.085, 0.17, 0.13), LEATHER, bevel=0.022)
+    m.box(V(-0.248, 0.015, 0.68), (0.012, 0.176, 0.065), shade(LEATHER, 1.3), bevel=0.004)
+    m.tube([V(-0.2, -0.04, 0.7), V(-0.08, -0.135, 0.9), V(0.08, -0.11, 1.09), V(0.11, 0.0, 1.125)],
+           [0.013, 0.013, 0.013, 0.013], LEATHER, n=5)
+    for k in range(7):  # Herbs poking out.
+        a = k * 0.9
+        m.tube([V(-0.2 + 0.02 * math.sin(a), 0.0, 0.69), V(-0.21 + 0.04 * math.sin(a), 0.05 * math.cos(a), 0.775)],
+               [0.008, 0.014], (0.36, 0.55, 0.22), n=5)
+
+
+def merchant_hat(m):
+    hat = (0.36, 0.12, 0.13)
+    m.blob(V(0.012, 0.0, 1.385), (0.155, 0.158, 0.068), hat, nu=20, nv=9)
+    m.loft([ring(1.338, 0.128, 0.133, 20, 0.002), ring(1.372, 0.132, 0.136, 20, 0.002)], BRASS,
+           cap_start=False, cap_end=False)
+    m.tube([V(0.12, -0.05, 1.38), V(0.17, 0.02, 1.48), V(0.16, 0.14, 1.53), V(0.13, 0.22, 1.5)],
+           [0.008, 0.042, 0.034, 0.004], (0.94, 0.9, 0.78), n=8, squash=0.45)
+
+
+def build(job, female, alt=False, lo=False):
+    p = spec(job, female, alt)
+    m = Model(seed=JOBS.index(job) * 7 + female * 3 + alt, lo=lo)
+    legs(m, p)
+    body(m, p)
+    arms(m, p)
+    head(m, p)
+    outfit(m, p, job)
     if p.get("child"):
         # A child is the same build at the game's child size, with a bigger head.
         neck = 1.13
@@ -452,17 +483,29 @@ def build(name):
     return m
 
 
+def variants():
+    for job in JOBS:
+        yield job + "_m", job, False, False
+        yield job + "_f", job, True, False
+        if job in ("farmer", "woodcutter", "merchant", "guard"):
+            yield job + "_m2", job, False, True
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
-    out = os.path.abspath(argv[0])
-    names = argv[1:] or list(PEOPLE)
+    out = os.path.abspath(argv[0]) if argv else os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "models", "people")
     os.makedirs(out, exist_ok=True)
-    for name in names:
-        clear_scene()
-        ob = build(name).to_object(name)
-        ob.data.calc_loop_triangles()
-        print("%-14s %5d triangles" % (name, len(ob.data.loop_triangles)))
-        export_glb(ob, os.path.join(out, name + ".glb"))
+    for name, job, female, alt in variants():
+        sizes = []
+        for lo in (False, True):
+            clear_scene()
+            full = name + ("_lo" if lo else "")
+            ob = build(job, female, alt, lo).to_object(full)
+            ob.data.calc_loop_triangles()
+            sizes.append(len(ob.data.loop_triangles))
+            export_glb(ob, os.path.join(out, full + ".glb"))
+        print("%-16s %5d triangles, %5d light" % (name, sizes[0], sizes[1]))
 
 
 if __name__ == "__main__":

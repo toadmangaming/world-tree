@@ -17,17 +17,34 @@ def V(x, y, z):
     return Vector((x, y, z))
 
 
+class Tint(tuple):
+    """A colour the game swaps per person: it remembers which part it paints (skin, hair, cloth).
+    Modelled in mid grey; the game multiplies it by the person's own colour over that grey."""
+    BASE = 0.6
+    SKIN, HAIR, CLOTH = 1, 2, 3
+
+    def __new__(cls, role, rgb=None):
+        self = super().__new__(cls, rgb or (cls.BASE,) * 3)
+        self.role = role
+        return self
+
+
+def _like(c, rgb):
+    return Tint(c.role, rgb) if isinstance(c, Tint) else rgb
+
+
 def shade(c, f):
     """Lighter (f > 1) or darker (f < 1) version of a colour."""
-    return tuple(min(1.0, max(0.0, v * f)) for v in c)
+    return _like(c, tuple(min(1.0, max(0.0, v * f)) for v in c))
 
 
 def mix(a, b, t):
-    return tuple(a[i] * (1 - t) + b[i] * t for i in range(3))
+    return _like(a, tuple(a[i] * (1 - t) + b[i] * t for i in range(3)))
 
 
 class Model:
-    def __init__(self, seed=1):
+    def __init__(self, seed=1, lo=False):
+        self.lo = lo  # The light version for crowds and far off: fewer sides, no tiny parts.
         self.verts = []
         self.faces = []
         self.colors = []  # one colour per face
@@ -39,6 +56,8 @@ class Model:
     # ---- raw parts ----
     def add(self, verts, faces, color, centre=None):
         """Adds a part, turning its faces outward (from `centre` for open shells)."""
+        if self.lo and max(max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3)) < 0.075:
+            return
         bm = bmesh.new()
         bv = [bm.verts.new(v) for v in verts]
         bm.verts.index_update()
@@ -70,6 +89,8 @@ class Model:
 
     def loft(self, rings, color, cap_start=True, cap_end=True):
         """Skins a stack of rings (equal point counts). `color` is one colour or one per band."""
+        if self.lo and len(rings[0]) >= 12:
+            rings = [r[::2] for r in rings]
         n = len(rings[0])
         verts = [p for r in rings for p in r]
         faces, cols = [], []
@@ -89,6 +110,12 @@ class Model:
 
     def tube(self, path, radii, color, n=8, cap_start=True, cap_end=True, squash=1.0):
         """A tube along a polyline with a radius at each point."""
+        if self.lo:
+            n = max(4, n // 2)
+            if len(path) > 4:
+                keep = [0] + list(range(2, len(path) - 1, 2)) + [len(path) - 1]
+                path = [path[i] for i in keep]
+                radii = [radii[i] for i in keep]
         rings = []
         u_prev = None
         for i, p in enumerate(path):
@@ -107,6 +134,8 @@ class Model:
 
     def blob(self, c, radii, color, nu=10, nv=7, deform=None, keep=None, lining=False):
         """An ellipsoid. `deform(unit)` moves points, `keep(unit)` cuts it into an open shell."""
+        if self.lo:
+            nu, nv = max(6, nu // 2), max(4, nv // 2)
         verts, unit = [], []
         for j in range(nv + 1):
             t = math.pi * j / nv
@@ -156,6 +185,8 @@ class Model:
     def cap(self, c, radii, color, hem, nu=28, nv=9, deform=None):
         """Hair, hoods and coifs: a shell from the crown down to a smooth edge. `hem(dx, dy)` gives
         the lowest height (-1..1 on the unit sphere) in each direction round the head."""
+        if self.lo:
+            nu, nv = 12, 4
         verts = []
         for j in range(nv + 1):
             for i in range(nu):
@@ -172,6 +203,8 @@ class Model:
             faces += [[a + i, b + i, b + (i + 1) % nu, a + (i + 1) % nu] for i in range(nu)]
         self.add(pts, faces, color, centre=lambda _p: c)
         # A darker inside, so the shell doesn't vanish when seen from below or behind.
+        if self.lo:
+            return
         was, self.casts = self.casts, False
         self.add([c + (q - c) * 0.94 for q in pts], faces, shade(color, 0.55),
                  centre=lambda p: c + (p - c) * 2.0)
@@ -182,7 +215,7 @@ class Model:
         bmesh.ops.create_cube(bm, size=1.0)
         for v in bm.verts:
             v.co = V(v.co.x * size[0], v.co.y * size[1], v.co.z * size[2])
-        if bevel > 0:
+        if bevel > 0 and not self.lo:
             bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, affect='EDGES', profile=0.5)
         if rot is not None:
             for v in bm.verts:
@@ -226,7 +259,7 @@ class Model:
         return out
 
     def to_object(self, name, sharp_deg=48):
-        light = self.occlusion()
+        light = self.occlusion(rays=14 if self.lo else 28)
         me = bpy.data.meshes.new(name)
         me.from_pydata(self.verts, [], self.faces)
         me.update()
@@ -238,7 +271,8 @@ class Model:
                 z = self.verts[self.faces[fi][ci]].z
                 ground = 0.82 + 0.18 * min(1.0, max(0.0, z / 0.35))
                 k = light[fi][ci] * ground
-                attr.data[li].color_srgb = (col[0] * k, col[1] * k, col[2] * k, 1.0)
+                alpha = 1.0 - 0.25 * getattr(col, "role", 0)
+                attr.data[li].color_srgb = (col[0] * k, col[1] * k, col[2] * k, alpha)
                 li += 1
         me.color_attributes.active_color = attr
         for poly in me.polygons:
