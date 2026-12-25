@@ -1,6 +1,7 @@
 extends SceneTree
 ## Every job has its Blender bodies, full and light, they stand on the ground at a person's height,
-## and each person's colours go on them. The story's figures load the same way.
+## and each person's colours go on them. The story's figures and the
+## animals load the same way.
 ## Run: godot --headless --path . --script res://tests/people_models_test.gd
 
 var _failed := 0
@@ -35,8 +36,39 @@ func _initialize() -> void:
 		_check(near.visibility_range_end == far.visibility_range_begin, "%s hands over to its light version" % name)
 		_check(_count(far.mesh) * 2 < _count(near.mesh), "%s light version is under half the size" % name)
 		near.free()
+	_animals()
 	print("people models: %s" % ("OK" if _failed == 0 else "%d FAILED" % _failed))
 	quit(1 if _failed > 0 else 0)
+
+
+func _animals() -> void:
+	for name: String in ["deer", "boar", "wolf"]:
+		var near := PeopleModels.animal(name, VillagerView.shared_material())
+		var far: MeshInstance3D = near.get_child(0)
+		var box := near.mesh.get_aabb()
+		_check(absf(box.position.y) < 0.03, "%s feet on the ground (%.2f)" % [name, box.position.y])
+		_check(box.end.y > 0.6 and box.end.y < 1.8, "%s height (%.2f)" % [name, box.end.y])
+		_check(near.visibility_range_end == far.visibility_range_begin, "%s hands over to its light version" % name)
+		_check(_count(far.mesh) < _count(near.mesh) * 0.7, "%s light version is lighter" % name)
+		near.free()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var spots := [Vector3(100, 2, 50), Vector3(110, 3, 56), Vector3(104, 2, 62)]
+	var flock := VillageBuilder.sheep(spots, rng)
+	_check(flock.get_child_count() == 2, "a flock has a full and a light mesh")
+	var near: MeshInstance3D = flock.get_child(0)
+	var box := near.mesh.get_aabb()
+	box.position += near.position
+	_check(absf(box.position.y - 2.0) < 0.05 and box.position.x < 100.0 and box.end.x > 110.0,
+		"the sheep stand on their spots (%s)" % box)
+	_check(_count((flock.get_child(1) as MeshInstance3D).mesh) < _count(near.mesh) * 0.5, "far sheep are lighter")
+	flock.free()
+	for light: bool in [false, true]:
+		var wagon := VillageBuilder.wagon(light)
+		var mesh: Mesh = (wagon.get_child(0) as MeshInstance3D).mesh
+		_check(mesh.get_surface_count() == 2, "the wagon has its ox")
+		_check(mesh.get_aabb().end.z > 4.5 and mesh.get_aabb().position.y > -0.05, "the ox leads, on the ground")
+		wagon.free()
 
 
 func _count(mesh: Mesh) -> int:

@@ -409,9 +409,9 @@ func _process(_delta: float) -> void:
 			w.visible = false
 		return
 	while _wolves.size() < WOLVES:
-		var m := MeshInstance3D.new()
-		m.mesh = _wolf(_wolves.size())
-		m.material_override = VillagerView.shared_material()
+		var coat: StandardMaterial3D = VillagerView.shared_material().duplicate()
+		coat.albedo_color = Color.WHITE.darkened(_wolves.size() * 0.12)  # No two wolves alike.
+		var m := PeopleModels.animal("wolf", coat)
 		add_child(m)
 		_wolves.append(m)
 	var c := fold()
@@ -428,28 +428,6 @@ func _process(_delta: float) -> void:
 		w.position = _main.village.ground(c + out * r)
 		w.rotation.y = atan2(facing.x, facing.z)
 		w.visible = _main.perception.sees(w.position)
-
-
-## A lean grey wolf facing +Z, in the game's flat-shaded style.
-static func _wolf(i: int) -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.03
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 21 + i
-	var coat := Color(0.4, 0.4, 0.43).darkened(rng.randf() * 0.35)
-	var body_y := 0.52
-	for x: float in [-0.09, 0.09]:
-		for z: float in [-0.32, 0.3]:
-			kit.tube(Vector3(x, body_y - 0.03, z), Vector3(x, 0.0, z), 0.045, 0.028, coat.darkened(0.25), 5)
-	kit.ico(Vector3(0, body_y, 0), Vector3(0.15, 0.17, 0.48), coat, rng, 0.05)
-	var head := Vector3(0, body_y + 0.14, 0.58)
-	kit.tube(Vector3(0, body_y + 0.03, 0.34), head, 0.12, 0.09, coat, 6)
-	kit.ico(head, Vector3(0.1, 0.1, 0.13), coat.lightened(0.06), rng, 0.03)
-	kit.tube(head + Vector3(0, -0.02, 0.08), head + Vector3(0, -0.04, 0.24), 0.05, 0.025, coat.darkened(0.3), 5)
-	for x: float in [-0.055, 0.055]:
-		kit.tube(head + Vector3(x, 0.06, -0.03), head + Vector3(x * 1.2, 0.17, -0.04), 0.03, 0.004, coat.darkened(0.3), 4)
-	kit.tube(Vector3(0, body_y + 0.03, -0.42), Vector3(0, body_y - 0.2, -0.78), 0.055, 0.02, coat.darkened(0.15), 5)
-	return kit.commit()
 
 
 # --- Saving -----------------------------------------------------------------------------------

@@ -87,7 +87,7 @@ func setup(main, heights: WorldHeight) -> void:
 		v.first_name = Names.FEMALE[i % Names.FEMALE.size()] if i % 2 == 1 else Names.MALE[i % Names.MALE.size()]
 		_body_mm.append(_new_mm(VillagerView.build_body(v, rng), VillagerView.shared_material()))
 		_bufs.append(PackedFloat32Array())
-	var wagon: Node3D = VillageBuilder.wagon()
+	var wagon: Node3D = VillageBuilder.wagon(true)
 	var wagon_mesh: Mesh = null
 	var wagon_mat: Material = null
 	for c in wagon.get_children():

@@ -282,3 +282,5 @@ The villagers are built in Blender from code: `tools/blender/people.py` writes t
 (`scripts/village/people_models.gd`). `tests/people_preview.gd` renders them all.
 The church's zealots, the levies, the root wardens and the raiders come from
 `tools/blender/figures.py` the same way (`tests/figures_preview.gd`).
+Deer, boar, sheep, wolves and the wagon's ox come from `tools/blender/animals.py`
+(`tests/animals_preview.gd`).
