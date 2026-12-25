@@ -91,6 +91,9 @@ var _biome_check := 0.0
 var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
 var threats: Threats  ## Trouble that comes long before the church: deer, boars, bandits, woodsmen...
+var finds: Finds  ## Things buried in the soil for the roots to dig up.
+var goals := Goals.new()  ## The three goals on screen.
+var feedback: Feedback  ## Rising words and the reward bell.
 var town_life: TownLife  ## How the generated towns feel about the tree.
 var wardens: Wardens  ## The tree's bands of root wardens.
 var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
@@ -185,6 +188,14 @@ func _ready() -> void:
 		rebuild_perception()
 		evolution.refresh())
 
+	feedback = Feedback.new()
+	add_child(feedback)
+	feedback.setup(self)
+	finds = Finds.new()
+	add_child(finds)
+	finds.setup(self, WORLD_SEED)
+	finds.message.connect(func(text: String): if hud != null: hud.add_message(text))
+
 	town_life = TownLife.new()
 	add_child(town_life)
 	town_life.setup(self)
@@ -193,6 +204,9 @@ func _ready() -> void:
 	add_child(wardens)
 	wardens.setup(self)
 	wardens.message.connect(func(text: String): if hud != null: hud.add_message(text))
+
+	goals.setup(self, WORLD_SEED)
+	goals.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
 	evolution = Evolution.new()
 	add_child(evolution)
@@ -297,6 +311,8 @@ func sim_step(delta: float) -> void:
 	wardens.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
+	finds.sim_step(delta)
+	goals.sim_step(delta)
 	if tree.broken:
 		_die_back()
 	_power_cooldown -= delta
@@ -586,6 +602,8 @@ func _process(delta: float) -> void:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
 		hud.threat_line = threats.status_line()
+		hud.show_goals(goals.lines())
+		hud.spirits_line = "" if finds.spirits == 0 else "%d spirit%s awake (9 to let one loose)" % [finds.spirits, "" if finds.spirits == 1 else "s"]
 		towns.set_rules(town_life.rules())
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
@@ -645,6 +663,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_8:
 				var why := wardens.grow()
 				hud.add_message(why if why != "" else "Wardens step out of the bark at your foot. Right-click near your roots to send them through the roots.")
+			KEY_9:
+				hud.add_message(finds.release_spirit())
 			KEY_7:
 				var target = rig.screen_to_ground(get_viewport().get_mouse_position())
 				hud.add_message(evolution.use_power(target))

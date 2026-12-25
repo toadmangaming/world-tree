@@ -29,6 +29,11 @@ func _run(main) -> void:
 	var soil: Soil = main.soil
 	var roots: RootNetwork = main.roots
 	var stage_times := {}
+	var events: Array[float] = [0.0]
+	var note := func(_t: String): events.append(main.sim_time)
+	main.finds.message.connect(note)
+	main.goals.message.connect(note)
+	main.threats.message.connect(note)
 	var next_report := 0.0
 	var next_root := 0.0
 	var steps := int(MINUTES * 60.0 / DT)
@@ -37,7 +42,8 @@ func _run(main) -> void:
 		var t: float = main.sim_time
 		if t >= next_root:
 			next_root = t + 4.0
-			Bot.maybe_grow_root(main, tree, soil, roots)
+			if not Bot.chase_finds(main, tree, roots):
+				Bot.maybe_grow_root(main, tree, soil, roots)
 			Bot.fight_threats(main, tree)
 		if not stage_times.has(tree.stage):
 			stage_times[tree.stage] = t
@@ -46,6 +52,12 @@ func _run(main) -> void:
 			print("t=%4.0fs  h=%5.2f %-10s E=%5.1f/%4.0f W=%5.1f N=%5.1f hyd=%.2f roots=%5.1fm light=%.2f%s" % [
 				t, tree.height, tree.stage_name(), tree.energy, tree.energy_cap(), tree.water, tree.nutrients,
 				tree.hydration, roots.total_length, main.daylight(), " rain" if main.raining else ""])
+	# Something new to see or decide at least every two minutes: finds, goals and threats arriving.
+	var gap := 0.0
+	for i in range(1, events.size()):
+		gap = maxf(gap, events[i] - events[i - 1])
+	print("%d finds, %d goals, %d skill points unspent, %d events, longest quiet spell %.0f s" % [
+		main.finds.count, main.goals.done, tree.skills.points, events.size(), gap])
 	for st in stage_times:
 		print("%s reached at %.0f s (%.1f min)" % [tree.stage_name(st), stage_times[st], stage_times[st] / 60.0])
 	# Tyler asked for a slower pace twice: Sapling should take 10 to 15 minutes (about 12 now).

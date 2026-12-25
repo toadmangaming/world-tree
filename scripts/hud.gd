@@ -7,7 +7,9 @@ signal skills_pressed
 
 var _skills_button := Button.new()
 var _stage := Label.new()
-var _goal := Label.new()
+var _goals := VBoxContainer.new()
+var _goal_rows: Array = []  ## [Label, ProgressBar] per goal.
+var spirits_line := ""  ## Woken spirits waiting (Finds).
 var _health := ProgressBar.new()
 var _energy := ProgressBar.new()
 var _water := ProgressBar.new()
@@ -46,8 +48,8 @@ func _ready() -> void:
 	panel.add_child(box)
 	_stage.add_theme_font_size_override("font_size", 22)
 	box.add_child(_stage)
-	_goal.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
-	box.add_child(_goal)
+	_goals.add_theme_constant_override("separation", 3)
+	box.add_child(_goals)
 	for pair in [["Health", _health, Color(0.9, 0.3, 0.3)],
 			["Energy (sunlight)", _energy, Color(0.55, 0.85, 0.3)],
 			["Water", _water, Color(0.3, 0.6, 1.0)],
@@ -121,12 +123,12 @@ func _ready() -> void:
 	_log.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_log.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_log.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_log.position = Vector2(18, -160)
+	_log.position = Vector2(18, -190)
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_log)
 
 	_help.text = "You only see and hear near your roots.   Tab  root view: drag from a root to grow it, O offshoot   Click a person to listen in (F follow)   K skill tree\n" \
-		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     8 Wardens (click a band, right-click to send it)\n" \
+		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     8 Wardens (click a band, right-click to send it)  9 Spirit\n" \
 		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   M planet   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
@@ -155,12 +157,6 @@ func _ready() -> void:
 
 func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root_length: float) -> void:
 	_stage.text = "%s  ·  %.1f m tall" % [tree.stage_name(), tree.height]
-	if tree.stage < TreeState.GOAL_STAGE:
-		_goal.text = "Goal: grow into a %s (%.0f m)" % [tree.stage_name(TreeState.GOAL_STAGE),
-			TreeState.STAGES[TreeState.GOAL_STAGE]["height"]]
-	else:
-		_goal.text = "Next: %s at %.0f m" % [tree.stage_name(mini(tree.stage + 1, TreeState.STAGES.size() - 1)),
-			tree.next_stage_height()] if tree.next_stage_height() < INF else "Fully grown for now"
 	_set_bar(_health, tree.health, TreeState.HEALTH_CAP)
 	_set_bar(_energy, tree.energy, tree.energy_cap())
 	_set_bar(_water, tree.water, tree.water_cap())
@@ -171,6 +167,8 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
 	if threat_line != "":
 		lines.append(threat_line)
+	if spirits_line != "":
+		lines.append(spirits_line)
 	if towns_line != "":
 		lines.append(towns_line)
 	if biome_line != "":
@@ -294,6 +292,31 @@ func _activity_words(v: Villager) -> String:
 func show_speed(speed: int) -> void:
 	for sp in _speed_buttons:
 		_speed_buttons[sp].set_pressed_no_signal(sp == speed)
+
+
+## The goals, each with a thin bar: [text, progress 0..1, reward].
+func show_goals(goals: Array) -> void:
+	while _goal_rows.size() < goals.size():
+		var label := Label.new()
+		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_color_override("font_color", Color(0.95, 0.92, 0.72))
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.custom_minimum_size = Vector2(320, 0)
+		_goals.add_child(label)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.max_value = 1.0
+		bar.step = 0.001
+		bar.custom_minimum_size = Vector2(270, 5)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.95, 0.85, 0.45)
+		fill.set_corner_radius_all(2)
+		bar.add_theme_stylebox_override("fill", fill)
+		_goals.add_child(bar)
+		_goal_rows.append([label, bar])
+	for i in goals.size():
+		_goal_rows[i][0].text = "%s  ·  %s" % [goals[i][0], goals[i][2]]
+		_goal_rows[i][1].value = goals[i][1]
 
 
 func add_message(text: String) -> void:
