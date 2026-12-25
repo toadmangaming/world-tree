@@ -56,6 +56,7 @@ const DEEDS := {
 	"bloom": [[0.02, -0.03, 0.03, 0.05, 0.02], "You blossomed, and %s talked of nothing else."],
 	"writhe": [[-0.05, -0.08, -0.03, -0.12, -0.08], "The ground heaved under %s."],
 	"lightning": [[-0.10, -0.12, -0.05, -0.15, -0.12], "Your lightning fell on %s."],
+	"robbed": [[-0.14, -0.08, -0.12, -0.10, -0.14], "You tipped over wagons on the road to %s."],
 	"sworn": [[-0.12, -0.35, -0.08, -0.10, -0.30], "%s swore itself to you behind their back."],
 	"taken": [[-0.45, -0.50, -0.30, -0.60, -0.55], "You took %s by fear."],
 	"cathedral": [[-0.05, -0.50, 0.40, -0.10, -0.40], "You brought down the cathedral of %s."],
