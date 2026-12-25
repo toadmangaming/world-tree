@@ -267,7 +267,7 @@ func _input(event: InputEvent) -> void:
 	if _main == null:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_M and not _main.skill_panel.visible:
+		if event.keycode == KEY_M and not _main.skill_panel.visible and not _main.age_card.visible:
 			toggle()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE and is_open:

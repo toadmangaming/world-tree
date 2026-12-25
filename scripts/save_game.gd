@@ -31,6 +31,7 @@ static func save(main, path: String = PATH) -> bool:
 		"stars": main.stars.to_dict(),
 		"weather": main.weather_time,
 		"petitions": main.petitions.to_dict(),
+		"ages": main.ages.to_dict(),
 		"goals": main.goals.to_dict(),
 		"towns": main.town_life.to_dict(),
 		"houses": main.houses.to_dict(),
@@ -100,4 +101,5 @@ static func load_into(main, path: String = PATH) -> bool:
 	main.weather_time = float(data.get("weather", main.sim_time))
 	main.petitions.from_dict(data.get("petitions", {}))
 	main.goals.from_dict(data.get("goals", {}))
+	main.ages.from_dict(data.get("ages", {}))
 	return true

@@ -28,6 +28,7 @@ const OFFSHOOT_SIGHT := 9.0
 const RAIN_CALL_COST := 30.0
 const BLOOM_COST := 35.0
 const WHISPER_COST := 12.0
+const AGE_CARD_WAIT := 3.0  ## Real seconds between an Age ending and its card.
 const SPEEDS := [0, 1, 2, 4, 8, 10]  ## Game speed choices. 0 is paused.
 const SOIL_REFILL_EVERY := 0.5  ## Seconds of game time between soil refills (cheaper than every tick).
 ## Seconds of game time between root drinks. Drinking visits every root cell, so at 60 ticks a
@@ -99,6 +100,9 @@ var seasons: Seasons  ## Spring to winter, and what each does.
 var stars: Starfall  ## Falling stars, for quiet nights.
 var weather_time := 0.0  ## The clock natural rain runs on: slower in dry seasons.
 var petitions: Petitions  ## What people pray to the tree for.
+var ages := Ages.new()  ## The run's chapters, and the gifts chosen between them.
+var age_card: AgeCard
+var _age_wait := 0.0  ## Seconds until a waiting card opens, so the banner before it can be read.
 var goals := Goals.new()  ## The three goals on screen.
 var feedback: Feedback  ## Rising words and the reward bell.
 var town_life: TownLife  ## How the generated towns feel about the tree.
@@ -244,6 +248,8 @@ func _ready() -> void:
 	add_child(petitions)
 	petitions.setup(self, WORLD_SEED)
 	petitions.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	ages.setup(self, WORLD_SEED)
+	ages.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	goals.setup(self, WORLD_SEED)
 	goals.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	for source in [threats, finds, petitions, seasons, stars, goals]:
@@ -288,6 +294,13 @@ func _ready() -> void:
 	skill_panel.close_requested.connect(func(): toggle_skill_panel(false))
 	hud.skills_pressed.connect(func(): toggle_skill_panel(not skill_panel.visible))
 	tree.skills.changed.connect(_on_skills_changed)
+	age_card = AgeCard.new()
+	hud.add_child(age_card)
+	age_card.chosen.connect(func(gift: String):
+		ages.choose(gift)
+		set_speed(_speed_before_panel)
+		hud.show_banner("The %s begins\n%s" % [ages.title(), Ages.AGES[ages.age]["until"]]))
+	age_card.closed.connect(func(): set_speed(_speed_before_panel))
 	rebuild_perception()
 	perception.flush()
 	set_root_view(false)
@@ -329,6 +342,7 @@ func sim_step(delta: float) -> void:
 	tree.skills.stage = tree.stage
 	var deep := 1.0 + 0.25 * tree.skills.level("deep_roots")
 	var evo := evolution.absorb_mult(raining)
+	evo *= ages.mult("absorb")
 	evo.y *= seasons.effect("minerals")
 	evo.y *= 1.0 + 0.3 * tree.skills.level("mineral_taste")
 	tree.offshoot_count = offshoots.size()
@@ -365,6 +379,7 @@ func sim_step(delta: float) -> void:
 	stars.sim_step(delta)
 	petitions.sim_step(delta)
 	goals.sim_step(delta)
+	ages.sim_step(delta)
 	if tree.broken:
 		_die_back()
 	_power_cooldown -= delta
@@ -482,7 +497,7 @@ func offshoot_cost(at := Vector3.ZERO) -> Vector2:
 ## near home, minutes far away. This is what paces a march of offshoots across the land (a big
 ## tree earns energy far faster than any cost could hold it back).
 func offshoot_grow_time(at: Vector3) -> float:
-	return OFFSHOOT_GROW * (1.0 + WorldLayout.flat_distance(at, Vector3.ZERO) / OFFSHOOT_GROW_FAR)
+	return OFFSHOOT_GROW * ages.mult("offshoot") * (1.0 + WorldLayout.flat_distance(at, Vector3.ZERO) / OFFSHOOT_GROW_FAR)
 
 
 ## True once the offshoot at index `i` has taken root.
@@ -492,6 +507,10 @@ func offshoot_ready(i: int) -> bool:
 
 func fruit_cost() -> Vector2:
 	return FRUIT_COST * (1.0 - 0.3 * tree.skills.level("heavy_boughs"))
+
+
+func writhe_cost() -> float:
+	return WRITHE_COST * ages.mult("writhe")
 
 
 func rain_call_cost() -> float:
@@ -604,6 +623,7 @@ func set_root_view(enabled: bool) -> void:
 
 func _process(delta: float) -> void:
 	update_origin()
+	_show_age_card(delta)
 	tree_visual.show_height(tree.height, delta)
 	for i in _offshoot_views.size():
 		var full := minf(1.2 + tree.height * 0.15, 4.0)
@@ -654,6 +674,7 @@ func _process(delta: float) -> void:
 		if ruled.y > 0:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
+		hud.age_line = ages.title()
 		hud.season_line = seasons.title()
 		hud.fire_line = seasons.status_line()
 		hud.threat_line = threats.status_line()
@@ -688,6 +709,24 @@ func _process(delta: float) -> void:
 		hud.show_hint("", Vector2.ZERO, Color.WHITE)
 
 
+## Opens the card of an Age that has just ended, once the banner has had its moment and nothing else
+## is open. The world waits until a gift is chosen.
+func _show_age_card(delta: float) -> void:
+	if ages.pending().is_empty() or age_card.visible or skill_panel.visible or globe.is_open:
+		_age_wait = AGE_CARD_WAIT
+		return
+	_age_wait -= delta
+	if _age_wait <= 0.0:
+		_open_ages(true)
+
+
+func _open_ages(pick: bool) -> void:
+	_speed_before_panel = speed
+	set_speed(0)
+	lords_panel.visible = false
+	age_card.open(ages.cards, pick)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
@@ -717,6 +756,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("bloom")
 			KEY_H:
 				lords_panel.toggle()
+			KEY_C:
+				if ages.cards.is_empty() or not ages.pending().is_empty():
+					hud.add_message("You are still in your first Age. Its story comes when it ends." if ages.cards.is_empty() else "This Age is ending.")
+				elif not skill_panel.visible:
+					_open_ages(false)
 			KEY_K:
 				toggle_skill_panel(not skill_panel.visible)
 			KEY_8:
@@ -848,10 +892,10 @@ func use_power(power: String) -> bool:
 			var cured := village.heal(who)
 			hud.add_message("You drew the sickness out of %s" % v.first_name if cured else "You soothed %s" % v.first_name)
 		"writhe":
-			if tree.energy < WRITHE_COST:
-				hud.add_message("Writhing needs %d energy" % WRITHE_COST)
+			if tree.energy < writhe_cost():
+				hud.add_message("Writhing needs %d energy" % ceili(writhe_cost()))
 				return false
-			tree.energy -= WRITHE_COST
+			tree.energy -= writhe_cost()
 			var n := village.writhe()
 			town_life.felt("writhe")
 			houses.writhe()
