@@ -96,6 +96,7 @@ var next_at := FIRST  ## Game time the next threat may come.
 var met := {}  ## Kinds the tree has already met.
 var crew_at := -1.0  ## Game time the timber crew comes (-1: none due).
 var last_kind := ""
+var driven_off := 0  ## Bands that broke and ran, for the goals.
 
 var _main
 var _rng := RandomNumberGenerator.new()
@@ -322,7 +323,7 @@ func _step_band(b: Band, delta: float) -> void:
 			b.s -= speed * delta
 			if b.s <= 0.0:
 				bands.erase(b)
-				next_at = _main.sim_time + _rng.randf_range(GAP.x, GAP.y)
+				next_at = maxf(next_at, _main.sim_time + _rng.randf_range(GAP.x, GAP.y))
 
 
 func _arrive(b: Band) -> void:
@@ -431,6 +432,7 @@ func _flee(b: Band, text: String) -> void:
 		return
 	b.state = "home"
 	b.routed = true
+	driven_off += 1
 	message.emit(text)
 	var tree: TreeState = _main.tree
 	match b.kind:
@@ -766,7 +768,7 @@ static func _person(tunic: Color, legs: Color, gear: String) -> ArrayMesh:
 
 func to_dict() -> Dictionary:
 	return {"next": next_at - _main.sim_time, "met": met.keys(), "crew": crew_at - _main.sim_time if crew_at >= 0.0 else -1.0,
-		"last": last_kind}
+		"last": last_kind, "driven_off": driven_off}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -778,3 +780,4 @@ func from_dict(d: Dictionary) -> void:
 	var c := float(d.get("crew", -1.0))
 	crew_at = _main.sim_time + c if c >= 0.0 else -1.0
 	last_kind = String(d.get("last", ""))
+	driven_off = int(d.get("driven_off", 0))
