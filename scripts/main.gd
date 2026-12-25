@@ -69,6 +69,9 @@ var raining := false
 var _sun := DirectionalLight3D.new()
 var _env := Environment.new()
 var _rain := CPUParticles3D.new()
+var _drop: BoxMesh
+var _flake: BoxMesh
+var _snowing := false
 var _soil_texture: ImageTexture
 var _soil_refresh := 0.0
 var _drag_from := -1
@@ -92,6 +95,9 @@ var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
 var threats: Threats  ## Trouble that comes long before the church: deer, boars, bandits, woodsmen...
 var finds: Finds  ## Things buried in the soil for the roots to dig up.
+var seasons: Seasons  ## Spring to winter, and what each does.
+var stars: Starfall  ## Falling stars, for quiet nights.
+var weather_time := 0.0  ## The clock natural rain runs on: slower in dry seasons.
 var petitions: Petitions  ## What people pray to the tree for.
 var goals := Goals.new()  ## The three goals on screen.
 var feedback: Feedback  ## Rising words and the reward bell.
@@ -216,12 +222,27 @@ func _ready() -> void:
 	wardens.setup(self)
 	wardens.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
+	stars = Starfall.new()
+	add_child(stars)
+	stars.setup(self, WORLD_SEED)
+	stars.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	seasons = Seasons.new()
+	add_child(seasons)
+	seasons.setup(self, WORLD_SEED)
+	seasons.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	seasons.banner.connect(func(text: String): if hud != null: hud.show_banner(text))
+	seasons.roots_lost.connect(func(_m: float):
+		_sight_signature = ""
+		rebuild_perception()
+		evolution.refresh())
 	petitions = Petitions.new()
 	add_child(petitions)
 	petitions.setup(self, WORLD_SEED)
 	petitions.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	goals.setup(self, WORLD_SEED)
 	goals.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	for source in [threats, finds, petitions, seasons, stars, goals]:
+		source.message.connect(func(_text: String): stars.news())
 
 	evolution = Evolution.new()
 	add_child(evolution)
@@ -296,12 +317,14 @@ func set_speed(value: int) -> void:
 func sim_step(delta: float) -> void:
 	sim_time += delta
 	var every := evolution.rain_every(RAIN_EVERY)
-	var cycle := fmod(sim_time, every)
+	weather_time += delta * seasons.effect("rain")
+	var cycle := fmod(weather_time, every)
 	_rain_left = maxf(_rain_left - delta, 0.0)
-	raining = cycle > every - evolution.rain_duration(RAIN_DURATION) or _rain_left > 0.0
+	raining = cycle > every - evolution.rain_duration(RAIN_DURATION) * seasons.effect("rain") or _rain_left > 0.0
 	tree.skills.stage = tree.stage
 	var deep := 1.0 + 0.25 * tree.skills.level("deep_roots")
 	var evo := evolution.absorb_mult(raining)
+	evo.y *= seasons.effect("minerals")
 	evo.y *= 1.0 + 0.3 * tree.skills.level("mineral_taste")
 	tree.offshoot_count = offshoots.size()
 	var taken := Vector2.ZERO
@@ -320,7 +343,7 @@ func sim_step(delta: float) -> void:
 	evolution.sim_step(delta, taken.y, raining)
 	_soil_refill_time += delta
 	if _soil_refill_time >= SOIL_REFILL_EVERY:
-		soil.regen(_soil_refill_time, raining)
+		soil.regen(_soil_refill_time * seasons.effect("soil"), raining)
 		_soil_refill_time = 0.0
 	village.sim_step(delta, sim_time, hour(), raining)
 	hazards.sim_step(delta, daylight(), raining)
@@ -332,6 +355,8 @@ func sim_step(delta: float) -> void:
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
 	finds.sim_step(delta)
+	seasons.sim_step(delta)
+	stars.sim_step(delta)
 	petitions.sim_step(delta)
 	goals.sim_step(delta)
 	if tree.broken:
@@ -476,7 +501,7 @@ func hour() -> float:
 func daylight() -> float:
 	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)  # start at dawn
 	var light := clampf(sin(phase * TAU) * 1.3 + 0.45, 0.0, 1.0)
-	return light * (0.6 if raining else 1.0)
+	return light * (0.6 if raining else 1.0) * seasons.effect("light")
 
 
 ## Moves the floating origin with the camera so what is drawn stays near (0, 0, 0).
@@ -605,7 +630,8 @@ func _process(delta: float) -> void:
 	var cam_h: float = rig.camera.global_position.y - rig.target.y
 	var rain_h := clampf(cam_h * 0.5, 3.0, 18.0)
 	_rain.position = rig.target + Vector3(0, rain_h, 0)
-	var life := rain_h / 20.0 + 0.1
+	_set_snowing(seasons.index() == Seasons.WINTER)
+	var life := rain_h / (4.0 if _snowing else 20.0) + 0.1
 	if absf(_rain.lifetime - life) > 0.15:
 		_rain.lifetime = life
 	_biome_check -= get_process_delta_time()
@@ -622,6 +648,8 @@ func _process(delta: float) -> void:
 		if ruled.y > 0:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
+		hud.season_line = seasons.title()
+		hud.fire_line = seasons.status_line()
 		hud.threat_line = threats.status_line()
 		hud.prayer_lines = petitions.status_lines()
 		hud.show_goals(goals.lines())
@@ -824,6 +852,7 @@ func use_power(power: String) -> bool:
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
 			if z > 0:
 				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)
+			seasons.writhe()
 			threats.writhe(1.0 + tree.skills.level("strangling_roots"))
 			hud.add_message("Your roots heave the earth. %d people saw it." % n if n > 0 else "Your roots heave the earth. No one saw.")
 		"rain":
@@ -1033,6 +1062,18 @@ func _setup_environment() -> void:
 	add_child(_sun)
 
 
+## Rain falls as snow in winter: slow round flakes instead of streaks.
+func _set_snowing(on: bool) -> void:
+	if on == _snowing:
+		return
+	_snowing = on
+	_rain.mesh = _flake if on else _drop
+	_rain.initial_velocity_min = 3.0 if on else 18.0
+	_rain.initial_velocity_max = 5.0 if on else 22.0
+	_rain.gravity = Vector3(0.6, -0.4, 0.2) if on else Vector3(0, -9.8, 0)
+	_rain.spread = 14.0 if on else 3.0
+
+
 func _setup_rain() -> void:
 	var drop := BoxMesh.new()
 	drop.size = Vector3(0.015, 0.45, 0.015)
@@ -1041,6 +1082,12 @@ func _setup_rain() -> void:
 	mat.albedo_color = Color(0.75, 0.85, 1.0, 0.45)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	drop.material = mat
+	_drop = drop
+	var snow_mat: StandardMaterial3D = mat.duplicate()
+	snow_mat.albedo_color = Color(1, 1, 1, 0.9)
+	_flake = BoxMesh.new()
+	_flake.size = Vector3(0.07, 0.07, 0.07)
+	_flake.material = snow_mat
 	_rain.mesh = drop
 	_rain.amount = 1800
 	_rain.lifetime = 1.0

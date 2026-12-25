@@ -150,9 +150,9 @@ func _pick_kind() -> String:
 	var odds := {"sick": 1.0, "wedding": 0.8}
 	if village.villagers.any(func(v: Villager) -> bool: return v.sick and _here(v)):
 		odds["sick"] = 3.0
-	if village.days_of_food() < 3.0:
+	if village.days_of_food() < 4.0:
 		odds["hungry"] = 3.0
-	if sk.has("call_rain") and not _main.raining:
+	if sk.has("call_rain") and not _main.raining and village.season() != Seasons.WINTER:
 		odds["rain"] = 0.5 + 3.0 * village.field_dryness(village.driest_field())
 	if village.discovered and not village.sheep_spots.is_empty():
 		odds["wolves"] = 1.5
@@ -270,7 +270,7 @@ func town_pray(id: String, kind := "") -> void:
 		var can := ["wedding"]
 		if t["food"] < 0.5:
 			can.append("hungry")
-		if _main.tree.skills.has("call_rain") and not _main.raining:
+		if _main.tree.skills.has("call_rain") and not _main.raining and _main.seasons.index() != Seasons.WINTER:
 			can.append("rain")
 		kind = can[_rng.randi() % can.size()]
 	var name: String = t["s"]["name"]

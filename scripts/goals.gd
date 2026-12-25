@@ -77,6 +77,8 @@ func _value(id: String) -> float:
 			return _main.threats.driven_off
 		"prayer", "prayers":
 			return _main.petitions.answered
+		"fire":
+			return _main.seasons.fires_out
 		"height", "stage":
 			return tree.height
 		"learn":
@@ -102,7 +104,7 @@ func _value(id: String) -> float:
 
 ## A goal that can't be finished any more is swapped for another without paying.
 func _pointless(id: String) -> bool:
-	return id == "scare" and not _main.threats.busy() or id == "prayer" and _main.petitions.open.is_empty()
+	return id == "fire" and _main.seasons.fire.is_empty() or id == "scare" and not _main.threats.busy() or id == "prayer" and _main.petitions.open.is_empty()
 
 
 func _start(slot: String, id: String, text: String, need: float) -> void:
@@ -117,6 +119,9 @@ func _choose(slot: String) -> void:
 		return
 	var open := []  # [id, text, need]
 	if slot == "quick":
+		if not _main.seasons.fire.is_empty():
+			_start(slot, "fire", "Put out the grass fire", 1.0)
+			return
 		if _main.threats.busy():
 			_start(slot, "scare", "Drive off what's troubling you", 1.0)
 			return

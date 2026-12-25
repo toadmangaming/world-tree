@@ -92,6 +92,8 @@ static func _house_chore(v: Villager, village, raining: bool, rng: RandomNumberG
 
 
 static func _farmer(v: Villager, village, hour: float, raining: bool, rng: RandomNumberGenerator) -> Dictionary:
+	if village.season() == Seasons.WINTER:  # Nothing to do in the fields; everyone needs wood.
+		return _woodcutter(v, village, rng) if rng.randf() < 0.65 else _house_chore(v, village, true, rng)
 	if raining:
 		if rng.randf() < 0.6:
 			return _one("shelter", "", village.around(village.barn_door, 0.5, 2.5), "idle", 18.0)
@@ -108,7 +110,9 @@ static func _farmer(v: Villager, village, hour: float, raining: bool, rng: Rando
 		choices["water_crops"] = 2.0 + dry * 8.0
 	if hour < 10.0:
 		choices["sow"] = 1.0
-	if hour >= 13.0 and village.fields[fi]["health"] > 0.75:
+	if village.season() == Seasons.AUTUMN:
+		choices["harvest"] = 5.0
+	elif hour >= 13.0 and village.fields[fi]["health"] > 0.75:
 		choices["harvest"] = 1.5
 	var task := _weighted(choices, rng)
 	var steps := []

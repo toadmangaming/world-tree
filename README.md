@@ -117,6 +117,22 @@ Three goals sit at the top left: a quick one, a longer one and a big one (the ne
 capital and the cathedral). Quick goals pay energy and nutrients, the others pay skill points. A finished goal is
 replaced at once. While a threat is about, the next quick goal is to drive it off.
 
+### Seasons
+
+A year is four seasons of four days, starting in spring. The top left shows the date.
+
+| Season | What changes |
+| --- | --- |
+| Spring | Growing taller costs 5% less |
+| Summer | 12% more sun, half the rain and drier soil. Grass fires start near your roots: writhe (3) or rain puts them out, and you have 55 seconds |
+| Autumn | 30% more minerals from the soil, a big harvest, and gifts count double. On the second day Thornwick holds a feast and, if it likes you, sends six people with a share |
+| Winter | 30% less sun and less thirst. The fields give nothing, so Thornwick lives on its barns (six days of food at most) and sends people for firewood |
+
+The land changes with the climate where you look: leaves turn and snow lies in the middle latitudes, the tropics stay
+green, and the south has winter while the north has summer.
+
+On a quiet night a star may fall near your roots. Grow a root to it within about two minutes for energy and nutrients.
+
 ### Prayers
 
 Once Thornwick has heard of the tree, its people pray for things its powers can do: heal a sick child (2), fruit for
@@ -181,6 +197,12 @@ godot --headless --path . --script res://tests/goals_finds_test.gd
 ```
 
 Digs up every kind of find, finishes goals, and saves and loads both.
+
+```
+godot --headless --path . --script res://tests/seasons_test.gd
+```
+
+Runs through a year, a feast, grass fires, falling stars, and saves and loads a fire.
 
 ```
 godot --headless --path . --script res://tests/petitions_test.gd
@@ -251,6 +273,7 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/tree_mesh_builder.gd`, `tree_visual.gd` | Procedural tree mesh that grows smoothly |
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
+| `scripts/seasons.gd`, `starfall.gd` | The year, grass fires and the harvest feast, and falling stars |
 | `scripts/petitions.gd` | What people pray to the tree for, and what answering or ignoring them does |
 | `scripts/finds.gd`, `goals.gd` | Things buried in the soil, and the three goals on screen |
 | `scripts/feedback.gd` | Words that rise from the ground and the reward bell |
