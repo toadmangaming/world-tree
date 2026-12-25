@@ -50,6 +50,24 @@ static func fight_threats(main, tree: TreeState) -> void:
 			return
 
 
+## Uses whatever power the open prayers ask for, as long as the tree can afford it.
+static func answer_prayers(main, tree: TreeState) -> void:
+	for p: Dictionary in main.petitions.open:
+		match p["kind"]:
+			"sick":
+				if tree.energy > main.heal_cost() + 5.0 and main.petitions.patient() >= 0 and main.use_power("heal"):
+					return
+			"hungry", "wedding":
+				if tree.energy > main.fruit_cost().x * 1.1 and tree.height >= 2.0 and main.use_power("fruit"):
+					return
+			"rain":
+				if not main.raining and tree.energy > main.rain_call_cost() and main.use_power("rain"):
+					return
+			"wolves":
+				if tree.energy > main.WRITHE_COST and main.petitions._root_near_fold() and main.use_power("writhe"):
+					return
+
+
 static func grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwork) -> void:
 	var origins: Array = main.origins()
 	if origins[0][1] > SAMPLE_ABOVE:

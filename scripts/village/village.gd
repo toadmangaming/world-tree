@@ -6,6 +6,7 @@ extends Node3D
 
 signal discovered_village
 signal message(text: String)
+signal prayed(id: int)  ## Someone who walked out to pray has knelt at the trunk (see Petitions).
 signal announce(text: String)  ## Big on-screen banner.
 
 const WALK_SPEED := 1.4
@@ -620,7 +621,7 @@ func _chore_effect(v: Villager, effect: String) -> void:
 			var p := villagers[int(parts[1])]
 			if p.sick:
 				p.health = minf(p.health + 0.2, 1.0)
-				if _rng.randf() < 0.3:
+				if _rng.randf() < 0.3 and not _main.petitions.prayed_for(p.id):
 					p.sick = false
 					v.say(Dialogue.line(v, "tend_better", self, _rng, p))
 			p.remember("tended", _time, v.first_name)
@@ -772,6 +773,11 @@ func _arrive_at_tree(v: Villager) -> void:
 			v.say(Dialogue.line(v, "chop", self, _rng))
 			message.emit("%s is chopping at your trunk!" % v.full_name())
 			broadcast("chop_seen", v.pos, INF, v.first_name)
+		"pray":
+			v.activity = "at_tree"
+			v.activity_time = 16.0
+			v.pose = "pray"
+			prayed.emit(v.id)
 		_:
 			v.activity = "at_tree"
 			v.activity_time = 10.0
@@ -784,6 +790,7 @@ func _arrive_at_tree(v: Villager) -> void:
 
 func _leave_tree(v: Villager, running: bool = false) -> void:
 	v.activity = "flee" if running else "return"
+	v.pose = ""
 	v.waypoints = _route(v.pos, houses[v.home]["door"])
 	v.target = v.waypoints.pop_front()
 
@@ -1146,6 +1153,53 @@ func writhe() -> int:
 			v.fear = minf(v.fear + 0.08, 1.0)
 			v.remember("writhe", _time)
 	return scared
+
+
+# --- Prayers (Petitions) ----------------------------------------------------------------------
+
+## They stop what they're doing and kneel where they stand, unless they're indoors.
+func kneel(v: Villager) -> void:
+	if v.activity == "at_tree":
+		v.pose = "pray"
+	elif not v.inside and v.activity != "to_tree":
+		_go(v, "work", v.pos)
+		v.task = "pray_tree"
+		v.plan = [Chores.step(v.pos, "pray", 14.0)]
+
+
+func send_to_pray(v: Villager) -> void:
+	v.errand = "pray"
+	v.carrying = ""
+	_go(v, "to_tree", _spot_near_tree(1.5 + _rng.randf()))
+
+
+## The tree did what `id` asked: they set out with a gift, and everyone thinks better of it.
+func prayer_answered(id: int, all_love: float) -> void:
+	var v := villagers[id]
+	v.love = minf(v.love + 0.25, 1.0)
+	v.fear = maxf(v.fear - 0.1, 0.0)
+	for o in villagers:
+		if o != v:
+			o.love = minf(o.love + all_love, 1.0)
+			if _rng.randf() < 0.3:
+				o.remember("prayer_answered_other", _time, v.first_name)
+	v.remember("prayer_answered", _time)
+	v.say(Dialogue.line(v, "prayer_answered", self, _rng))
+	var hour: float = _main.hour()
+	if hour < 6.0 or hour >= 19.0 or v.activity not in ["home", "work", "gather"]:
+		return
+	v.errand = "offering"
+	v.carrying = "water" if _rng.randf() < 0.5 else "compost"
+	_go(v, "to_tree", _spot_near_tree(2.0))
+
+
+## Nobody answered: `id` takes it hard, and the others hear about it.
+func prayer_ignored(id: int) -> void:
+	var v := villagers[id]
+	for o in villagers:
+		o.love = maxf(o.love - (0.15 if o == v else 0.03), 0.0)
+	v.remember("prayer_ignored", _time)
+	v.say(Dialogue.line(v, "prayer_ignored", self, _rng))
 
 
 # --- Info, picking and views ------------------------------------------------------------------
