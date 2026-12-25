@@ -421,28 +421,55 @@ static func haystacks(points: Array) -> MeshInstance3D:
 	return _finish(kit)
 
 
-static func sheep(points: Array, rng: RandomNumberGenerator) -> MeshInstance3D:
-	var kit := _kit()
+static func sheep(points: Array, rng: RandomNumberGenerator) -> Node3D:
+	var turns: Array = []
+	var shades: Array = []
+	var middle := Vector3.ZERO
 	for p: Vector3 in points:
-		kit.xf = Transform3D(Basis(Vector3.UP, rng.randf() * TAU), p)
-		var wool := Color(0.9, 0.88, 0.82).darkened(rng.randf() * 0.12)
-		kit.ico(Vector3(0, 0.58, -0.05), Vector3(0.34, 0.3, 0.52), wool, rng, 0.12, 0, 0.25, 0.05)  # Fleece.
-		kit.ico(Vector3(0, 0.7, 0.32), Vector3(0.22, 0.2, 0.18), wool.lightened(0.05), rng, 0.1)  # Topknot.
-		kit.ico(Vector3(0, 0.62, 0.52), Vector3(0.12, 0.13, 0.2), Color(0.2, 0.18, 0.16), rng, 0.05)  # Face.
-		for ex: float in [-0.13, 0.13]:
-			kit.box(Vector3(ex, 0.68, 0.43), Vector3(0.12, 0.05, 0.07), Color(0.2, 0.18, 0.16))  # Ears.
-		for lx: float in [-0.15, 0.15]:
-			for lz: float in [-0.28, 0.28]:
-				kit.box(Vector3(lx, 0.17, lz), Vector3(0.08, 0.34, 0.08), Color(0.2, 0.18, 0.16))
-	kit.xf = Transform3D.IDENTITY
-	return _finish(kit)
+		turns.append(rng.randf() * TAU)
+		shades.append(Color.WHITE.darkened(rng.randf() * 0.12))
+		for i in 36:  # Draws the old blocky sheep made: the rest of the village is rolled after these.
+			rng.randf()
+		middle += p / points.size()
+	var flock := Node3D.new()
+	for light: bool in [false, true]:
+		# Each level is one mesh for the whole flock, centred on it so the distance swap is fair.
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		var index := PackedInt32Array()
+		for i in points.size():
+			var at: Vector3 = points[i]
+			var one := PeopleModels.placed("sheep", light, Transform3D(Basis(Vector3.UP, turns[i]), at - middle), shades[i])
+			var first := verts.size()
+			for k: int in one[Mesh.ARRAY_INDEX]:
+				index.append(first + k)
+			verts.append_array(one[Mesh.ARRAY_VERTEX])
+			normals.append_array(one[Mesh.ARRAY_NORMAL])
+			colors.append_array(one[Mesh.ARRAY_COLOR])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_INDEX] = index
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = shared()
+		mi.position = middle
+		if light:
+			mi.visibility_range_begin = PeopleModels.FULL_DETAIL_RANGE
+		else:
+			mi.visibility_range_end = PeopleModels.FULL_DETAIL_RANGE
+		flock.add_child(mi)
+	return flock
 
 
-## A covered merchant wagon pulled by an ox. Faces +Z.
-static func wagon() -> Node3D:
+## A covered merchant wagon pulled by an ox. Faces +Z. `light_ox` is for wagons seen in numbers.
+static func wagon(light_ox: bool = false) -> Node3D:
 	var kit := _kit()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 8
 	var wood := Color(0.40, 0.28, 0.17)
 	var plank := wood.lightened(0.12)
 	kit.box(Vector3(0, 0.75, 0), Vector3(1.5, 0.2, 2.8), wood)  # Bed.
@@ -469,25 +496,11 @@ static func wagon() -> Node3D:
 	# Crates and a barrel tucked in the back.
 	kit.box(Vector3(-0.35, 1.05, -0.8), Vector3(0.5, 0.4, 0.5), Color(0.55, 0.42, 0.26))
 	kit.cylinder(Vector3(0.35, 0.85, -0.75), 0.22, 0.55, Color(0.45, 0.32, 0.2), 8)
-
-	# The ox.
-	var hide := Color(0.50, 0.37, 0.24)
-	var dark := hide.darkened(0.45)
-	kit.ico(Vector3(0, 1.05, 3.4), Vector3(0.45, 0.45, 0.9), hide, rng, 0.06, 0, 0.3, 0.05)
-	kit.ico(Vector3(0, 1.2, 3.0), Vector3(0.42, 0.4, 0.35), hide.darkened(0.05), rng, 0.05)  # Hump.
-	kit.ico(Vector3(0, 1.08, 4.42), Vector3(0.22, 0.24, 0.32), hide, rng, 0.05)  # Head.
-	kit.box(Vector3(0, 0.98, 4.72), Vector3(0.24, 0.18, 0.12), dark.lightened(0.2))  # Muzzle.
-	for side: float in [-1.0, 1.0]:
-		kit.tube(Vector3(side * 0.12, 1.26, 4.38), Vector3(side * 0.34, 1.38, 4.5), 0.04, 0.025, Color(0.88, 0.84, 0.74), 4)
-		kit.tube(Vector3(side * 0.34, 1.38, 4.5), Vector3(side * 0.36, 1.55, 4.42), 0.025, 0.008, Color(0.88, 0.84, 0.74), 4)
-		kit.box(Vector3(side * 0.24, 1.18, 4.3), Vector3(0.14, 0.06, 0.08), hide)  # Ears.
-		for z: float in [2.85, 3.95]:
-			kit.tube(Vector3(side * 0.22, 0.85, z), Vector3(side * 0.22, 0.05, z + 0.04), 0.09, 0.07, hide.darkened(0.08), 5)
-			kit.box(Vector3(side * 0.22, 0.04, z + 0.05), Vector3(0.14, 0.08, 0.16), dark)  # Hooves.
-	kit.tube(Vector3(0, 1.2, 2.55), Vector3(0, 0.6, 2.4), 0.03, 0.02, hide, 4)  # Tail.
-	kit.box(Vector3(0, 1.32, 4.1), Vector3(0.9, 0.1, 0.12), wood)  # Yoke.
+	var cart := _finish(kit)
+	(cart.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+		PeopleModels.placed("ox", light_ox, Transform3D(Basis.IDENTITY, Vector3(0, 0, 3.4))))
 	var root := Node3D.new()
-	root.add_child(_finish(kit))
+	root.add_child(cart)
 	return root
 
 

@@ -1,11 +1,13 @@
 class_name PeopleModels
 extends RefCounted
 ## The villagers' bodies, built in Blender (tools/blender/people.py) and coloured here per person.
+## Also loads the story's figures and the animals.
 ## Each vertex says in its alpha which part it paints: 1 fixed, .75 skin, .5 hair, .25 cloth.
 ## Those parts are modelled in mid grey and take the person's own colour.
 
 const DIR := "res://assets/models/people/"
 const FIGURES := "res://assets/models/figures/"  ## tools/blender/figures.py: church, levies, raiders.
+const ANIMALS := "res://assets/models/animals/"  ## tools/blender/animals.py
 const FULL_DETAIL_RANGE := 40.0  ## Past this the light bodies are drawn.
 const GREY := 0.6  ## Matches Tint.BASE in tools/blender/kit.py.
 const TWO_MEN := ["farmer", "woodcutter", "merchant", "guard"]  ## Jobs with a second man's look.
@@ -24,12 +26,12 @@ static func model_name(job: int, female: bool, second: bool = false) -> String:
 
 ## A figure of the story ("zealot", "warden", "gatherer"...) ready to place: the full model up
 ## close and, as its child, the light one farther off.
-static func figure(name: String, material: Material) -> MeshInstance3D:
+static func figure(name: String, material: Material, dir: String = FIGURES) -> MeshInstance3D:
 	var near := MeshInstance3D.new()
 	var far := MeshInstance3D.new()
 	for light: bool in [false, true]:
 		var mi := far if light else near
-		mi.mesh = figure_mesh(name, light)
+		mi.mesh = figure_mesh(name, light, dir)
 		mi.material_override = material
 		if light:
 			mi.visibility_range_begin = FULL_DETAIL_RANGE
@@ -39,8 +41,33 @@ static func figure(name: String, material: Material) -> MeshInstance3D:
 	return near
 
 
-static func figure_mesh(name: String, light: bool = false) -> ArrayMesh:
-	var path := FIGURES + name + ("_lo" if light else "") + ".glb"
+## A deer, boar or wolf ready to place, like a figure.
+static func animal(name: String, material: Material) -> MeshInstance3D:
+	return figure(name, material, ANIMALS)
+
+
+## An animal's mesh arrays moved by `xf`, its colours multiplied by `shade`, for building into a
+## bigger mesh (a flock, the ox on its wagon).
+static func placed(name: String, light: bool, xf: Transform3D, shade: Color = Color.WHITE) -> Array:
+	var base: Array = _load(ANIMALS + name + ("_lo" if light else "") + ".glb")
+	var verts: PackedVector3Array = xf * (base[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	var normals: PackedVector3Array = base[Mesh.ARRAY_NORMAL].duplicate()
+	for i in normals.size():
+		normals[i] = xf.basis * normals[i]
+	var colors: PackedColorArray = base[Mesh.ARRAY_COLOR].duplicate()
+	for i in colors.size():
+		colors[i] = Color(colors[i].r * shade.r, colors[i].g * shade.g, colors[i].b * shade.b, 1.0)
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = normals
+	out[Mesh.ARRAY_COLOR] = colors
+	out[Mesh.ARRAY_INDEX] = base[Mesh.ARRAY_INDEX]
+	return out
+
+
+static func figure_mesh(name: String, light: bool = false, dir: String = FIGURES) -> ArrayMesh:
+	var path := dir + name + ("_lo" if light else "") + ".glb"
 	if not _figures.has(path):
 		var arrays: Array = _load(path).duplicate()
 		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR].duplicate()
