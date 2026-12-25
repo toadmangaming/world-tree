@@ -55,6 +55,8 @@ func _process(_delta: float) -> bool:
 			_shots = _warden_shots()
 		if "storm" in OS.get_cmdline_user_args():
 			_shots = _storm_shots()
+		if "threats" in OS.get_cmdline_user_args():
+			_shots = _threat_shots()
 		if "globe" in OS.get_cmdline_user_args():
 			var gr := GlobeView.R
 			_shots = [["globe_far", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.5, gr * 3.1],
@@ -72,7 +74,8 @@ func _process(_delta: float) -> bool:
 	if _shots.is_empty():
 		return true
 	var shot: Array = _shots[0]
-	if _wait == 0:
+	if _wait == 0 and shot[0].begins_with("threat_"):
+		shot[1] = _stage_threat(shot[0].trim_prefix("threat_").get_slice("_", 0))
 		_main.rig.target = shot[1]
 		_main.rig.distance = shot[2]
 		_main.rig.set("_distance_goal", shot[2])
@@ -304,6 +307,56 @@ func _church_shots() -> Array:
 	return [["church_burn", Vector3(0, 0, 0), 28.0, day], ["church_burn_dusk", Vector3(0, 0, 0), 28.0, dusk],
 		["church_march", march, 26.0, day], ["church_march_dusk", march, 26.0, dusk],
 		["church_wide_dusk", Vector3(-12, 0, -10), 55.0, dusk]]
+
+
+## The threat ladder: each kind at work, at the tree size it comes at.
+func _threat_shots() -> Array:
+	_main.threats.process_mode = Node.PROCESS_MODE_ALWAYS
+	_main.tree_visual.process_mode = Node.PROCESS_MODE_ALWAYS
+	_main.perception.add_circle(Vector3.ZERO, 120.0)
+	var day: float = _main.DAY_LENGTH * 0.23
+	var dusk: float = (13.0 / 24.0 - 0.02) * _main.DAY_LENGTH
+	return [["threat_deer", Vector3.ZERO, 12.0, day], ["threat_gatherers", Vector3.ZERO, 11.0, day],
+		["threat_boars", Vector3.ZERO, 16.0, day], ["threat_bandits", Vector3.ZERO, 30.0, dusk],
+		["threat_woodsmen", Vector3.ZERO, 26.0, day], ["threat_hunter", Vector3.ZERO, 30.0, dusk]]
+
+
+## Grows the tree to the size `kind` comes at, sends a band and walks it to its work. Returns
+## where the camera should look.
+func _stage_threat(kind: String) -> Vector3:
+	var th: Threats = _main.threats
+	th.bands.clear()
+	var heights := {"deer": 2.2, "gatherers": 3.6, "boars": 5.5, "bandits": 13.0, "woodsmen": 20.0, "hunter": 31.0}
+	var tree: TreeState = _main.tree
+	tree.height = heights[kind]
+	_main.tree_visual.show_height(tree.height, 1.0)
+	if kind == "boars":  # Some roots for them to dig up.
+		var roots: RootNetwork = _main.roots
+		var pts := PackedVector3Array([roots.points[0]])
+		var parents := PackedInt32Array([-1])
+		for k in 7:
+			var a := TAU * k / 7.0 + 0.3
+			var prev := 0
+			for step in range(1, 8):
+				var q := Vector2(cos(a), sin(a)) * step * 2.0
+				pts.append(Vector3(q.x, _main.terrain.height_at(q.x, q.y), q.y))
+				parents.append(prev)
+				prev = pts.size() - 1
+		roots.load_points(pts, parents)
+	var b := th.send(kind)
+	for i in 4000:
+		if b.state == "work":
+			break
+		th._step_band(b, 0.25)
+	b.clock = 12.0
+	th._process(0.016)
+	_main.hud.show_banner("")
+	if kind in ["bandits", "boars"]:
+		return Vector3(b.spot.x * 0.6, 0, b.spot.y * 0.6)
+	if kind == "deer":  # Between the trunk and the deer, so both are in the picture.
+		var p: Vector3 = th.positions(b)[0]
+		return Vector3(p.x * 0.5, 0, p.z * 0.5)
+	return Vector3.ZERO
 
 
 ## Finds the nearest place of each far biome (50 km grid search) and queues a shot there.

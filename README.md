@@ -81,6 +81,24 @@ At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It
   less and sense farther. Spore Cloud (7) at the mouse sends everyone inside walking to you with gifts. Fruiting Bodies
   sprouts mushrooms along your roots.
 
+### Threats
+
+Trouble starts long before the church notices you. One threat comes at a time: the first about three minutes in,
+then another 2.5 to 4 minutes after the last one leaves. Each kind comes first as soon as the tree is tall enough
+for it, with a banner the first time. Writhe (3) frightens anyone near your trunk or a root; lightning, your
+evolution's power and your wardens fight them just as they fight zealots. Enough fear and a band runs.
+
+| Comes at | Threat | What it does | How to beat it |
+| --- | --- | --- | --- |
+| 1.5 to 10 m | Deer | Browse your leaves: a little energy and health | One Writhe |
+| 3 m | Firewood gatherers | Strangers off the road hack branches from your trunk | Two Writhes |
+| 4 m | Wild boars | Root up the soil and tear out the ends of your roots, patch after patch | Three Writhes |
+| 12 m | Bandits | Camp by the road, dig a fire pit through your roots and cut your branches for days | Four Writhes or more. They leave their stolen grain, which feeds you, and Thornwick thanks you |
+| 18 m | The lord's surveyor | Marks your trunk for timber. Let him go and a timber crew of six woodsmen comes a day later | Frighten him off and no crew comes |
+| 30 m | Witch-hunter | Comes with torches to burn you, before the church itself turns on you | Rain puts the fire out, or frighten them off |
+
+The HUD shows the threat that's here and how many are still bold.
+
 ### The village
 
 - You start in the wild. A dirt road runs past about 24 m away, to the north.
@@ -115,6 +133,13 @@ godot --headless --path . --script res://tests/pacing_test.gd
 ```
 
 Plays 30 simulated minutes with a simple bot and fails unless Sapling takes 10 to 15 minutes.
+
+```
+godot --headless --path . --script res://tests/threats_test.gd
+```
+
+Walks the threat ladder: who comes at which height, that each does its harm, and that Writhe, lightning and rain
+drive them off.
 
 ```
 godot --headless --path . --script res://tests/evolution_test.gd
@@ -172,6 +197,7 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/tree_mesh_builder.gd`, `tree_visual.gd` | Procedural tree mesh that grows smoothly |
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
+| `scripts/threats.gd` | The threat ladder: deer, gatherers, boars, bandits, surveyor and timber crew, witch-hunter |
 | `scripts/camera_rig.gd`, `hud.gd` | Camera, on-screen info and the listen-in panel |
 | `scripts/world_layout.gd` | Where things are: map size, the road, the village position and discovery distance |
 | `scripts/village/village.gd` | Village layout, villager routines, food, feelings and tree powers |

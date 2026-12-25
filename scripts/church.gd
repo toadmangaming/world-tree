@@ -451,6 +451,8 @@ func lightning(at: Vector3, radius: float) -> void:
 				hit = true
 		if hit:
 			_maybe_rout(b)
+	if _main.threats != null:
+		_main.threats.lightning(at, radius)
 
 
 ## Frightens zealots within `radius` of `at` by `amount` (the evolutions' powers). Returns how many.
@@ -470,6 +472,8 @@ func frighten_at(at: Vector3, radius: float, amount: float) -> int:
 				hit = true
 		if hit:
 			_maybe_rout(b)
+	if _main.threats != null:  # Deer, boars, bandits, woodsmen: the same powers and wardens drive them off.
+		n += _main.threats.frighten_at(at, radius, amount)
 	return n
 
 
@@ -491,6 +495,10 @@ func nearest_zealot(at: Vector3, max_d: float, unbroken := false) -> Vector3:
 			if d < best_d:
 				best_d = d
 				best = p
+	if _main.threats != null:
+		var other: Vector3 = _main.threats.nearest(at, best_d, unbroken)
+		if other != Vector3.INF:
+			best = other
 	return best
 
 

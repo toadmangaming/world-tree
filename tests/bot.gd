@@ -20,6 +20,17 @@ static func maybe_grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwor
 		grow_root(main, tree, soil, roots)
 
 
+## Like a player who notices trouble: Writhe at any threat that has reached the tree, if there's
+## the energy for it.
+static func fight_threats(main, tree: TreeState) -> void:
+	if main.threats == null or tree.energy < main.WRITHE_COST:
+		return
+	for b in main.threats.bands:
+		if b.state == "work":
+			main.use_power("writhe")
+			return
+
+
 static func grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwork) -> void:
 	var origins: Array = main.origins()
 	if origins[0][1] > SAMPLE_ABOVE:

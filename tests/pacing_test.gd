@@ -38,6 +38,7 @@ func _run(main) -> void:
 		if t >= next_root:
 			next_root = t + 4.0
 			Bot.maybe_grow_root(main, tree, soil, roots)
+			Bot.fight_threats(main, tree)
 		if not stage_times.has(tree.stage):
 			stage_times[tree.stage] = t
 		if t >= next_report:
