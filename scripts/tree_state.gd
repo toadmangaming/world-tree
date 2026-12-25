@@ -39,6 +39,8 @@ var stage := 0
 var skills := Skills.new()
 var toughness := 0.0  ## Share of all harm shrugged off (iron veins, set by Finds).
 var old_reach := 0.0  ## Extra share of reach (pieces of the older tree, set by Finds).
+var season_growth := 1.0  ## Season's multiplier on the cost of growing taller (set by Seasons).
+var season_thirst := 1.0  ## And on how much water the leaves need.
 var offshoot_count := 0  ## Set by the game; Grafting turns offshoots into extra light.
 
 
@@ -127,14 +129,14 @@ func root_sight() -> float:
 
 
 func water_need_per_sec() -> float:
-	return leaf_area() * 0.15 * (1.0 - 0.15 * skills.level("waxy_leaves"))
+	return leaf_area() * 0.15 * (1.0 - 0.15 * skills.level("waxy_leaves")) * season_thirst
 
 
 ## Energy and nutrients to grow one meter taller, as (energy, nutrients).
 func growth_cost_per_meter() -> Vector2:
 	# Gets steeper as the tree grows, so later stages take longer.
 	# Tyler asked for a slightly slower pace again, so the base cost is 25% higher.
-	var steep := 1.25 * (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown"))
+	var steep := 1.25 * (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown")) * season_growth
 	return Vector2((25.0 + 25.0 * height) * steep, (3.0 + 3.0 * height) * steep)
 
 

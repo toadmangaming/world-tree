@@ -14,6 +14,7 @@ const RUN_SPEED := 3.2
 const FOOD_PER_PERSON_PER_DAY := 1.0
 const CROP_WATER_RATE := 0.012  ## Water a field cell's crops take per second.
 const FOOD_PER_WATER := 0.55
+const BARN_DAYS := 6.0  ## Days of food the barns hold. The fields' surplus past that is lost, so winter bites.
 const OFFERING_WATER := 6.0
 const OFFERING_NUTRIENTS := 4.0
 const CHOP_DRAIN := 0.8  ## Energy (sap) per second lost while someone chops the tree.
@@ -434,7 +435,8 @@ func _grow_crops(delta: float) -> void:
 			if rotting and _rot.at(_soil.cell_center(cell)) > 0.3:
 				t *= 0.1  # Rotting ground grows nothing.
 			taken += t
-		food += taken * FOOD_PER_WATER
+		if days_of_food() < BARN_DAYS:
+			food += taken * FOOD_PER_WATER * _main.seasons.effect("crops")
 		var h: float = taken / want if want > 0.0 else 1.0
 		f["health"] = lerpf(f["health"], h, clampf(delta * 0.05, 0.0, 1.0))
 	# Roots in the fields: farmers notice and blame the tree.
@@ -546,6 +548,10 @@ func _think(v: Villager, hour: float, trips: int) -> int:
 		return 0
 	_start_chore(v, hour)
 	return 0
+
+
+func season() -> int:
+	return _main.seasons.index()
 
 
 func day_number() -> int:
@@ -1008,7 +1014,7 @@ func heal(index: int) -> bool:
 
 
 func offering_mult() -> float:
-	return 2.0 if _tree.skills.has("pilgrims") else 1.0
+	return (2.0 if _tree.skills.has("pilgrims") else 1.0) * _main.seasons.effect("gifts")
 
 
 ## Frightens everyone outside within `radius` of `pos`. Returns how many.
@@ -1153,6 +1159,21 @@ func writhe() -> int:
 			v.fear = minf(v.fear + 0.08, 1.0)
 			v.remember("writhe", _time)
 	return scared
+
+
+## Harvest feast: up to `guests` of the people fondest of the tree set out with gifts. Returns how many.
+func harvest_feast(guests: int) -> int:
+	var able := villagers.filter(func(v: Villager) -> bool:
+		return v.job != Villager.Job.CHILD and not v.sick and v.activity in ["home", "work", "gather"])
+	able.sort_custom(func(a: Villager, b: Villager) -> bool: return a.love > b.love)
+	for v in villagers:
+		v.love = minf(v.love + 0.03, 1.0)
+		v.remember("feast", _time)
+	for v: Villager in able.slice(0, guests):
+		v.errand = "offering"
+		v.carrying = "water" if _rng.randf() < 0.4 else "compost"
+		_go(v, "to_tree", _spot_near_tree(2.0 + _rng.randf() * 2.0))
+	return mini(able.size(), guests)
 
 
 # --- Prayers (Petitions) ----------------------------------------------------------------------

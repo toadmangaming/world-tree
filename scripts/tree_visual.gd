@@ -10,6 +10,9 @@ var _built_height := -1.0
 var _shown_height := 0.3
 var _bloom := 0.0  ## Seconds of blossom left.
 var _leaf_tint := Color.WHITE
+var _season := Vector2.ZERO  ## Autumn colour and frost on the leaves, 0..1 each.
+var _look_leaves := Color.WHITE  ## The leaves' own colour, before the season.
+var _evolved := false
 var _job := -1  ## Worker task building the next mesh, or -1.
 var _job_height := 0.0
 var _job_arrays: Array = []  ## Written by the worker; read only once its task is complete.
@@ -46,11 +49,26 @@ func set_look(evolution: String) -> void:
 	var bark: StandardMaterial3D = _mesh_instance.get_meta("bark")
 	var leaves: StandardMaterial3D = _mesh_instance.get_meta("leaves")
 	bark.albedo_color = look[0]
-	_leaf_tint = look[1]
-	leaves.albedo_color = _leaf_tint
+	_look_leaves = look[1]
+	_evolved = LOOKS.has(evolution) and evolution != ""
+	_tint_leaves()
 	var glow: Color = look[2]
 	leaves.emission_enabled = glow != Color.BLACK
 	leaves.emission = glow
+
+
+## Autumn colour and winter frost on the leaves, 0..1 each. Evolved trees keep more of their own.
+func set_season(autumn: float, frost: float) -> void:
+	var s := Vector2(autumn, frost)
+	if s.distance_to(_season) > 0.004:
+		_season = s
+		_tint_leaves()
+
+
+func _tint_leaves() -> void:
+	var share := 0.35 if _evolved else 0.85
+	_leaf_tint = _look_leaves.lerp(Color(0.85, 0.42, 0.1), _season.x * share).lerp(Color(0.8, 0.86, 0.92), _season.y * share)
+	(_mesh_instance.get_meta("leaves") as StandardMaterial3D).albedo_color = _leaf_tint
 
 
 ## Bursts into pink-white blossom for a while.

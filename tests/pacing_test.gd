@@ -35,6 +35,8 @@ func _run(main) -> void:
 	main.goals.message.connect(note)
 	main.threats.message.connect(note)
 	main.petitions.message.connect(note)
+	main.seasons.message.connect(note)
+	main.stars.message.connect(note)
 	var next_report := 0.0
 	var next_root := 0.0
 	var steps := int(MINUTES * 60.0 / DT)
@@ -60,6 +62,7 @@ func _run(main) -> void:
 		gap = maxf(gap, events[i] - events[i - 1])
 	print("%d finds, %d goals, %d skill points unspent, %d events, longest quiet spell %.0f s" % [
 		main.finds.count, main.goals.done, tree.skills.points, events.size(), gap])
+	print("%d stars caught" % main.stars.caught)
 	print("%d prayers answered, %d ignored" % [main.petitions.answered, main.petitions.ignored])
 	for st in stage_times:
 		print("%s reached at %.0f s (%.1f min)" % [tree.stage_name(st), stage_times[st], stage_times[st] / 60.0])

@@ -23,6 +23,10 @@ static func maybe_grow_root(main, tree: TreeState, soil: Soil, roots: RootNetwor
 ## Like a player who sees a shimmer in the root view: grow a root to the nearest one in reach.
 ## Returns true if it did.
 static func chase_finds(main, tree: TreeState, roots: RootNetwork) -> bool:
+	if not main.stars.star.is_empty():
+		var at: Vector3 = main.stars.star["at"]
+		if main.try_grow_root(roots.nearest_point(at, 50.0), at) > 0.0:
+			return true
 	var reach := tree.root_reach()
 	var best := Vector3.INF
 	var best_d := minf(main.max_stroke(), tree.energy / main.root_cost_per_m())
@@ -43,6 +47,9 @@ static func chase_finds(main, tree: TreeState, roots: RootNetwork) -> bool:
 ## the energy for it.
 static func fight_threats(main, tree: TreeState) -> void:
 	if main.threats == null or tree.energy < main.WRITHE_COST:
+		return
+	if not main.seasons.fire.is_empty():
+		main.use_power("writhe")
 		return
 	for b in main.threats.bands:
 		if b.state == "work":

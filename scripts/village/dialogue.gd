@@ -54,6 +54,26 @@ const LINES := {
 		"I went on my knees to a tree. Don't tell anyone.",
 		"It heard me. I'm sure it heard me, and it did nothing.",
 	],
+	"season_0": [
+		"Lambs by the end of the week, if the ewe has any sense.",
+		"First warm morning since the thaw. I left my cloak at home and regretted it by noon.",
+	],
+	"season_1": [
+		"The brook's down to a trickle. I could step over it.",
+		"Mind your pipe near that grass. One spark and we'll lose the hill.",
+	],
+	"season_2": [
+		"Every barrel we fill now is one we'll thank ourselves for come the snow.",
+		"The geese went over this morning. That's autumn, then.",
+	],
+	"season_3": [
+		"I broke the ice on the bucket with my elbow. Still hurts.",
+		"We've wood for a week. After that I start on the chairs.",
+	],
+	"feast": [
+		"I ate so much at the feast I had to be rolled home.",
+		"{other} sang at the feast. Nobody asked for it.",
+	],
 	"healed_other": [
 		"{tree} healed {other}! I saw it with my own eyes.",
 		"They say {tree} mended {other} overnight. A miracle, or a bargain?",
@@ -347,7 +367,7 @@ static func pick_topic(v: Villager, village, now: float, rng: RandomNumberGenera
 		return "job_" + v.job_name()
 	if r < 0.7 and (v.spouse >= 0 or not v.children.is_empty()):
 		return "family"
-	return "gossip"
+	return "season_%d" % village.season() if rng.randf() < 0.4 else "gossip"
 
 
 ## The line set for what `v` is doing. Children get their own where adults' lines wouldn't fit.

@@ -161,6 +161,8 @@ func pick_kind() -> String:
 		return ""
 	if open.size() > 1:
 		open.erase(last_kind)
+	if open.has("gatherers") and _main.seasons.index() == Seasons.WINTER and _rng.randf() < 0.5:
+		return "gatherers"  # Cold hearths send people out for wood.
 	return open[_rng.randi() % open.size()]
 
 

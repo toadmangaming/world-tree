@@ -26,6 +26,7 @@ const AREA := 128.0  ## Grid used to remember which town a root cell belongs to.
 const FIELD_ROOTS := 8.0  ## Meters of root per meter of town radius that drink its fields dry.
 const LOVE_REST := 0.25  ## Where feelings settle with nothing happening.
 const FEAR_REST := 0.05
+const SEASON_FOOD := [0.0, 0.0, 0.1, -0.12]  ## Added to a town's resting food in each season.
 const FOOD_REST := 0.7
 const OFFER_LOVE := 0.6  ## Fond enough to leave offerings.
 const OFFER_WATER := 6.0  ## Per offering, times the town's size factor (1 + log10 people).
@@ -95,7 +96,7 @@ func sim_step(delta: float) -> void:
 		# Roots through the fields drink the crops' water (a root passing straight through takes
 		# about a quarter); rain gives it back.
 		var thirst := clampf(m.y / (float(t["s"]["radius"]) * FIELD_ROOTS), 0.0, 1.0)
-		var food_goal := FOOD_REST - 0.45 * thirst + (0.2 if raining else 0.0) - (0.2 if t["rule"] == "taken" else 0.0)
+		var food_goal: float = SEASON_FOOD[_main.seasons.index()] + FOOD_REST - 0.45 * thirst + (0.2 if raining else 0.0) - (0.2 if t["rule"] == "taken" else 0.0)
 		t["food"] = move_toward(t["food"], clampf(food_goal, 0.0, 1.0), per_day * 0.25)
 		t["love"] = move_toward(t["love"], 0.7 if t["rule"] == "sworn" else LOVE_REST, per_day * 0.03)
 		t["fear"] = move_toward(t["fear"], FEAR_REST, per_day * 0.06)

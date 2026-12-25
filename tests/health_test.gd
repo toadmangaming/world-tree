@@ -58,6 +58,11 @@ func _process(_delta: float) -> bool:
 		main.sim_step(0.1)
 	print("after 5 min: height %.2f, health %.0f" % [tree.height, tree.health])
 	ok = ok and tree.height > h and main.dieback_count == 1
+	# Drained soil and stores fuller than their (shrunken) size must not break the numbers.
+	var none: Vector2 = main.soil.absorb(roots.cell_lengths, 0.0, 0.0, 0.1, 5.0, -1.0)
+	if none != Vector2.ZERO:
+		print("FAIL: drinking with overfull stores gave %s" % none)
+		ok = false
 	print("RESULT: %s" % ("PASS" if ok else "FAIL"))
 	quit(0 if ok else 1)
 	return true

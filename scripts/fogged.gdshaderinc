@@ -11,7 +11,11 @@ uniform float hidden_brightness = 0.2;
 uniform float blight_strength = 0.85;  // 0 for things the blight grows, like the Spore Mother's mushrooms.
 uniform float depth_pull = 0.0;  // Overlay variant only: share of the camera distance to pull toward the camera.
 
+uniform float season_autumn = 0.0;  // 0..1, greens turned to autumn colours.
+uniform float season_snow = 0.0;  // 0..1, snow lying on whatever faces up.
+
 varying vec3 world_pos;
+varying float facing_up;
 
 #ifdef RIVER_BANKS
 // Colours are sRGB like vertex colours. UV.x: metres from the river's edge (negative in the water), UV.y: state (flowing, ice, dry bed).
@@ -30,6 +34,7 @@ float seen_at(vec2 xz) {
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	facing_up = normalize(mat3(MODEL_MATRIX) * NORMAL).y;
 #ifdef DEPTH_PULL
 	// Writing POSITION applies to every vertex, so only the overlay variant does it.
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -55,6 +60,18 @@ void fragment() {
 #endif
 	vc = mix(vc / 12.92, pow((vc + 0.055) / 1.055, vec3(2.4)), step(0.04045, vc));
 	vec3 c = vc * tint.rgb;
+	// Autumn: yellow-greens turn, in patches; the blue-green of pines barely does.
+	float green = clamp((c.g - max(c.r, c.b)) / max(c.g, 0.001) * 3.0, 0.0, 1.0);
+	float broadleaf = smoothstep(0.35, 0.7, (c.g - c.b) / max(c.g, 0.001));
+	float patchy = 0.5 + 0.5 * sin(world_pos.x * 0.23 + sin(world_pos.z * 0.31) * 1.7);
+	vec3 turned = c.g * mix(vec3(1.5, 0.72, 0.18), vec3(1.55, 1.0, 0.2), patchy);
+	c = mix(c, turned, season_autumn * green * broadleaf * 0.75);
+	float lying = season_snow * smoothstep(0.35, 0.8, facing_up) * 0.78;
+#ifdef RIVER_BANKS
+	lying *= 1.0 - water;
+#endif
+	lying = max(lying, season_snow * green * 0.55);  // Frost on grass blades and the sides of bushes.
+	c = mix(c, vec3(0.78, 0.83, 0.9), lying);
 	// Blight (Death Tree rot or Spore Mother fungus): life drains toward the blight colour.
 	float rot = texture(rot_map, uv).r * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
 	float lum = dot(c, vec3(0.3, 0.59, 0.11));
