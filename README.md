@@ -127,6 +127,21 @@ Three goals sit at the top left: a quick one, a longer one and a big one (the ne
 capital and the cathedral). Quick goals pay energy and nutrients, the others pay skill points. A finished goal is
 replaced at once. While a threat is about, the next quick goal is to drive it off.
 
+### Ages
+
+The run is told in five Ages. Each ends on something you do, and the game stops on a card: what you did in that Age, who
+loves and fears you most, a few words from somebody who was there, and one lasting gift to choose out of three.
+
+| Age | Ends when | Gifts |
+| --- | --- | --- |
+| Seed | you become a Sapling | Open Hands (gifts worth 25% more), Thorned Bark (20% less harm), Deep Memory (10% more water and nutrients) |
+| Valley | you are a Young Tree and your roots have found Thornwick | Harvest Bond (fruit feeds 50% better), Quick Temper (Writhe at half cost), Far Roots (15% more reach) |
+| Kingdom | a town is yours, by love or by fear | Crown of Leaves (15% more sun), Old Fear (towns fear Writhe twice as much), Root Roads (offshoots take root in half the time) |
+| Realm | the cathedral falls | Even Seasons (summer drought and winter dark cost half), Undying (heal twice as fast), Skyward (growing costs 15% less) |
+| World | it doesn't | |
+
+C reads the finished cards again.
+
 ### Seasons
 
 A year is four seasons of four days, starting in spring. The top left shows the date.
@@ -210,6 +225,7 @@ Digs up every kind of find, finishes goals, and saves and loads both.
 
 ```
 godot --headless --path . --script res://tests/seasons_test.gd
+godot --headless --path . --script res://tests/ages_test.gd
 ```
 
 Runs through a year, a feast, grass fires, falling stars, and saves and loads a fire.
@@ -283,6 +299,7 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/tree_mesh_builder.gd`, `tree_visual.gd` | Procedural tree mesh that grows smoothly |
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
+| `scripts/ages.gd`, `age_card.gd` | The five Ages, their gifts and the recap card |
 | `scripts/seasons.gd`, `starfall.gd` | The year, grass fires and the harvest feast, and falling stars |
 | `scripts/petitions.gd` | What people pray to the tree for, and what answering or ignoring them does |
 | `scripts/finds.gd`, `goals.gd` | Things buried in the soil, and the three goals on screen |

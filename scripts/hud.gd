@@ -12,6 +12,7 @@ var _stage := Label.new()
 var _goals := VBoxContainer.new()
 var _goal_rows: Array = []  ## [Label, ProgressBar] per goal.
 var prayer_lines := PackedStringArray()  ## Who is praying to the tree, for what (Petitions).
+var age_line := ""  ## The Age the run is in (Ages).
 var season_line := ""  ## "Spring, day 2" (Seasons).
 var fire_line := ""
 var spirits_line := ""  ## Woken spirits waiting (Finds).
@@ -145,7 +146,7 @@ func _ready() -> void:
 
 	_help.text = "You only see and hear near your roots.   Tab  root view: drag from a root to grow it, O offshoot   Click a person to listen in (F follow)   K skill tree\n" \
 		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     8 Wardens (click a band, right-click to send it)  9 Spirit\n" \
-		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   M planet   H lords   F3 graphics   Ctrl+S save   Ctrl+L load"
+		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   M planet   H lords   C past Ages   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -179,6 +180,7 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	_set_bar(_nutrients, tree.nutrients, tree.nutrient_cap())
 	var time_word := "Day" if light > 0.35 else ("Dusk" if light > 0.05 else "Night")
 	var lines := PackedStringArray()
+	lines.append(age_line)
 	lines.append("%s   ·   %s%s   ·   %s view" % [season_line, time_word, (", snowing" if season_line.begins_with("Winter") else ", raining") if raining else "", "Planet" if _globe else ("Root" if root_view else "Surface")])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
 	if fire_line != "":
