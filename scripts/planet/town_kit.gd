@@ -51,6 +51,7 @@ static var far_color: Array[Color] = []
 static var by_kind := {}  ## Kind -> Array of variant ids.
 static var shapes: Array[ArrayMesh] = []  ## SHAPE_HOUSE, SHAPE_TOWER, as unit meshes.
 static var mid: Array[ArrayMesh] = []  ## Each variant without its small parts, for the middle distance.
+static var _plain: Array[ArrayMesh] = []  ## What each mid mesh is made from, and what sets the footprint.
 
 
 static func ready() -> bool:
@@ -63,21 +64,29 @@ static func build() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
+	var twin := RandomNumberGenerator.new()  # Rolls each plain twin with the same dice.
 	for i in 5:
-		_add(COTTAGE, VillageBuilder.house(rng, false), SHAPE_HOUSE, VillageBuilder.THATCH[i % 4])
+		twin.state = rng.state
+		_add(COTTAGE, VillageBuilder.house(rng, false), SHAPE_HOUSE, VillageBuilder.THATCH[i % 4],
+			VillageBuilder.plain_house(twin, false))
 	for i in 5:
-		_add(LONGHOUSE, VillageBuilder.house(rng, true), SHAPE_HOUSE, VillageBuilder.THATCH[i % 4])
+		twin.state = rng.state
+		_add(LONGHOUSE, VillageBuilder.house(rng, true), SHAPE_HOUSE, VillageBuilder.THATCH[i % 4],
+			VillageBuilder.plain_house(twin, true))
 	for i in 10:
 		_add_mesh(TOWNHOUSE, townhouse(rng, i), SHAPE_HOUSE, Color.WHITE)
 	for i in 4:
 		_add_mesh(MERCHANT, merchant_house(rng, i), SHAPE_HOUSE, Color.WHITE)
-	_add(ALEHOUSE, VillageBuilder.alehouse(rng), SHAPE_HOUSE, VillageBuilder.THATCH[0])
-	_add(SMITHY, VillageBuilder.smithy(rng), SHAPE_HOUSE, VillageBuilder.THATCH[2])
-	_add(CHURCH, VillageBuilder.church(), SHAPE_HOUSE, VillageBuilder.SLATE)
+	twin.state = rng.state
+	_add(ALEHOUSE, VillageBuilder.alehouse(rng), SHAPE_HOUSE, VillageBuilder.THATCH[0],
+		VillageBuilder.alehouse(twin, true))
+	twin.state = rng.state
+	_add(SMITHY, VillageBuilder.smithy(rng), SHAPE_HOUSE, VillageBuilder.THATCH[2], VillageBuilder.plain_smithy(twin))
+	_add(CHURCH, VillageBuilder.church(), SHAPE_HOUSE, VillageBuilder.SLATE, VillageBuilder.plain_church())
 	_add(MANOR, VillageBuilder.manor(), SHAPE_HOUSE, VillageBuilder.SLATE)
 	for i in 2:
 		_add(BARN, VillageBuilder.barn(rng), SHAPE_HOUSE, VillageBuilder.THATCH[1])
-	_add(WELL, VillageBuilder.well(), SHAPE_TOWER, VillageBuilder.STONE)
+	_add(WELL, VillageBuilder.well(), SHAPE_TOWER, VillageBuilder.STONE, VillageBuilder.plain_well())
 	_add_mesh(CATHEDRAL, cathedral(), SHAPE_HOUSE, SLATE)
 	_add_mesh(CASTLE, castle(), SHAPE_TOWER, WALL_STONE)
 	_add_mesh(MARKET_HALL, market_hall(), SHAPE_HOUSE, TILE)
@@ -91,7 +100,7 @@ static func build() -> void:
 	for i in 2:
 		_add_mesh(GRAVEYARD, graveyard(rng), SHAPE_TOWER, VillageBuilder.STONE)
 	shapes = [_house_shape(), _tower_shape()]
-	for m in meshes:
+	for m in _plain:
 		mid.append(simplified(m, MID_PART))
 
 
@@ -208,26 +217,41 @@ static func pick(kind: int, rng: RandomNumberGenerator) -> int:
 	return v[rng.randi() % v.size()]
 
 
-## Adds a building made by VillageBuilder (a node tree of meshes) as one merged mesh.
-static func _add(kind: int, node: Node3D, shape: int, roof: Color) -> void:
+## Adds a building made by VillageBuilder (a node tree of meshes) as one merged mesh. A Blender
+## building comes with its `plain` twin, which sets the footprint and the distant looks.
+static func _add(kind: int, node: Node3D, shape: int, roof: Color, plain: Node3D = null) -> void:
+	_add_mesh(kind, _merged(node), shape, roof, null if plain == null else _merged(plain))
+
+
+static func _merged(node: Node3D) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_node(st, node, Transform3D.IDENTITY)
 	node.free()
-	_add_mesh(kind, st.commit(), shape, roof)
+	return st.commit()
 
 
 static func _append_node(st: SurfaceTool, node: Node, xf: Transform3D) -> void:
 	for child in node.get_children():
 		var cxf: Transform3D = xf * (child as Node3D).transform if child is Node3D else xf
+		if child.has_meta("light"):
+			# A Blender building: towns take the light version, unindexed like the rest.
+			var light := SurfaceTool.new()
+			light.create_from(child.get_meta("light"), 0)
+			light.deindex()
+			st.append_from(light.commit(), 0, cxf)
+			continue
 		if child is MeshInstance3D and child.mesh != null:
 			for s in child.mesh.get_surface_count():
 				st.append_from(child.mesh, s, cxf)
 		_append_node(st, child, cxf)
 
 
-static func _add_mesh(kind: int, mesh: ArrayMesh, shape: int, roof: Color) -> void:
-	var aabb := mesh.get_aabb()
+static func _add_mesh(kind: int, mesh: ArrayMesh, shape: int, roof: Color, plain: ArrayMesh = null) -> void:
+	if plain == null:
+		plain = mesh
+	_plain.append(plain)
+	var aabb := plain.get_aabb()
 	var id := meshes.size()
 	meshes.append(mesh)
 	kinds.append(kind)

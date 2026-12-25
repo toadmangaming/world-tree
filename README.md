@@ -309,3 +309,5 @@ The church's zealots, the levies, the root wardens and the raiders come from
 `tools/blender/figures.py` the same way (`tests/figures_preview.gd`).
 Deer, boar, sheep, wolves and the wagon's ox come from `tools/blender/animals.py`
 (`tests/animals_preview.gd`).
+The houses, smithy, church and well come from `tools/blender/buildings.py`, each with a light
+version for towns and far off (`tests/buildings_preview.gd`).
