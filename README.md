@@ -28,6 +28,7 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | Middle-drag | Pan |
 | G | Pause or resume auto-growth |
 | Left-click a person (surface view) | Listen in: see who they are, how they feel about you, and what they've said |
+| C | Read the cards of finished Ages again |
 | F / Esc | Follow the selected person / deselect |
 | 1 | Bear fruit: feeds the village, people love you more (needs 2 m height) |
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
