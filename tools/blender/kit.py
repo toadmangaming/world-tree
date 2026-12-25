@@ -53,6 +53,7 @@ class Model:
         self.occluder = []  # per face: does it cast ambient shadow on the others?
         self.keep_small = False  # set True for small things the light version still needs
         self.casts = True  # set False around small details that shouldn't smudge what's under them
+        self.reach = 0.22  # how far ambient shadow reaches (buildings want more than people)
 
     # ---- raw parts ----
     def add(self, verts, faces, color, centre=None):
@@ -265,7 +266,7 @@ class Model:
         return out
 
     def to_object(self, name, sharp_deg=48):
-        light = self.occlusion(rays=14 if self.lo else 28)
+        light = self.occlusion(rays=14 if self.lo else 28, reach=self.reach)
         me = bpy.data.meshes.new(name)
         me.from_pydata(self.verts, [], self.faces)
         me.update()
