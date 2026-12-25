@@ -6,6 +6,8 @@ extends RefCounted
 ## west tower, the lord's stone manor and barn, a smithy, an alehouse with its ale-stake, wattle
 ## fences around the crofts, and great open fields ploughed in long strips (ridge and furrow).
 ## Every building is one vertex-coloured mesh sharing a single material, to keep draw calls low.
+## Houses, smithy, church and well are modelled in Blender (tools/blender/buildings.py). Their
+## `plain_` twins are the simple meshes generated towns show from a distance.
 
 const DAUB := [Color(0.80, 0.74, 0.60), Color(0.74, 0.66, 0.52), Color(0.84, 0.79, 0.68), Color(0.70, 0.62, 0.50)]
 const TIMBER := Color(0.27, 0.19, 0.13)
@@ -16,6 +18,7 @@ const SLATE := Color(0.36, 0.35, 0.36)
 const TILE := Color(0.52, 0.33, 0.24)
 const WATTLE := Color(0.42, 0.33, 0.22)
 const DOOR := Color(0.22, 0.15, 0.10)
+const LIGHT_PAST := 70.0  ## Past this a building is drawn in its light version.
 
 static var _shared: ShaderMaterial
 
@@ -71,9 +74,63 @@ static func _walls(kit: MeshKit, w: float, d: float, h: float, daub: Color, rng:
 		_framed_wall(kit, c[i], c[(i + 1) % 4], h, daub, rng)
 
 
+## A Blender building: the full model up close and, as its child, the light one farther off.
+## Towns take only the light one (meta "light").
+static func _model(full: ArrayMesh, light: ArrayMesh, fit: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var near := MeshInstance3D.new()
+	near.mesh = full
+	near.material_override = shared()
+	near.scale = fit
+	near.visibility_range_end = LIGHT_PAST
+	near.set_meta("light", light)
+	var far := MeshInstance3D.new()
+	far.mesh = light
+	far.material_override = shared()
+	far.visibility_range_begin = LIGHT_PAST
+	near.add_child(far)
+	return near
+
+
+static func _built(name: String) -> MeshInstance3D:
+	return _model(PeopleModels.figure_mesh(name, false, PeopleModels.BUILDINGS),
+		PeopleModels.figure_mesh(name, true, PeopleModels.BUILDINGS))
+
+
+static func _holder(model: MeshInstance3D) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(model)
+	return root
+
+
 ## A peasant house: a three-bay longhouse (people at one end, beasts at the other) or a small cot.
 ## Long side along x, door on +z. Meta "door_offset" is how far in front of the centre the door is.
+## Each is stretched a little and has its own daub and thatch.
 static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
+	# The same draws in the same order as `plain_house`: the village is rolled after these.
+	var w := rng.randf_range(7.2, 8.4) if longhouse else rng.randf_range(4.6, 5.4)
+	var d := rng.randf_range(4.2, 4.8) if longhouse else rng.randf_range(3.4, 3.9)
+	var h := rng.randf_range(1.7, 2.0)
+	var daub: Color = DAUB[rng.randi() % DAUB.size()].lerp(Color(0.6, 0.55, 0.45), rng.randf() * 0.2)
+	for i in 4:
+		rng.randf()
+	var thatch: Color = THATCH[rng.randi() % THATCH.size()]
+	thatch = thatch.darkened(rng.randf() * 0.15)
+	rng.randf_range(0.0, 1.0)
+	rng.randi()
+	var name := "longhouse" if longhouse else "cottage"
+	var fit := Vector3(w / 7.8, h / 1.85, d / 4.5) if longhouse else Vector3(w / 5.0, h / 1.85, d / 3.65)
+	daub = Color(daub.r * 1.15, daub.g * 1.15, daub.b * 1.15)  # The model's shading takes some back.
+	thatch = Color(thatch.r * 1.18, thatch.g * 1.18, thatch.b * 1.18)
+	var meshes: Array[ArrayMesh] = []
+	for light: bool in [false, true]:
+		meshes.append(PeopleModels.mesh(name, Color.WHITE, thatch, daub, light, PeopleModels.BUILDINGS))
+	var root := _holder(_model(meshes[0], meshes[1], fit))
+	root.set_meta("door_offset", d * 0.5 + 0.9)
+	root.set_meta("size", Vector2(w, d))
+	return root
+
+
+static func plain_house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
 	var kit := _kit()
 	var w := rng.randf_range(7.2, 8.4) if longhouse else rng.randf_range(4.6, 5.4)
 	var d := rng.randf_range(4.2, 4.8) if longhouse else rng.randf_range(3.4, 3.9)
@@ -128,8 +185,8 @@ static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
 
 
 ## The alehouse: a longhouse with an ale-stake (a pole with a bush on it) over the door.
-static func alehouse(rng: RandomNumberGenerator) -> Node3D:
-	var root := house(rng, true)
+static func alehouse(rng: RandomNumberGenerator, plain: bool = false) -> Node3D:
+	var root := plain_house(rng, true) if plain else house(rng, true)
 	var kit := _kit()
 	var d: float = root.get_meta("size").y
 	kit.xf = Transform3D(Basis(Vector3.RIGHT, -0.5), Vector3(-1.5, 2.0, d / 2 + 0.2))
@@ -146,6 +203,10 @@ static func alehouse(rng: RandomNumberGenerator) -> Node3D:
 
 ## Stone parish church: nave and chancel with a square west tower. Nave along x, tower at -x.
 static func church() -> Node3D:
+	return _holder(_built("church"))
+
+
+static func plain_church() -> Node3D:
 	var kit := _kit()
 	kit.box(Vector3(0, 2.4, 0), Vector3(12.0, 4.8, 6.2), STONE)
 	kit.box(Vector3(0, 0.25, 0), Vector3(12.3, 0.5, 6.5), STONE_DARK)  # Plinth.
@@ -263,6 +324,24 @@ static func barn(rng: RandomNumberGenerator) -> Node3D:
 
 ## The smithy: an open-fronted timber shed with a stone forge that glows.
 static func smithy(rng: RandomNumberGenerator) -> Node3D:
+	for i in 2:  # The draws `plain_smithy` makes for its two walls.
+		rng.randf()
+	var root := _holder(_built("smithy"))
+	root.add_child(_forge_glow())
+	return root
+
+
+static func _forge_glow() -> OmniLight3D:
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.55, 0.2)
+	glow.light_energy = 1.4
+	glow.omni_range = 4.0
+	glow.shadow_enabled = false
+	glow.position = Vector3(-1.2, 1.3, -0.4)
+	return glow
+
+
+static func plain_smithy(rng: RandomNumberGenerator) -> Node3D:
 	var kit := _kit()
 	var w := 5.0
 	var d := 3.8
@@ -286,17 +365,15 @@ static func smithy(rng: RandomNumberGenerator) -> Node3D:
 	kit.cylinder(Vector3(-1.2, 0.98, -0.9), 0.45, 0.04, Color(0.85, 0.35, 0.1), 6)  # Coals.
 	var root := Node3D.new()
 	root.add_child(_finish(kit))
-	var glow := OmniLight3D.new()
-	glow.light_color = Color(1.0, 0.55, 0.2)
-	glow.light_energy = 1.4
-	glow.omni_range = 4.0
-	glow.shadow_enabled = false
-	glow.position = Vector3(-1.2, 1.3, -0.4)
-	root.add_child(glow)
+	root.add_child(_forge_glow())
 	return root
 
 
 static func well() -> Node3D:
+	return _holder(_built("well"))
+
+
+static func plain_well() -> Node3D:
 	var kit := _kit()
 	kit.cylinder(Vector3.ZERO, 0.95, 0.8, Color(0.52, 0.50, 0.47), 10)
 	kit.cylinder(Vector3(0, 0.79, 0), 0.75, 0.02, Color(0.1, 0.12, 0.14), 10)

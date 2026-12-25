@@ -1,7 +1,9 @@
 """Village buildings in the same style as the people: thatched longhouse and cot, stone church,
 smithy and well. Footprints match VillageBuilder's so they can stand where the old ones do.
 
-Run: python tools/blender/buildings.py [out_dir]   (default: assets/models/buildings)
+Run: python tools/blender/buildings.py [out_dir] [name...]   (default: assets/models/buildings)
+Each building is written in full and as a light version (`_lo`) for towns and far off.
+The thatch and daub of the houses are Tints, so the game colours each house its own way.
 Everything below is written in the game's axes (x sideways, y up, +z the front).
 """
 import math
@@ -9,10 +11,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kit import Model, V, shade, mix, clear_scene, export_glb  # noqa: E402 (imports bpy first)
+from kit import Model, Tint, V, shade, mix, clear_scene, export_glb  # noqa: E402 (imports bpy first)
 
 TIMBER = (0.3, 0.21, 0.14)
-THATCH = (0.68, 0.56, 0.32)
+THATCH = Tint(Tint.HAIR)  # Coloured per house, as is the daub.
 STONE = (0.58, 0.55, 0.5)
 STONE_DARK = (0.45, 0.43, 0.39)
 SLATE = (0.34, 0.36, 0.42)
@@ -47,6 +49,10 @@ def beam(m, a, b, width, depth, out, colour):
     pa, pb, o = G(*a), G(*b), G(*out).normalized()
     side = (pb - pa).normalized().cross(o).normalized() * (width / 2)
     front = o * depth
+    if m.lo:
+        m.add([pa + side + front, pb + side + front, pb - side + front, pa - side + front], [[0, 1, 2, 3]], colour,
+              centre=lambda c: c - o)
+        return
     rings = [[p + side, p + side + front, p - side + front, p - side] for p in (pa, pb)]
     m.loft(rings, colour)
 
@@ -59,6 +65,8 @@ def vary(m, colour, f=0.1):
 
 def thatch_roof(m, cx, cz, ex, ez, y0, rise, ridge, colour, courses=6, step=0.34):
     """A hipped thatch roof laid in overlapping courses with a ragged lower edge."""
+    if m.lo:
+        courses, step = 3, 1.3
     nx = max(2, int(ex / step))
     nz = max(2, int(ez / step))
 
@@ -81,19 +89,19 @@ def thatch_roof(m, cx, cz, ex, ez, y0, rise, ridge, colour, courses=6, step=0.34
     tops = []
     for c in range(courses):
         t0, t1 = c / courses, (c + 1) / courses
-        low = ring(t0, 0.09, 0.05 if c else 0.0, 0.07 if c else 0.05)
-        mid = ring(t0 + (t1 - t0) * 0.5, 0.06, 0.0, 0.03)
-        high = ring(t1, 0.0, 0.0, 0.015)
+        low = ring(t0, 0.09, 0.05 if c else 0.0, 0.0 if m.lo else 0.07 if c else 0.05)
+        mid = ring(t0 + (t1 - t0) * 0.5, 0.06, 0.0, 0.0 if m.lo else 0.03)
+        high = ring(t1, 0.0, 0.0, 0.0 if m.lo else 0.015)
         tone = shade(colour, 0.93 + 0.14 * c / courses)
         for k in range(n):
             k2 = (k + 1) % n
             col = vary(m, tone, 0.09)
-            for a, b, f in ((low, mid, 0.92), (mid, high, 1.05)):
+            for a, b, f in ((low, high, 1.0),) if m.lo else ((low, mid, 0.92), (mid, high, 1.05)):
                 p = [a[k], a[k2], b[k2], b[k]]
                 mx = sum(q[0] for q in p) / 4 - cx
                 mz = sum(q[2] for q in p) / 4 - cz
                 face(m, p, shade(col, f), (mx * 0.5, 1.0, mz))
-            if c:  # The cut ends of this course's straw, seen from below.
+            if c and not m.lo:  # The cut ends of this course's straw, seen from below.
                 under = [tops[k], tops[k2], low[k2], low[k]]
                 face(m, under, shade(tone, 0.58), (low[k][0] - cx, -0.4, low[k][2] - cz))
         tops = high
@@ -111,6 +119,8 @@ def thatch_roof(m, cx, cz, ex, ez, y0, rise, ridge, colour, courses=6, step=0.34
     m.tube([G(cx - half - 0.1, top - 0.08, cz), G(cx - half, top + 0.03, cz), G(cx + half, top + 0.03, cz),
             G(cx + half + 0.1, top - 0.08, cz)], [0.1, 0.19, 0.19, 0.1], shade(colour, 0.8), n=10, squash=1.0)
     count = max(2, int(ridge / 0.45))
+    if m.lo:
+        return
     for i in range(count + 1):
         x = cx - ridge / 2 + ridge * i / count
         for s in (-1, 1):
@@ -125,6 +135,8 @@ def tiled_slope(m, a, b, c, d, colour, rows, step, lift=0.035):
     if normal.y < 0:
         normal = -normal
     length = (B - A).length
+    if m.lo:
+        rows, step = max(2, rows // 3), length * 2
     cols = max(1, int(length / step))
     under = normal * -0.012
     face(m, [tuple(q + under) for q in (A, B, C, D)] if (C - D).length > 1e-4 else [tuple(q + under) for q in (A, B, C)],
@@ -142,6 +154,8 @@ def tiled_slope(m, a, b, c, d, colour, rows, step, lift=0.035):
             p = [l0.lerp(r0, u0 + 0.004) + up, l0.lerp(r0, u1 - 0.004) + up, l1.lerp(r1, u1), l1.lerp(r1, u0)]
             col = vary(m, tone, 0.11)
             face(m, [tuple(q) for q in p], col, tuple(normal))
+            if m.lo:
+                continue
             face(m, [tuple(p[0] - up), tuple(p[1] - up), tuple(p[1]), tuple(p[0])], shade(col, 0.55),
                  tuple((A - D).normalized()))
 
@@ -154,20 +168,26 @@ def framed_wall(m, a, b, h, daub, out, posts_every=1.35):
     o = (out[0], 0.0, out[1])
     length = (B - A).length
     d = (B - A).normalized()
+    if m.lo:
+        posts_every = 2.6
     bays = max(1, int(round(length / posts_every)))
     for i in range(bays):  # Each panel of daub weathers its own way.
         p, q = A.lerp(B, i / bays), A.lerp(B, (i + 1) / bays)
         col = vary(m, daub, 0.05)
-        ys = [0.0, 0.55, h]
-        for k in range(2):
-            face(m, [(p.x, ys[k], p.z), (q.x, ys[k], q.z), (q.x, ys[k + 1], q.z), (p.x, ys[k + 1], p.z)],
-                 shade(col, 0.86 if k == 0 else 1.0), o)
+        # A grid, not one sheet: shade is baked at the corners, and the corners sit in the frame.
+        ys = [0.0, 0.25, h - 0.3, h] if m.lo else [0.0, 0.2, 0.55, h - 0.35, h - 0.12, h]
+        us = [0.0, 0.12, 0.88, 1.0] if m.lo else [0.0, 0.1, 0.5, 0.9, 1.0]
+        for k in range(len(ys) - 1):
+            for u0, u1 in zip(us, us[1:]):
+                a, b = p.lerp(q, u0), p.lerp(q, u1)
+                face(m, [(a.x, ys[k], a.z), (b.x, ys[k], b.z), (b.x, ys[k + 1], b.z), (a.x, ys[k + 1], a.z)],
+                     shade(col, 0.88 if ys[k] < 0.5 and not m.lo else 1.0), o)
     for i in range(bays + 1):
         p = A.lerp(B, i / bays)
         beam(m, (p.x, 0.0, p.z), (p.x, h, p.z), 0.17 if i in (0, bays) else 0.12, 0.055, o, vary(m, TIMBER, 0.12))
-    for y, w in ((0.3, 0.15), (h - 0.07, 0.15), (h * 0.62, 0.09)):
+    for y, w in ((0.3, 0.15), (h - 0.07, 0.15), (h * 0.62, 0.09))[:2 if m.lo else 3]:
         beam(m, (A.x, y, A.z), (B.x, y, B.z), w, 0.04, o, vary(m, TIMBER, 0.1))
-    for i in (0, bays - 1):  # Braces at the ends.
+    for i in () if m.lo else (0, bays - 1):  # Braces at the ends.
         p, q = A.lerp(B, i / bays), A.lerp(B, (i + 1) / bays)
         lo, hi = (p, q) if i == 0 else (q, p)
         beam(m, (lo.x, h * 0.62, lo.z), (hi.x, h - 0.1, hi.z), 0.1, 0.035, o, TIMBER)
@@ -176,6 +196,9 @@ def framed_wall(m, a, b, h, daub, out, posts_every=1.35):
 def footing(m, w, d, h=0.3, proud=0.1):
     """A rubble footing of fieldstones round the walls."""
     corners = [(-w / 2, d / 2), (w / 2, d / 2), (w / 2, -d / 2), (-w / 2, -d / 2)]
+    if m.lo:
+        block(m, (0, h / 2, 0), (w + proud, h, d + proud), STONE_DARK)
+        return
     for i in range(4):
         a, b = V(corners[i][0], 0, corners[i][1]), V(corners[(i + 1) % 4][0], 0, corners[(i + 1) % 4][1])
         turn = 0.0 if i % 2 == 0 else math.pi / 2
@@ -194,6 +217,11 @@ def footing(m, w, d, h=0.3, proud=0.1):
 
 def plank_door(m, x, z, w, h, colour=DOOR):
     """A door of upright boards on iron straps, in a heavy oak frame, on a wall facing +z."""
+    if m.lo:
+        face(m, [(x - w / 2, 0, z + 0.06), (x + w / 2, 0, z + 0.06), (x + w / 2, h, z + 0.06), (x - w / 2, h, z + 0.06)],
+             colour, (0, 0, 1))
+        block(m, (x, h + 0.08, z + 0.07), (w + 0.42, 0.16, 0.17), TIMBER)
+        return
     n = max(3, int(w / 0.24))
     for i in range(n):
         bw = w / n
@@ -209,6 +237,9 @@ def plank_door(m, x, z, w, h, colour=DOOR):
 
 def window(m, x, y, z, w=0.55, h=0.5):
     block(m, (x, y, z + 0.015), (w, h, 0.02), DARK)
+    if m.lo:
+        block(m, (x + w / 2 + 0.26, y, z + 0.085), (0.31, h + 0.06, 0.035), (0.42, 0.3, 0.18))
+        return
     for s in (-1, 1):
         block(m, (x + s * (w / 2 + 0.035), y, z + 0.06), (0.07, h + 0.14, 0.09), TIMBER)
         block(m, (x, y + s * (h / 2 + 0.035), z + 0.06 + 0.012), (w + 0.14, 0.07, 0.1), TIMBER)
@@ -229,13 +260,16 @@ def log_pile(m, x, z, length=1.3):
             r = m.rng.uniform(0.1, 0.125)
             jitter = m.rng.uniform(-0.07, 0.07)
             rod(m, (lx, y, z - length / 2 + jitter), (lx, y, z + length / 2 + jitter), r, vary(m, bark, 0.15), n=8)
-            for end in (-1, 1):
+            for end in () if m.lo else (-1, 1):
                 rod(m, (lx, y, z + end * length / 2 + jitter), (lx, y, z + end * (length / 2 + 0.012) + jitter),
                     r * 0.78, vary(m, wood, 0.1), n=8)
 
 
 def barrel(m, x, z, r=0.3, h=0.75, water=True):
     wood = (0.46, 0.32, 0.18)
+    if m.lo:
+        rod(m, (x, 0.0, z), (x, h, z), r, wood, n=12)
+        return
     n = 12
     for i in range(n):
         a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 0.94) / n
@@ -276,30 +310,33 @@ def house(m, w, d, h, rise, daub, longhouse):
 
 
 def longhouse(m):
-    house(m, 7.8, 4.5, 1.85, 2.9, (0.92, 0.84, 0.66), True)
+    house(m, 7.8, 4.5, 1.85, 2.9, Tint(Tint.CLOTH), True)
 
 
 def cottage(m):
-    house(m, 5.0, 3.65, 1.85, 2.35, (0.95, 0.89, 0.75), False)
+    house(m, 5.0, 3.65, 1.85, 2.35, Tint(Tint.CLOTH), False)
 
 
 def well(m):
-    for course, (y, n) in enumerate(((0.12, 16), (0.36, 16), (0.58, 16))):
+    courses = ((0.36, 9),) if m.lo else ((0.12, 16), (0.36, 16), (0.58, 16))
+    for course, (y, n) in enumerate(courses):
         for i in range(n):
             a = 2 * math.pi * (i + 0.5 * (course % 2)) / n
-            block(m, (math.cos(a) * 0.86, y, math.sin(a) * 0.86), (0.2, 0.23, 0.33), vary(m, STONE, 0.14),
+            tall, wide = (0.7, 0.62) if m.lo else (0.23, 0.33)
+            block(m, (math.cos(a) * 0.86, y, math.sin(a) * 0.86), (0.2, tall, wide), vary(m, STONE, 0.14),
                   -a, bevel=0.035)
-    for i in range(12):
-        a = 2 * math.pi * (i + 0.25) / 12
-        block(m, (math.cos(a) * 0.87, 0.75, math.sin(a) * 0.87), (0.32, 0.11, 0.45), vary(m, (0.6, 0.57, 0.5), 0.08),
-              -a, bevel=0.03)
+    coping = 9 if m.lo else 12
+    for i in range(coping):
+        a = 2 * math.pi * (i + 0.25) / coping
+        block(m, (math.cos(a) * 0.87, 0.75, math.sin(a) * 0.87), (0.32, 0.11, 0.62 if m.lo else 0.45),
+              vary(m, (0.6, 0.57, 0.5), 0.08), -a, bevel=0.03)
     face(m, [(math.cos(2 * math.pi * i / 16) * 0.77, 0.42, math.sin(2 * math.pi * i / 16) * 0.77) for i in range(16)],
          (0.12, 0.2, 0.25), (0, 1, 0))
     for s in (-1, 1):
         block(m, (s * 0.92, 1.05, 0), (0.14, 2.1, 0.14), TIMBER, bevel=0.02)
         beam(m, (s * 0.92, 1.7, 0), (s * 0.55, 2.05, 0), 0.07, 0.04, (0, 0, 1), TIMBER)
     rod(m, (-0.92, 1.5, 0), (0.92, 1.5, 0), 0.07, (0.46, 0.33, 0.2), n=10)  # Windlass.
-    for i in range(9):
+    for i in () if m.lo else range(9):
         x = -0.16 + i * 0.04
         rod(m, (x - 0.014, 1.5, 0), (x + 0.014, 1.5, 0), 0.093, (0.72, 0.6, 0.4), n=10)  # Coiled rope.
     rod(m, (0.02, 1.5, 0.09), (0.02, 1.05, 0.09), 0.012, (0.72, 0.6, 0.4), n=4)
@@ -348,7 +385,9 @@ def smithy(m):
          (0.24, 0.17, 0.11), (0, -1, 0))
     rod(m, (-r - 0.05, y1 + 0.02, 0), (r + 0.05, y1 + 0.02, 0), 0.09, TIMBER, n=8)
     # Forge: a stone hearth with glowing coals and a chimney through the roof.
-    for row in range(4):
+    if m.lo:
+        block(m, (-1.2, 0.45, -1.0), (1.7, 0.9, 1.28), STONE_DARK)
+    for row in () if m.lo else range(4):
         y = 0.12 + row * 0.23
         for i in range(4):
             x = -1.85 + i * 0.42 + (0.1 if row % 2 else 0.0)
@@ -357,12 +396,15 @@ def smithy(m):
         for x in (-1.95, -0.45):
             block(m, (x, y, -1.0), (0.2, 0.22, 0.92), vary(m, STONE_DARK, 0.15), bevel=0.03)
     block(m, (-1.2, 0.9, -1.0), (1.35, 0.12, 0.95), (0.16, 0.14, 0.13))
-    for i in range(26):
+    if m.lo:
+        block(m, (-1.2, 1.0, -1.0), (0.85, 0.08, 0.55), (0.93, 0.34, 0.08))
+        block(m, (-1.2, 2.7, -1.3), (0.62, 2.5, 0.62), STONE_DARK)
+    for i in () if m.lo else range(26):
         x, z = -1.2 + m.rng.uniform(-0.42, 0.42), -1.0 + m.rng.uniform(-0.28, 0.28)
         hot = m.rng.random()
         colour = (1.0, 0.72, 0.2) if hot > 0.75 else (0.93, 0.34, 0.08) if hot > 0.35 else (0.18, 0.13, 0.12)
         m.blob(G(x, 0.98, z), (0.075, 0.075, 0.05), colour, nu=6, nv=4)
-    for row in range(10):
+    for row in () if m.lo else range(10):
         y = 1.55 + row * 0.24
         s = max(0.56, 1.1 - row * 0.12)
         for i, (dx, dz, sx, sz) in enumerate(((0, 1, s, 0.16), (0, -1, s, 0.16), (1, 0, 0.16, s - 0.32), (-1, 0, 0.16, s - 0.32))):
@@ -385,14 +427,14 @@ def smithy(m):
     barrel(m, 1.85, -0.9, 0.33, 0.68)
     # Tools on the back wall and iron stock leaning by the post.
     rod(m, (0.2, 1.65, -d / 2 + 0.1), (1.9, 1.65, -d / 2 + 0.1), 0.035, TIMBER)
-    for i in range(5):
+    for i in () if m.lo else range(5):
         x = 0.35 + i * 0.35
         rod(m, (x, 1.64, -d / 2 + 0.14), (x + 0.02, 1.1 + 0.08 * (i % 2), -d / 2 + 0.14), 0.016, IRON, n=4)
         if i % 2 == 0:
             block(m, (x, 1.14, -d / 2 + 0.15), (0.16, 0.07, 0.06), IRON)
         else:
             rod(m, (x + 0.07, 1.64, -d / 2 + 0.14), (x + 0.02, 1.18, -d / 2 + 0.14), 0.014, IRON, n=4)
-    for i in range(5):
+    for i in () if m.lo else range(5):
         rod(m, (2.25 + i * 0.05, 0.0, 1.55 - i * 0.03), (2.47, 1.3 + i * 0.08, 1.75 - i * 0.02), 0.018, IRON, n=4)
     log_pile(m, w / 2 + 0.6, -0.3, 1.1)
 
@@ -404,6 +446,8 @@ def masonry(m, a, b, y0, y1, out, clip=None, course=0.36, length=0.72, colour=ST
     A, B = V(a[0], 0, a[1]), V(b[0], 0, b[1])
     o = (out[0], 0.0, out[1])
     total = (B - A).length
+    if m.lo:
+        course, length = course * 3.2, length * 3.5
     back = V(out[0], 0, out[1]) * -0.012
     rows = max(1, int(round((y1 - y0) / course)))
     rh = (y1 - y0) / rows
@@ -414,7 +458,8 @@ def masonry(m, a, b, y0, y1, out, clip=None, course=0.36, length=0.72, colour=ST
         if e - s <= 0.01:
             continue
         pa, pb, pc, pd = A.lerp(B, s) + back, A.lerp(B, e) + back, A.lerp(B, e1) + back, A.lerp(B, s1) + back
-        face(m, [(pa.x, lo, pa.z), (pb.x, lo, pb.z), (pc.x, hi, pc.z), (pd.x, hi, pd.z)], shade(colour, 0.72), o)  # Mortar.
+        if not m.lo:  # Mortar.
+            face(m, [(pa.x, lo, pa.z), (pb.x, lo, pb.z), (pc.x, hi, pc.z), (pd.x, hi, pd.z)], shade(colour, 0.72), o)
         u = s * total
         first = True
         while u < e * total - 0.02:
@@ -426,9 +471,11 @@ def masonry(m, a, b, y0, y1, out, clip=None, course=0.36, length=0.72, colour=ST
             tu0, tu1 = u / total, v / total
             top0 = max(tu0, s1)
             top1 = min(tu1, e1)
-            p, q = A.lerp(B, tu0 + 0.008 / total), A.lerp(B, tu1 - 0.008 / total)
-            p1, q1 = A.lerp(B, top0 + 0.008 / total), A.lerp(B, max(top1 - 0.008 / total, top0))
-            face(m, [(p.x, lo + 0.014, p.z), (q.x, lo + 0.014, q.z), (q1.x, hi - 0.014, q1.z), (p1.x, hi - 0.014, p1.z)],
+            gap = 0.0 if m.lo else 0.008
+            p, q = A.lerp(B, tu0 + gap / total), A.lerp(B, tu1 - gap / total)
+            p1, q1 = A.lerp(B, top0 + gap / total), A.lerp(B, max(top1 - gap / total, top0))
+            face(m, [(p.x, lo + gap * 1.75, p.z), (q.x, lo + gap * 1.75, q.z), (q1.x, hi - gap * 1.75, q1.z),
+                     (p1.x, hi - gap * 1.75, p1.z)],
                  vary(m, colour, 0.11), o)
             u = v
 
@@ -482,12 +529,14 @@ def lancet(m, centre, facing, w, h, glass=(0.14, 0.2, 0.34), door=False):
         p = V(cx, cy + v, cz) + side * u + out * depth
         return (p.x, p.y, p.z)
 
-    inner = arch(w, h, h * 0.66)
+    inner = arch(w, h, h * 0.66, 2 if m.lo else 5)
     face(m, [at(u, v, 0.02) for u, v in inner], glass, (facing[0], 0, facing[1]))
     outline = inner[1:] + [inner[0]]
     for (u0, v0), (u1, v1) in zip(outline, outline[1:]):
         beam(m, at(u0, v0, 0.0), at(u1, v1, 0.0), 0.15, 0.11, (facing[0], 0, facing[1]), vary(m, (0.7, 0.66, 0.58), 0.07))
     beam(m, at(-w / 2 - 0.14, -0.05, 0), at(w / 2 + 0.14, -0.05, 0), 0.13, 0.17, (facing[0], 0, facing[1]), (0.66, 0.62, 0.54))
+    if m.lo:
+        return
     if door:
         for i in range(1, 6):
             u = -w / 2 + w * i / 6
@@ -550,7 +599,7 @@ def church(m):
         beam(m, (-2.6 + s * 1.4, 2.4, 5.5), (-2.6, 3.94, 5.5), 0.14, 0.06, (0, 0, 1), TIMBER)
     masonry(m, (-3.75, 5.25), (-1.45, 5.25), 2.6, 3.8, (0, 1),
             clip=lambda y: (max(0.0, (y - 2.6) / 1.25) / 2, 1.0 - max(0.0, (y - 2.6) / 1.25) / 2))
-    lancet(m, (-2.6, 0.04, 5.27), (0, 1), 1.15, 2.2, glass=DOOR, door=True)
+    lancet(m, (-2.6, 0.13, 5.27), (0, 1), 1.15, 2.15, glass=DOOR, door=True)
     cross(m, -2.6, 3.9, 5.45, along="x", size=0.55)
     # West tower.
     stone_box(m, -7.6, 0, 4.0, 4.0, 0.0, 0.9, STONE_DARK)
@@ -559,7 +608,7 @@ def church(m):
         block(m, (-7.6, y, 0), (3.6 + grow, 0.18, 3.6 + grow), (0.66, 0.62, 0.54), bevel=0.05)
     for sx in (-1, 1):
         for sz in (-1, 1):
-            for i in range(17):  # Dressed corner stones.
+            for i in () if m.lo else range(17):  # Dressed corner stones.
                 long = 0.52 if i % 2 else 0.32
                 block(m, (-7.6 + sx * (1.8 - long / 2 + 0.03), 1.2 + i * 0.58, sz * 1.8), (long, 0.3, 0.07), vary(m, (0.68, 0.64, 0.56), 0.07))
                 block(m, (-7.6 + sx * 1.8, 1.2 + i * 0.58, sz * (1.8 - (0.84 - long) / 2 + 0.03)), (0.07, 0.3, 0.84 - long),
@@ -602,14 +651,19 @@ def main():
     for name, make in BUILDINGS.items():
         if len(argv) > 1 and name not in argv[1:]:
             continue
-        clear_scene()
-        m = Model(seed=sum(map(ord, name)))
-        m.reach = 0.55
-        make(m)
-        ob = m.to_object(name)
-        ob.data.calc_loop_triangles()
-        export_glb(ob, os.path.join(out, name + ".glb"))
-        print("%-9s %6d triangles" % (name, len(ob.data.loop_triangles)))
+        sizes = []
+        for lo in (False, True):
+            clear_scene()
+            m = Model(seed=sum(map(ord, name)), lo=lo)
+            m.reach = 0.55
+            m.shadow = 0.42
+            make(m)
+            full = name + ("_lo" if lo else "")
+            ob = m.to_object(full)
+            ob.data.calc_loop_triangles()
+            sizes.append(len(ob.data.loop_triangles))
+            export_glb(ob, os.path.join(out, full + ".glb"))
+        print("%-9s %6d triangles, %5d light" % (name, sizes[0], sizes[1]))
 
 
 if __name__ == "__main__":

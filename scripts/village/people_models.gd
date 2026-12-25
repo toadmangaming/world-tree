@@ -1,13 +1,14 @@
 class_name PeopleModels
 extends RefCounted
 ## The villagers' bodies, built in Blender (tools/blender/people.py) and coloured here per person.
-## Also loads the story's figures and the animals.
+## Also loads the story's figures, the animals and the buildings.
 ## Each vertex says in its alpha which part it paints: 1 fixed, .75 skin, .5 hair, .25 cloth.
 ## Those parts are modelled in mid grey and take the person's own colour.
 
 const DIR := "res://assets/models/people/"
 const FIGURES := "res://assets/models/figures/"  ## tools/blender/figures.py: church, levies, raiders.
 const ANIMALS := "res://assets/models/animals/"  ## tools/blender/animals.py
+const BUILDINGS := "res://assets/models/buildings/"  ## tools/blender/buildings.py
 const FULL_DETAIL_RANGE := 40.0  ## Past this the light bodies are drawn.
 const GREY := 0.6  ## Matches Tint.BASE in tools/blender/kit.py.
 const TWO_MEN := ["farmer", "woodcutter", "merchant", "guard"]  ## Jobs with a second man's look.
@@ -81,8 +82,9 @@ static func figure_mesh(name: String, light: bool = false, dir: String = FIGURES
 
 
 ## A person in model `name` with their own colours. `light` is the low-detail version.
-static func mesh(name: String, skin: Color, hair: Color, cloth: Color, light: bool = false) -> ArrayMesh:
-	var arrays: Array = _load(DIR + name + ("_lo" if light else "") + ".glb").duplicate()
+static func mesh(name: String, skin: Color, hair: Color, cloth: Color, light: bool = false,
+		dir: String = DIR) -> ArrayMesh:
+	var arrays: Array = _load(dir + name + ("_lo" if light else "") + ".glb").duplicate()
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR].duplicate()
 	var tints := [Color.WHITE, skin, hair, cloth]
 	for i in colors.size():
