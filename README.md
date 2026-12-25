@@ -246,3 +246,10 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/village/dialogue.gd`, `names.gd` | What people say, built from their state and memories |
 | `scripts/village/village_builder.gd` | Houses, well, forge, fields and paths |
 | `scripts/save_game.gd` | Save and load to `user://save.json` |
+
+## Models
+
+The villagers are built in Blender from code: `tools/blender/people.py` writes them to
+`assets/models/people/` (`blender --background --python tools/blender/people.py`, or with the
+`bpy` Python module). The game gives each person their own skin, hair and clothing colours
+(`scripts/village/people_models.gd`). `tests/people_preview.gd` renders them all.
