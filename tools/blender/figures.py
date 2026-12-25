@@ -1,7 +1,7 @@
 """The other people of the story: the church's zealots, the tree's levies and root wardens, and
 the folk who trouble the young tree. Same size and style as the villagers (people.py).
 
-Run: python tools/blender/figures.py <out_dir>
+Run: python tools/blender/figures.py [out_dir]   (default: assets/models/figures)
 """
 import math
 import os
@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import people as P  # noqa: E402 (imports bpy first)
 from kit import Model, V, shade, mix, clear_scene, export_glb  # noqa: E402
 from mathutils import Vector  # noqa: E402
+
+LO = False  # Building the light versions.
 
 PURPLE = (0.38, 0.2, 0.47)  # The church's colours, as in TownKit.
 GOLD = (0.85, 0.68, 0.3)
@@ -25,7 +27,7 @@ def folk(**kw):
 
 
 def base(name, p):
-    m = Model(seed=sum(map(ord, name)))
+    m = Model(seed=sum(map(ord, name)), lo=LO)
     P.legs(m, p)
     P.body(m, p)
     P.arms(m, p)
@@ -38,11 +40,14 @@ def hand_of(p, s):
     return wr + (wr - el).normalized() * 0.035
 
 
-def torch(m, p):
+def torch(m, p, lit=True):
+    """A torch in the raised hand. Unlit ones get their flame from the game, which glows at night."""
     h = hand_of(p, 1)
     m.tube([h + V(0, 0.02, -0.14), h + V(0, -0.04, 0.34)], [0.017, 0.022], P.WOOD, n=7)
     top = h + V(0, -0.045, 0.37)
     m.tube([top + V(0, 0.004, -0.05), top], [0.03, 0.038], (0.2, 0.14, 0.1), n=8)
+    if not lit:
+        return
     m.casts = False
     m.loft([P.ring(top.z, 0.042, 0.042, 9, top.y, top.x), P.ring(top.z + 0.07, 0.055, 0.055, 9, top.y, top.x, 0.3, 4),
             P.ring(top.z + 0.19, 0.004, 0.004, 9, top.y + 0.012, top.x)], [(1.0, 0.5, 0.1), (1.0, 0.72, 0.2)])
@@ -78,7 +83,7 @@ def zealot():
     for s in (-1, 1):
         m.tube([V(s * 0.07, -0.075, 1.11), V(0, -0.137, 0.96)], [0.008, 0.008], GOLD, n=5)
     m.blob(V(0, -0.142, 0.935), (0.035, 0.012, 0.035), GOLD, nu=12, nv=7)
-    torch(m, p)
+    torch(m, p, lit=False)  # Its tip is where church.gd's ZEALOT_FLAME puts the fire.
     return m
 
 
@@ -182,7 +187,7 @@ def witch_hunter():
 
 def warden():
     """A root warden, about 2.3 m: a walking knot of roots with a crown of leaves."""
-    m = Model(seed=77)
+    m = Model(seed=77, lo=LO)
     bark, dark, pale = (0.45, 0.31, 0.19), (0.29, 0.2, 0.12), (0.62, 0.46, 0.28)
     leaf = (0.34, 0.6, 0.24)
     rng = m.rng
@@ -228,7 +233,9 @@ def warden():
     m.casts = False
     for s in (-1, 1):
         m.blob(V(s * 0.065, -0.208, 2.09), (0.04, 0.025, 0.026), (0.12, 0.08, 0.05), nu=8, nv=6)
+        m.keep_small = True  # The glowing eyes show even far off.
         m.blob(V(s * 0.063, -0.228, 2.09), (0.022, 0.012, 0.013), (0.85, 1.0, 0.45), nu=8, nv=6)
+        m.keep_small = False
     m.casts = True
     vine([(-0.15, -0.17, 2.15), (0.0, -0.245, 2.135), (0.15, -0.17, 2.15)], [0.02, 0.035, 0.02], dark, 6)  # Brow.
     for x in (-0.07, -0.02, 0.04, 0.085):  # A beard of rootlets.
@@ -239,9 +246,10 @@ def warden():
         vine([(s * 0.22, 0.02, 2.38), (s * 0.22, -0.03, 2.56)], [0.022, 0.006], dark, 5)
     for c, r in [((0, 0.07, 2.3), 0.17), ((-0.22, 0.04, 2.36), 0.11), ((0.24, 0.07, 2.42), 0.12),
                  ((-0.33, 0.1, 1.87), 0.13), ((0.34, 0.11, 1.84), 0.14), ((0.02, 0.2, 1.72), 0.15)]:
-        for j in range(7):
-            off = V(rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.6, 1)) * r * 0.75
-            m.blob(V(*c) + off, (r * 0.55, r * 0.55, r * 0.4), shade(leaf, rng.uniform(0.75, 1.2)), nu=7, nv=5,
+        for j in range(3 if m.lo else 7):  # Fewer, fuller clumps far off.
+            off = V(rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.6, 1)) * r * (0.55 if m.lo else 0.75)
+            wide = r * (0.75 if m.lo else 0.55)
+            m.blob(V(*c) + off, (wide, wide, wide * 0.73), shade(leaf, rng.uniform(0.75, 1.2)), nu=7, nv=5,
                    deform=lambda d: V(1.0 + 0.25 * math.sin(d.x * 9 + d.z * 7), 1.0 + 0.25 * math.sin(d.y * 8), 1))
     return m
 
@@ -251,15 +259,21 @@ FIGURES = {"zealot": zealot, "levy": levy, "warden": warden, "gatherer": gathere
 
 
 def main():
+    global LO
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
-    out = os.path.abspath(argv[0])
+    out = os.path.abspath(argv[0]) if argv else os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "models", "figures")
     os.makedirs(out, exist_ok=True)
     for name, make in FIGURES.items():
-        clear_scene()
-        ob = make().to_object(name)
-        ob.data.calc_loop_triangles()
-        print("%-14s %5d triangles" % (name, len(ob.data.loop_triangles)))
-        export_glb(ob, os.path.join(out, name + ".glb"))
+        sizes = []
+        for LO in (False, True):
+            clear_scene()
+            full = name + ("_lo" if LO else "")
+            ob = make().to_object(full)
+            ob.data.calc_loop_triangles()
+            sizes.append(len(ob.data.loop_triangles))
+            export_glb(ob, os.path.join(out, full + ".glb"))
+        print("%-14s %5d triangles, %5d light" % (name, sizes[0], sizes[1]))
 
 
 if __name__ == "__main__":

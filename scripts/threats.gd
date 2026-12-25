@@ -58,6 +58,9 @@ const KINDS := {
 const ORDER := ["deer", "gatherers", "boars", "bandits", "surveyor", "hunter"]  ## The ladder, for first visits.
 
 ## What each does while at work, per member per second.
+## Which Blender model (tools/blender/figures.py) each band of people wears; the rest are animals.
+const FIGURES := {"gatherers": "gatherer", "bandits": "bandit", "surveyor": "surveyor",
+	"woodsmen": "woodsman", "hunter": "witch_hunter"}
 const DEER_EAT := 0.15  ## Energy.
 const DEER_HURT := 0.05
 const CHOP_HURT := 0.18  ## Gatherers.
@@ -110,7 +113,8 @@ func setup(main, world_seed: int) -> void:
 	_main = main
 	_rng.seed = world_seed + 777
 	for k in KINDS:
-		_meshes[k] = _mesh_for(k)
+		if not FIGURES.has(k):
+			_meshes[k] = _mesh_for(k)
 		_views[k] = []
 	_fire.mesh = Church._flame()
 	_fire.material_override = Church._flame_material()
@@ -659,32 +663,23 @@ func _process(_delta: float) -> void:
 func _view(kind: String, i: int) -> MeshInstance3D:
 	var pool: Array = _views[kind]
 	while pool.size() <= i:
-		var m := MeshInstance3D.new()
-		m.mesh = _meshes[kind]
-		m.material_override = VillagerView.shared_material()
+		var m: MeshInstance3D
+		if FIGURES.has(kind):
+			m = PeopleModels.figure(FIGURES[kind], VillagerView.shared_material())
+		else:
+			m = MeshInstance3D.new()
+			m.mesh = _meshes[kind]
+			m.material_override = VillagerView.shared_material()
 		add_child(m)
 		pool.append(m)
 	return pool[i]
 
 
-## Low-poly bodies, facing +Z, in the game's flat-shaded style.
+## The animals: low-poly, facing +Z, in the game's flat-shaded style.
 static func _mesh_for(kind: String) -> ArrayMesh:
-	match kind:
-		"deer":
-			return _beast(Color(0.6, 0.42, 0.26), 1.0, 1.05, true)
-		"boars":
-			return _beast(Color(0.24, 0.19, 0.16), 0.8, 0.6, false)
-		"gatherers":
-			return _person(Color(0.52, 0.45, 0.32), Color(0.4, 0.3, 0.2), "hatchet")
-		"bandits":
-			return _person(Color(0.22, 0.24, 0.2), Color(0.16, 0.16, 0.15), "hood")
-		"surveyor":
-			return _person(Color(0.62, 0.15, 0.13), Color(0.2, 0.15, 0.1), "rod")
-		"woodsmen":
-			return _person(Color(0.36, 0.42, 0.25), Color(0.3, 0.22, 0.14), "axe")
-		"hunter":
-			return _person(Color(0.12, 0.11, 0.12), Color(0.1, 0.1, 0.1), "torch")
-	return _person(Color.GRAY, Color.DIM_GRAY, "")
+	if kind == "deer":
+		return _beast(Color(0.6, 0.42, 0.26), 1.0, 1.05, true)
+	return _beast(Color(0.24, 0.19, 0.16), 0.8, 0.6, false)
 
 
 static func _beast(coat: Color, length: float, height: float, antlers: bool) -> ArrayMesh:
@@ -712,55 +707,6 @@ static func _beast(coat: Color, length: float, height: float, antlers: bool) -> 
 		for x: float in [-0.07, 0.07]:
 			kit.tube(head + Vector3(x, -0.06, 0.16), head + Vector3(x * 1.3, 0.04, 0.24), 0.015, 0.006, Color(0.95, 0.92, 0.82), 4)
 		kit.box(Vector3(0, body_y + 0.24, 0), Vector3(0.06, 0.06, length * 0.7), coat.darkened(0.3))
-	return kit.commit()
-
-
-static func _person(tunic: Color, legs: Color, gear: String) -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.03
-	var rng := RandomNumberGenerator.new()
-	rng.seed = gear.length() + 3
-	var skin := Color(0.85, 0.68, 0.55)
-	var wood := Color(0.42, 0.28, 0.16)
-	var steel := Color(0.7, 0.72, 0.75)
-	for x: float in [-0.08, 0.08]:
-		kit.box(Vector3(x, 0.04, 0.03), Vector3(0.11, 0.08, 0.2), Color(0.18, 0.12, 0.08))
-		kit.tube(Vector3(x, 0.08, 0), Vector3(x, 0.55, 0), 0.06, 0.07, legs, 5)
-	kit.cylinder(Vector3(0, 0.5, 0), 0.2, 0.6, tunic, 8, 0.17)
-	kit.cylinder(Vector3(0, 0.74, 0), 0.19, 0.05, Color(0.25, 0.18, 0.1), 8)  # Belt.
-	kit.tube(Vector3(-0.2, 1.06, 0), Vector3(-0.24, 0.74, 0.06), 0.055, 0.045, tunic.darkened(0.08), 5)
-	var head := Vector3(0, 1.3, 0)
-	kit.ico(head, Vector3(0.12, 0.135, 0.125), skin, rng, 0.03)
-	match gear:
-		"hatchet":
-			kit.tube(Vector3(0.2, 1.06, 0), Vector3(0.26, 0.8, 0.12), 0.055, 0.045, tunic.darkened(0.08), 5)
-			kit.tube(Vector3(0.26, 0.8, 0.12), Vector3(0.26, 1.15, 0.2), 0.02, 0.02, wood, 4)
-			kit.box(Vector3(0.26, 1.12, 0.25), Vector3(0.03, 0.1, 0.1), steel)
-			kit.box(Vector3(-0.05, 0.85, -0.2), Vector3(0.3, 0.35, 0.15), Color(0.7, 0.62, 0.45))  # Sack.
-		"hood":
-			kit.tube(Vector3(0.2, 1.06, 0), Vector3(0.28, 0.85, 0.14), 0.055, 0.045, tunic.darkened(0.08), 5)
-			kit.tube(Vector3(0.28, 0.82, 0.14), Vector3(0.28, 1.3, 0.2), 0.012, 0.012, steel, 4)  # Knife up.
-			kit.ico(head + Vector3(0, 0.04, -0.03), Vector3(0.16, 0.17, 0.16), tunic.darkened(0.2), rng, 0.04)
-			kit.box(Vector3(0, 1.27, 0.1), Vector3(0.2, 0.08, 0.06), Color(0.15, 0.13, 0.12))  # Mask.
-		"rod":
-			kit.tube(Vector3(0.2, 1.06, 0), Vector3(0.3, 0.86, 0.1), 0.055, 0.045, tunic.darkened(0.08), 5)
-			kit.tube(Vector3(0.3, 0.1, 0.12), Vector3(0.3, 1.9, 0.12), 0.02, 0.02, Color(0.9, 0.85, 0.7), 4)
-			for k in 4:
-				kit.box(Vector3(0.3, 0.4 + k * 0.4, 0.12), Vector3(0.05, 0.08, 0.05), Color(0.75, 0.15, 0.12))
-			kit.cylinder(head + Vector3(0, 0.08, 0), 0.2, 0.03, Color(0.15, 0.1, 0.08), 8)  # Hat brim.
-			kit.cylinder(head + Vector3(0, 0.1, 0), 0.11, 0.12, Color(0.15, 0.1, 0.08), 8)
-		"axe":
-			kit.tube(Vector3(0.2, 1.06, 0), Vector3(0.3, 1.4, 0.1), 0.055, 0.045, tunic.darkened(0.08), 5)
-			kit.tube(Vector3(0.3, 1.0, 0.1), Vector3(0.3, 1.75, 0.1), 0.025, 0.025, wood, 4)
-			kit.box(Vector3(0.3, 1.68, 0.18), Vector3(0.04, 0.16, 0.16), steel)
-			kit.ico(head + Vector3(0, 0.07, 0), Vector3(0.13, 0.08, 0.13), Color(0.55, 0.15, 0.12), rng, 0.02)  # Cap.
-		"torch":
-			kit.tube(Vector3(0.2, 1.06, 0), Vector3(0.28, 1.4, 0.12), 0.055, 0.045, tunic.darkened(0.08), 5)
-			kit.tube(Vector3(0.28, 1.25, 0.12), Vector3(0.28, 1.72, 0.12), 0.03, 0.025, wood, 5)
-			kit.box(Vector3(0.28, 1.76, 0.12), Vector3(0.09, 0.12, 0.09), Color(1.0, 0.6, 0.15))  # Flame.
-			kit.cylinder(head + Vector3(0, 0.08, 0), 0.24, 0.03, tunic, 8)  # Black hat.
-			kit.cylinder(head + Vector3(0, 0.1, 0), 0.12, 0.22, tunic, 8, 0.1)
-			kit.cylinder(Vector3(0, 0.9, 0), 0.24, 0.5, tunic.lightened(0.05), 8, 0.2)  # Long coat.
 	return kit.commit()
 
 

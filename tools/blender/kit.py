@@ -51,12 +51,13 @@ class Model:
         self.rng = random.Random(seed)
         self.jitter = 0.018
         self.occluder = []  # per face: does it cast ambient shadow on the others?
+        self.keep_small = False  # set True for small things the light version still needs
         self.casts = True  # set False around small details that shouldn't smudge what's under them
 
     # ---- raw parts ----
     def add(self, verts, faces, color, centre=None):
         """Adds a part, turning its faces outward (from `centre` for open shells)."""
-        if self.lo and max(max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3)) < 0.075:
+        if self.lo and not self.keep_small and max(max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3)) < 0.075:
             return
         bm = bmesh.new()
         bv = [bm.verts.new(v) for v in verts]
