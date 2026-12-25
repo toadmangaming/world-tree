@@ -336,6 +336,7 @@ func _root_near_fold() -> bool:
 func _answer(p: Dictionary) -> void:
 	_close(p)
 	answered += 1
+	_main.houses.deed(p["place"], "prayer")
 	var tree: TreeState = _main.tree
 	tree.energy = minf(tree.energy + tree.energy_cap() * PAY, tree.energy_cap())
 	tree.water = minf(tree.water + tree.water_cap() * PAY, tree.water_cap())

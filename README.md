@@ -120,6 +120,8 @@ haven't reached yet can already love or fear you when you get there.
 - Traders from a town that is fond of you leave a share when they pass over your roots.
 - Writhe (3) under the wagons tips them over and you take the whole load. Both towns and their lords remember it.
 - Nobody trades with a town you took by fear.
+- Thornwick trades too, once you've found it: its wool and its neighbour's wagons pass right by your trunk. It also has
+  a lord, who hears about the fruit, rain and answered prayers there, and about any Writhe its people saw.
 
 ### Goals
 
