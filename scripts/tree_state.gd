@@ -37,6 +37,8 @@ var growth_bank := 0.0
 const GROWTH_SHARE := 0.25
 var stage := 0
 var skills := Skills.new()
+var toughness := 0.0  ## Share of all harm shrugged off (iron veins, set by Finds).
+var old_reach := 0.0  ## Extra share of reach (pieces of the older tree, set by Finds).
 var offshoot_count := 0  ## Set by the game; Grafting turns offshoots into extra light.
 
 
@@ -76,7 +78,7 @@ func die_back() -> float:
 func hurt(amount: float) -> void:
 	if grace > 0.0:
 		return
-	health = maxf(health - amount, 0.0)
+	health = maxf(health - amount * (1.0 - toughness), 0.0)
 	if health <= 0.0:
 		broken = true
 
@@ -98,7 +100,7 @@ func nutrient_cap() -> float:
 
 
 func root_reach() -> float:
-	return (4.0 + height * REACH_PER_HEIGHT) * (1.0 + 0.25 * skills.level("long_roots")) * reach_scale()
+	return (4.0 + height * REACH_PER_HEIGHT) * (1.0 + 0.25 * skills.level("long_roots")) * (1.0 + old_reach) * reach_scale()
 
 
 ## The current stage's reach multiplier (STAGE_REACH).

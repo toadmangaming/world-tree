@@ -119,16 +119,19 @@ func sim_step(delta: float) -> void:
 ## Whether a town is coming round to the tree, giving in to it, or (once it's the tree's) leaving.
 func _rule_step(id: String, t: Dictionary, per_day: float) -> void:
 	var name: String = t["s"]["name"]
-	var held: bool = float(t["fields"]) >= float(t["s"]["radius"]) * HOLD_ROOTS
+	var hold := held(t)
+	var houses: Houses = _main.houses
+	var follows := houses != null and houses.follows(id) and float(t["fear"]) < TAKE_FEAR
 	var church: Church = _main.church
 	var at_war: bool = church != null and church.active
 	match t["rule"]:
 		"":
-			if held and t["love"] >= SWEAR_LOVE and t["faith"] < SWEAR_FAITH:
-				t["sway"] = minf(float(t["sway"]) + per_day / SWEAR_DAYS, 1.0)
+			if hold and (follows or (t["love"] >= SWEAR_LOVE and t["faith"] < SWEAR_FAITH)):
+				var pace := houses.sway_mult(id) if houses != null else 1.0
+				t["sway"] = minf(float(t["sway"]) + per_day * pace / SWEAR_DAYS, 1.0)
 			else:
 				t["sway"] = maxf(float(t["sway"]) - per_day / (SWEAR_DAYS * 2.0), 0.0)
-			if held and t["fear"] >= TAKE_FEAR:
+			if hold and t["fear"] >= TAKE_FEAR:
 				t["grip"] = minf(float(t["grip"]) + per_day / TAKE_DAYS, 1.0)
 			else:
 				t["grip"] = maxf(float(t["grip"]) - per_day / (TAKE_DAYS * 2.0), 0.0)
@@ -136,10 +139,15 @@ func _rule_step(id: String, t: Dictionary, per_day: float) -> void:
 				t["rule"] = "sworn"
 				t["since"] = _main.sim_time
 				t["faith_base"] = 0.15
+				if follows:  # On their lord's word; they need a little time to mean it.
+					t["love"] = maxf(float(t["love"]), 0.5)
+					t["faith"] = minf(float(t["faith"]), 0.5)
+				_tell_lord(id, "sworn")
 				message.emit("%s swears itself to you. Its people will tithe to you each morning." % name)
 			elif t["grip"] >= 1.0:
 				t["rule"] = "taken"
 				t["since"] = _main.sim_time
+				_tell_lord(id, "taken")
 				message.emit("%s gives in to you. It will pay tribute, for as long as it fears you." % name)
 		"sworn":
 			if at_war and not guarded.has(id):  # Wardens in the streets keep the preachers out.
@@ -166,6 +174,16 @@ func _rule_step(id: String, t: Dictionary, per_day: float) -> void:
 				message.emit("%s rises up against you and burns %.0f m of your roots in its streets." % [name, lost])
 
 
+## Whether the roots through a town's streets and fields are enough to hold it.
+static func held(t: Dictionary) -> bool:
+	return float(t["fields"]) >= float(t["s"]["radius"]) * HOLD_ROOTS
+
+
+func _tell_lord(id: String, kind: String) -> void:
+	if _main.houses != null:
+		_main.houses.deed(id, kind)
+
+
 func _free(t: Dictionary) -> void:
 	t["rule"] = ""
 	t["sway"] = 0.0
@@ -183,6 +201,8 @@ func seat_fell() -> void:
 		t["faith"] = maxf(float(t["faith"]) - 0.2, 0.0)
 		if t["s"].get("capital", false):
 			t["fear"] = minf(float(t["fear"]) + 0.4, 1.0)
+	if _main.houses != null:
+		_main.houses.seat_fell(_settlements.capital.get("name", "the capital"))
 
 
 ## The towns that are the tree's: {id: "sworn" or "taken"}.
@@ -233,7 +253,8 @@ func _new_day() -> void:
 			got += Vector3(OFFER_WATER, OFFER_NUTRIENTS, OFFER_ENERGY) * k
 			t["offerings"] += 1
 			givers.append(t["s"]["name"])
-		if t["rule"] != "sworn" and t["fear"] >= CALL_FEAR and t["faith"] >= CALL_FAITH:
+		var lord_forbids: bool = _main.houses != null and _main.houses.forbids_crusade(id)
+		if t["rule"] != "sworn" and not lord_forbids and t["fear"] >= CALL_FEAR and t["faith"] >= CALL_FAITH:
 			backers.append(t["s"]["name"])
 		if t["rule"] == "sworn":
 			_maybe_muster(id, t)
@@ -392,6 +413,7 @@ func felt(kind: String) -> PackedStringArray:
 			continue
 		match kind:
 			"fruit":
+				_tell_lord(id, "fed" if t["food"] < 0.5 else "fruit")
 				t["food"] = minf(t["food"] + 0.15 * sweet, 1.0)
 				t["love"] = minf(t["love"] + (0.1 if t["food"] < 0.5 else 0.05) * sweet, 1.0)
 			"bloom":
@@ -403,6 +425,8 @@ func felt(kind: String) -> PackedStringArray:
 			"writhe":
 				t["fear"] = minf(t["fear"] + 0.12, 1.0)
 				t["love"] = maxf(t["love"] - 0.03, 0.0)
+		if kind != "fruit":
+			_tell_lord(id, kind)
 		out.append(t["s"]["name"])
 	return out
 
@@ -412,6 +436,7 @@ func lightning(at: Vector3) -> void:
 	var id := _town_at(at.x, at.z)
 	if towns.has(id):
 		towns[id]["fear"] = minf(towns[id]["fear"] + 0.2, 1.0)
+		_tell_lord(id, "lightning")
 
 
 # --- Reading it -----------------------------------------------------------------------------------

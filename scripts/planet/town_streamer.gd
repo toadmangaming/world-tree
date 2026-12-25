@@ -360,6 +360,8 @@ func _add_town(s: Dictionary, result: Dictionary) -> void:
 	stats["buildings"] += t.plan.building_count()
 	if _rules.has(s["id"]):
 		_raise_banners(t, _rules[s["id"]])
+	else:
+		_raise_arms(t)
 	if seat_fallen and s["id"] == "capital":
 		_seat_banner(t)
 
@@ -401,6 +403,8 @@ func set_rules(rules: Dictionary) -> void:
 			var t: Town = _towns.get(id)
 			if t != null:
 				_lower_banners(t)
+				if not rules.has(id):
+					_raise_arms(t)
 	for id in rules:
 		if not _rules.has(id) or _rules[id] != rules[id]:
 			var t: Town = _towns.get(id)
@@ -420,6 +424,26 @@ func _lower_banners(t: Town) -> void:
 ## The tree's banners on a town: a tall one where the market or green is (or the middle of a
 ## hamlet) and one over each gatehouse.
 func _raise_banners(t: Town, rule: String) -> void:
+	var big := 1.0 if t.plan.tier >= Settlements.TOWN else 0.7
+	_fly(t, func(kit: MeshKit, at: Vector3, yaw: float, on_gate: bool) -> void:
+		if on_gate:
+			TownKit.banner(kit, at, 6.0, Vector2(3.2, 1.9), rule == "sworn", yaw)
+		else:
+			TownKit.banner(kit, at, 22.0 * big, Vector2(9.0, 5.0) * big, rule == "sworn", yaw))
+
+
+## A walled town that isn't the tree's flies the arms of the house seated there.
+func _raise_arms(t: Town) -> void:
+	if t.plan.tier < Settlements.TOWN:
+		return
+	var h := Houses.identity(t.info)
+	_fly(t, func(kit: MeshKit, at: Vector3, yaw: float, on_gate: bool) -> void:
+		TownKit.house_banner(kit, at, 6.0 if on_gate else 14.0, Vector2(3.2, 1.9) if on_gate else Vector2(5.6, 3.4),
+			h["field"], h["charge"], h["emblem"], yaw))
+
+
+## Puts up banners made by draw(kit, at, yaw, on_gate) at a town's market and atop its gatehouses.
+func _fly(t: Town, draw: Callable) -> void:
 	_lower_banners(t)
 	var kit := MeshKit.new()
 	var plan := t.plan
@@ -430,16 +454,14 @@ func _raise_banners(t: Town, rule: String) -> void:
 		mid = sq[0] + Vector2(sq[1] * 0.55, 0.0)  # To one side, clear of the market cross.
 	elif plan.spots.size() > 0:
 		mid = Vector2(plan.spots[0].x, plan.spots[0].z) + Vector2(8.0, 8.0)
-	var ground := _heights.height_at(c.x + mid.x, c.y + mid.y)
-	var big := 1.0 if plan.tier >= Settlements.TOWN else 0.7
-	TownKit.banner(kit, Vector3(mid.x, ground, mid.y), 22.0 * big, Vector2(9.0, 5.0) * big, rule == "sworn", 0.0)
+	draw.call(kit, Vector3(mid.x, _heights.height_at(c.x + mid.x, c.y + mid.y), mid.y), 0.0, false)
 	for i in plan.ids.size():
 		if TownKit.kinds[plan.ids[i]] == TownKit.GATEHOUSE:
 			var sp := plan.spots[i]
 			var fwd := Vector2(sin(plan.yaws[i]), cos(plan.yaws[i]))
 			for side: float in [-5.2, 5.2]:  # Atop both towers.
 				var q := Vector2(sp.x, sp.z) + Vector2(fwd.y, -fwd.x) * side - fwd * 1.0
-				TownKit.banner(kit, Vector3(q.x, sp.y + 16.3, q.y), 6.0, Vector2(3.2, 1.9), rule == "sworn", plan.yaws[i])
+				draw.call(kit, Vector3(q.x, sp.y + 16.3, q.y), plan.yaws[i], true)
 	var mi := MeshInstance3D.new()
 	mi.name = "Banners"
 	mi.mesh = kit.commit()

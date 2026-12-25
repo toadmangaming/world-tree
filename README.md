@@ -33,6 +33,7 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
 | 3 | Writhe your roots: anyone near you or your roots is terrified, and choppers flee |
 | K (or the Skill Tree button) | Skill tree: a map of 39 skills under fog of war. Drag to move it, wheel to zoom, Space to fit, click a skill to learn it. Points come from height (1 per meter) and offerings (1 per 4). The game pauses while it is open |
+| 9 | Let a woken spirit loose (dig one up first) |
 | 7 | Your evolution's power: raise the dead, lightning (at the mouse), sanctuary, or a spore cloud (at the mouse) |
 | O (root view) | Sprout an offshoot at the root under the mouse (needs the Offshoot skill) |
 | 4 / 5 / 6 | Call the Rain / Whisper to the selected person / Bloom (each needs its skill) |
@@ -99,6 +100,37 @@ evolution's power and your wardens fight them just as they fight zealots. Enough
 
 The HUD shows the threat that's here and how many are still bold.
 
+### Lords
+
+Every walled town is the seat of a noble house, and each village answers to the nearest seat. Once your roots
+reach a place, press H to see its lord, what they want, and what they remember you doing. Houses want full barns,
+the church's favour, the crown, or peace, so the same deed can please one lord and anger the next.
+
+- A friend sends water and nutrients every few days, keeps their people out of the crusades, and lets their towns
+  swear to you faster. Hold a close friend's seat with your roots and they swear fealty, and their other towns follow.
+- An enemy sends axemen to cut your roots in their towns every two days. Writhe (3), or wardens or a levy standing
+  there, turns them back.
+
+### Goals
+
+Three goals sit at the top left: a quick one, a longer one and a big one (the next growth stage, then towns, the
+capital and the cathedral). Quick goals pay energy and nutrients, the others pay skill points. A finished goal is
+replaced at once. While a threat is about, the next quick goal is to drive it off.
+
+### Buried finds
+
+In root view, soft lights in the soil near your roots mark buried things. Grow a root into one to find out what it is.
+
+| Find | What you get |
+| --- | --- |
+| Bone pit | A burst of nutrients |
+| Amber | A burst of energy |
+| Spring | Fills your water, then keeps feeding you while a root reaches it |
+| Iron | Everything hurts you 3% less (up to 18%) |
+| Shrine stones | 1 skill point |
+| Sleeping spirit | Press 9 to let it loose: it heals you and scares off whoever is near your trunk |
+| Older tree | A piece of its story and 2% more reach (up to 20%) |
+
 ### The village
 
 - You start in the wild. A dirt road runs past about 24 m away, to the north.
@@ -133,6 +165,12 @@ godot --headless --path . --script res://tests/pacing_test.gd
 ```
 
 Plays 30 simulated minutes with a simple bot and fails unless Sapling takes 10 to 15 minutes.
+
+```
+godot --headless --path . --script res://tests/goals_finds_test.gd
+```
+
+Digs up every kind of find, finishes goals, and saves and loads both.
 
 ```
 godot --headless --path . --script res://tests/threats_test.gd
@@ -197,6 +235,8 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/tree_mesh_builder.gd`, `tree_visual.gd` | Procedural tree mesh that grows smoothly |
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
+| `scripts/finds.gd`, `goals.gd` | Things buried in the soil, and the three goals on screen |
+| `scripts/feedback.gd` | Words that rise from the ground and the reward bell |
 | `scripts/threats.gd` | The threat ladder: deer, gatherers, boars, bandits, surveyor and timber crew, witch-hunter |
 | `scripts/camera_rig.gd`, `hud.gd` | Camera, on-screen info and the listen-in panel |
 | `scripts/world_layout.gd` | Where things are: map size, the road, the village position and discovery distance |

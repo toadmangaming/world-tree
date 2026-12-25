@@ -91,7 +91,12 @@ var _biome_check := 0.0
 var hazards: Hazards
 var church: Church  ## Turns on the tree once its roots reach the capital.
 var threats: Threats  ## Trouble that comes long before the church: deer, boars, bandits, woodsmen...
+var finds: Finds  ## Things buried in the soil for the roots to dig up.
+var goals := Goals.new()  ## The three goals on screen.
+var feedback: Feedback  ## Rising words and the reward bell.
 var town_life: TownLife  ## How the generated towns feel about the tree.
+var houses: Houses  ## The lords who hold those towns, and what they think of the tree.
+var lords_panel: LordsPanel
 var wardens: Wardens  ## The tree's bands of root wardens.
 var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
 var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking Roots skill).
@@ -185,14 +190,33 @@ func _ready() -> void:
 		rebuild_perception()
 		evolution.refresh())
 
+	feedback = Feedback.new()
+	add_child(feedback)
+	feedback.setup(self)
+	finds = Finds.new()
+	add_child(finds)
+	finds.setup(self, WORLD_SEED)
+	finds.message.connect(func(text: String): if hud != null: hud.add_message(text))
+
 	town_life = TownLife.new()
 	add_child(town_life)
 	town_life.setup(self)
 	town_life.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	houses = Houses.new()
+	add_child(houses)
+	houses.setup(self)
+	houses.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	houses.roots_lost.connect(func(_m: float):
+		_sight_signature = ""
+		rebuild_perception()
+		evolution.refresh())
 	wardens = Wardens.new()
 	add_child(wardens)
 	wardens.setup(self)
 	wardens.message.connect(func(text: String): if hud != null: hud.add_message(text))
+
+	goals.setup(self, WORLD_SEED)
+	goals.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
 	evolution = Evolution.new()
 	add_child(evolution)
@@ -222,6 +246,10 @@ func _ready() -> void:
 	globe = GlobeView.new()
 	add_child(globe)
 	globe.setup(self)
+	lords_panel = LordsPanel.new()
+	hud.add_child(lords_panel)
+	lords_panel.setup(self)
+	hud.lords_pressed.connect(lords_panel.toggle)
 	skill_panel = SkillPanel.new()
 	hud.add_child(skill_panel)
 	skill_panel.setup(tree.skills)
@@ -294,9 +322,12 @@ func sim_step(delta: float) -> void:
 	church.sim_step(delta)
 	threats.sim_step(delta)
 	town_life.sim_step(delta)
+	houses.sim_step(delta)
 	wardens.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
+	finds.sim_step(delta)
+	goals.sim_step(delta)
 	if tree.broken:
 		_die_back()
 	_power_cooldown -= delta
@@ -586,7 +617,10 @@ func _process(delta: float) -> void:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
 		hud.threat_line = threats.status_line()
+		hud.show_goals(goals.lines())
+		hud.spirits_line = "" if finds.spirits == 0 else "%d spirit%s awake (9 to let one loose)" % [finds.spirits, "" if finds.spirits == 1 else "s"]
 		towns.set_rules(town_life.rules())
+		hud.show_lords_button(not houses.houses.is_empty())
 	hud.refresh(tree, root_view, light, raining, roots.total_length)
 	hud.refresh_village(village, hour())
 	if village.selected < 0 and crowds != null and crowds.selected >= 0:
@@ -640,11 +674,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("whisper")
 			KEY_6:
 				use_power("bloom")
+			KEY_H:
+				lords_panel.toggle()
 			KEY_K:
 				toggle_skill_panel(not skill_panel.visible)
 			KEY_8:
 				var why := wardens.grow()
 				hud.add_message(why if why != "" else "Wardens step out of the bark at your foot. Right-click near your roots to send them through the roots.")
+			KEY_9:
+				hud.add_message(finds.release_spirit())
 			KEY_7:
 				var target = rig.screen_to_ground(get_viewport().get_mouse_position())
 				hud.add_message(evolution.use_power(target))
@@ -672,6 +710,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_follow = not _follow and (village.selected >= 0 or crowds.selected >= 0)
 			KEY_ESCAPE:
 				toggle_skill_panel(false)
+				lords_panel.visible = false
 				village.selected = -1
 				crowds.deselect()
 				wardens.deselect()
@@ -770,6 +809,7 @@ func use_power(power: String) -> bool:
 			tree.energy -= WRITHE_COST
 			var n := village.writhe()
 			town_life.felt("writhe")
+			houses.writhe()
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))
 			if z > 0:
 				hud.add_message("Your roots heave under %d zealots. Their torches shake." % z)
