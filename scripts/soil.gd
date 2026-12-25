@@ -334,14 +334,18 @@ func absorb(cell_lengths: Dictionary, water_rate: float, nutrient_rate: float, d
 		_ab_groups = groups.values()
 	if water_room <= 0.0 and nutrient_room <= 0.0:
 		return Vector2.ZERO  # Full: nothing to drink (cells catch up on refill when next touched).
+	# Dying back shrinks the stores, which can leave more in them than they hold. Without this, dry
+	# soil then gave 0 / 0 and the tree's numbers turned to NaN.
+	water_room = maxf(water_room, 0.0)
+	nutrient_room = maxf(nutrient_room, 0.0)
 	var wd := water_rate * delta
 	var nd := nutrient_rate * delta
 	var want := Vector2.ZERO
 	for k in _ab_chunks.size():
 		var g: Array = _ab_groups[k]
 		want += (_ab_chunks[k] as Chunk).wants(g[0], g[1], wd, nd, _refill)
-	var scale_w := 1.0 if want.x <= water_room else maxf(water_room, 0.0) / want.x
-	var scale_n := 1.0 if want.y <= nutrient_room else maxf(nutrient_room, 0.0) / want.y
+	var scale_w := 1.0 if want.x <= water_room else water_room / want.x
+	var scale_n := 1.0 if want.y <= nutrient_room else nutrient_room / want.y
 	var got := Vector2.ZERO
 	for k in _ab_chunks.size():
 		var g: Array = _ab_groups[k]

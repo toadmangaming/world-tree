@@ -12,6 +12,8 @@ var _stage := Label.new()
 var _goals := VBoxContainer.new()
 var _goal_rows: Array = []  ## [Label, ProgressBar] per goal.
 var prayer_lines := PackedStringArray()  ## Who is praying to the tree, for what (Petitions).
+var season_line := ""  ## "Spring, day 2" (Seasons).
+var fire_line := ""
 var spirits_line := ""  ## Woken spirits waiting (Finds).
 var _health := ProgressBar.new()
 var _energy := ProgressBar.new()
@@ -177,8 +179,10 @@ func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root
 	_set_bar(_nutrients, tree.nutrients, tree.nutrient_cap())
 	var time_word := "Day" if light > 0.35 else ("Dusk" if light > 0.05 else "Night")
 	var lines := PackedStringArray()
-	lines.append("%s%s   ·   %s view" % [time_word, ", raining" if raining else "", "Planet" if _globe else ("Root" if root_view else "Surface")])
+	lines.append("%s   ·   %s%s   ·   %s view" % [season_line, time_word, (", snowing" if season_line.begins_with("Winter") else ", raining") if raining else "", "Planet" if _globe else ("Root" if root_view else "Surface")])
 	lines.append("Roots %.0f m   ·   reach %.0f m" % [root_length, tree.root_reach()])
+	if fire_line != "":
+		lines.append(fire_line)
 	if threat_line != "":
 		lines.append(threat_line)
 	lines.append_array(prayer_lines)

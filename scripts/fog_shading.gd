@@ -12,6 +12,8 @@ static var rot_texture: Texture2D  ## Where the Death Tree has rotted the land, 
 static var _made: Array[ShaderMaterial] = []
 static var map_origin := Vector2(-512.0, -512.0)
 static var map_size := 1024.0
+static var autumn := 0.0  ## How far the leaves have turned, 0..1 (Seasons).
+static var snow := 0.0
 
 
 static func make(tint: Color = Color.WHITE, roughness: float = 0.95, overlay := false, shader: Shader = null) -> ShaderMaterial:
@@ -22,6 +24,8 @@ static func make(tint: Color = Color.WHITE, roughness: float = 0.95, overlay := 
 		m.set_shader_parameter("rot_map", rot_texture)
 	m.set_shader_parameter("tint", tint)
 	m.set_shader_parameter("roughness_value", roughness)
+	m.set_shader_parameter("season_autumn", autumn)
+	m.set_shader_parameter("season_snow", snow)
 	register(m)
 	return m
 
@@ -45,6 +49,15 @@ static func set_window(origin: Vector2, size: float) -> void:
 	for m in _made:
 		m.set_shader_parameter("map_origin", drawn)
 		m.set_shader_parameter("map_size", size)
+
+
+## Turns greens to autumn colours and lays snow on everything that faces up.
+static func set_season(autumn_now: float, snow_now: float) -> void:
+	autumn = autumn_now
+	snow = snow_now
+	for m in _made:
+		m.set_shader_parameter("season_autumn", autumn)
+		m.set_shader_parameter("season_snow", snow)
 
 
 ## Colours the blight on every fogged material.
