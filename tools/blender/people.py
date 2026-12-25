@@ -94,6 +94,9 @@ def arm_points(s, p):
     upper = V(s * 0.182 * wide, 0.003, 1.035)
     elbow = V(s * 0.23 * wide, 0.018, 0.875)
     wrist = V(s * 0.248 * wide, -0.052, 0.755)
+    if p.get("raised") == s:  # Holding something up.
+        elbow = V(s * 0.29 * wide, -0.02, 0.96)
+        wrist = V(s * 0.285 * wide, -0.11, 1.13)
     return shoulder, upper, elbow, wrist
 
 
@@ -336,7 +339,7 @@ def kettle_hat(m):
 
 def guard_gear(m, p):
     # Quilting seams on the padded coat and a red tabard with a gold tree on it.
-    red = (0.62, 0.15, 0.13)
+    red = p.get("tabard", (0.62, 0.15, 0.13))
     for z, rx, ry in [(0.55, 0.163, 0.124), (0.64, 0.149, 0.114)]:
         m.loft([ring(z, rx, ry, 20, fold=0.03), ring(z + 0.012, rx - 0.002, ry - 0.002, 20, fold=0.03)],
                shade(p["cloth"], 0.6), cap_start=False, cap_end=False)

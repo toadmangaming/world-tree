@@ -280,3 +280,5 @@ The villagers are built in Blender from code: `tools/blender/people.py` writes t
 `assets/models/people/` (`blender --background --python tools/blender/people.py`, or with the
 `bpy` Python module). The game gives each person their own skin, hair and clothing colours
 (`scripts/village/people_models.gd`). `tests/people_preview.gd` renders them all.
+The church's zealots, the levies, the root wardens and the raiders come from
+`tools/blender/figures.py` the same way (`tests/figures_preview.gd`).
