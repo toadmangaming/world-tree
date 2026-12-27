@@ -171,7 +171,7 @@ func _build_layout() -> void:
 
 	# The lord's manor and his great barn, south down a lane.
 	var manor_at := ground(WorldLayout.village_point(6.0, -27.0))
-	manor_pos = ground(manor_at + north * 4.6)
+	manor_pos = ground(manor_at + north * 5.2)  # Clear of the porch steps.
 	_place(VillageBuilder.manor(), manor_at, Basis(-d, Vector3.UP, north), 8.0)
 	var barn_at := ground(WorldLayout.village_point(-14.0, -30.0))
 	_place(VillageBuilder.barn(_rng), barn_at, Basis(-d, Vector3.UP, north), 7.0)

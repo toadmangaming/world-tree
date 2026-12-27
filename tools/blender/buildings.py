@@ -843,11 +843,11 @@ def barn(m):
         m.tube([G(x, 0.0, z), G(x, 0.45, z), G(x, 0.62, z), G(x, 0.95, z)], [0.27, 0.15, 0.1, 0.25],
                vary(m, (0.8, 0.66, 0.3), 0.08), n=9)
         rod(m, (x, 0.47, z), (x, 0.57, z), 0.16, (0.45, 0.33, 0.18), n=8)
-    ring = [(-3.9 + math.cos(2 * math.pi * i / 12) * 0.62, 0.62 + math.sin(2 * math.pi * i / 12) * 0.62) for i in range(13)]
+    ring = [(-3.9 + math.cos(2 * math.pi * i / 12) * 0.62, 0.68 + math.sin(2 * math.pi * i / 12) * 0.62) for i in range(13)]
     for (xa, ya), (xb, yb) in zip(ring, ring[1:]):
         rod(m, (xa, ya, 3.25), (xb, yb, 3.25), 0.06, (0.34, 0.23, 0.14), n=5)
     for i in range(0, 12, 2):
-        rod(m, (-3.9, 0.62, 3.25), (ring[i][0], ring[i][1], 3.25), 0.03, (0.45, 0.32, 0.2), n=4)
+        rod(m, (-3.9, 0.68, 3.25), (ring[i][0], ring[i][1], 3.25), 0.03, (0.45, 0.32, 0.2), n=4)
 
 
 def alehouse(m):

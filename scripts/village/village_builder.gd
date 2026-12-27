@@ -6,7 +6,7 @@ extends RefCounted
 ## west tower, the lord's stone manor and barn, a smithy, an alehouse with its ale-stake, wattle
 ## fences around the crofts, and great open fields ploughed in long strips (ridge and furrow).
 ## Every building is one vertex-coloured mesh sharing a single material, to keep draw calls low.
-## Houses, smithy, church and well are modelled in Blender (tools/blender/buildings.py). Their
+## The buildings and the well are modelled in Blender (tools/blender/buildings.py). Their
 ## `plain_` twins are the simple meshes generated towns show from a distance.
 
 const DAUB := [Color(0.80, 0.74, 0.60), Color(0.74, 0.66, 0.52), Color(0.84, 0.79, 0.68), Color(0.70, 0.62, 0.50)]
@@ -104,8 +104,9 @@ static func _holder(model: MeshInstance3D) -> Node3D:
 
 ## A peasant house: a three-bay longhouse (people at one end, beasts at the other) or a small cot.
 ## Long side along x, door on +z. Meta "door_offset" is how far in front of the centre the door is.
-## Each is stretched a little and has its own daub and thatch.
-static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
+## Each is stretched a little and has its own daub and thatch. `model` builds it from another
+## model of the same size (the alehouse).
+static func house(rng: RandomNumberGenerator, longhouse: bool, model: String = "") -> Node3D:
 	# The same draws in the same order as `plain_house`: the village is rolled after these.
 	var w := rng.randf_range(7.2, 8.4) if longhouse else rng.randf_range(4.6, 5.4)
 	var d := rng.randf_range(4.2, 4.8) if longhouse else rng.randf_range(3.4, 3.9)
@@ -117,7 +118,7 @@ static func house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
 	thatch = thatch.darkened(rng.randf() * 0.15)
 	rng.randf_range(0.0, 1.0)
 	rng.randi()
-	var name := "longhouse" if longhouse else "cottage"
+	var name := model if model != "" else ("longhouse" if longhouse else "cottage")
 	var fit := Vector3(w / 7.8, h / 1.85, d / 4.5) if longhouse else Vector3(w / 5.0, h / 1.85, d / 3.65)
 	daub = Color(daub.r * 1.15, daub.g * 1.15, daub.b * 1.15)  # The model's shading takes some back.
 	thatch = Color(thatch.r * 1.18, thatch.g * 1.18, thatch.b * 1.18)
@@ -185,8 +186,12 @@ static func plain_house(rng: RandomNumberGenerator, longhouse: bool) -> Node3D:
 
 
 ## The alehouse: a longhouse with an ale-stake (a pole with a bush on it) over the door.
-static func alehouse(rng: RandomNumberGenerator, plain: bool = false) -> Node3D:
-	var root := plain_house(rng, true) if plain else house(rng, true)
+static func alehouse(rng: RandomNumberGenerator) -> Node3D:
+	return house(rng, true, "alehouse")
+
+
+static func plain_alehouse(rng: RandomNumberGenerator) -> Node3D:
+	var root := plain_house(rng, true)
 	var kit := _kit()
 	var d: float = root.get_meta("size").y
 	kit.xf = Transform3D(Basis(Vector3.RIGHT, -0.5), Vector3(-1.5, 2.0, d / 2 + 0.2))
@@ -277,6 +282,10 @@ static func churchyard(size: Vector2, rng: RandomNumberGenerator) -> Node3D:
 
 ## The lord's manor: a stone hall with a tiled roof and a stone chimney stack.
 static func manor() -> Node3D:
+	return _holder(_built("manor"))
+
+
+static func plain_manor() -> Node3D:
 	var kit := _kit()
 	kit.box(Vector3(0, 2.1, 0), Vector3(11.0, 4.2, 6.5), STONE)
 	kit.box(Vector3(0, 0.25, 0), Vector3(11.3, 0.5, 6.8), STONE_DARK)  # Plinth.
@@ -303,6 +312,12 @@ static func manor() -> Node3D:
 
 ## A great timber tithe barn with a tall thatched roof and big double doors.
 static func barn(rng: RandomNumberGenerator) -> Node3D:
+	for i in 4:  # The draws `plain_barn` makes for its walls.
+		rng.randf()
+	return _holder(_built("barn"))
+
+
+static func plain_barn(rng: RandomNumberGenerator) -> Node3D:
 	var kit := _kit()
 	_walls(kit, 13.0, 6.0, 3.0, Color(0.46, 0.36, 0.25), rng)
 	kit.box(Vector3(0, 0.15, 0), Vector3(13.2, 0.3, 6.2), STONE_DARK)

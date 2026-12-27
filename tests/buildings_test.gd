@@ -28,13 +28,25 @@ func _initialize() -> void:
 		_check(smithy.find_children("*", "OmniLight3D", true, false).size() == 1, "the forge glows")
 		_standing(smithy, "smithy")
 		smithy.free()
-	for f: Array in [["church", VillageBuilder.church()], ["well", VillageBuilder.well()]]:
+		var barn := VillageBuilder.barn(a)
+		VillageBuilder.plain_barn(b).free()
+		_check(a.state == b.state, "the barn rolls the same dice")
+		_standing(barn, "barn")
+		barn.free()
+		var alehouse := VillageBuilder.alehouse(a)
+		var old := VillageBuilder.plain_alehouse(b)
+		_check(a.state == b.state and alehouse.get_meta("size") == old.get_meta("size"), "the alehouse rolls the same dice")
+		_standing(alehouse, "alehouse")
+		alehouse.free()
+		old.free()
+	for f: Array in [["church", VillageBuilder.church()], ["well", VillageBuilder.well()], ["manor", VillageBuilder.manor()]]:
 		_standing(f[1], f[0])
 		(f[1] as Node).free()
 
 	TownKit.build()
 	for i in TownKit.meshes.size():
-		if TownKit.kinds[i] in [TownKit.COTTAGE, TownKit.LONGHOUSE, TownKit.SMITHY, TownKit.CHURCH, TownKit.WELL]:
+		if TownKit.kinds[i] in [TownKit.COTTAGE, TownKit.LONGHOUSE, TownKit.SMITHY, TownKit.CHURCH, TownKit.WELL,
+				TownKit.ALEHOUSE, TownKit.MANOR, TownKit.BARN]:
 			var full := _tris(TownKit.meshes[i])
 			_check(full > _tris(TownKit.mid[i]) and full < 2000, "town kind %d is light (%d)" % [TownKit.kinds[i], full])
 	print("buildings: %s" % ("OK" if _failed == 0 else "%d FAILED" % _failed))
