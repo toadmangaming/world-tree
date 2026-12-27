@@ -753,6 +753,8 @@ def thatch_slope(m, a, b, c, d, colour, courses=5, step=0.34):
         courses, step = 2, 1.4
     count = max(1, int((B - A).length / step))
     down = (A - D).normalized()
+    # A backing just under the straw: the ragged courses leave slits that would else show the ground.
+    face(m, [tuple(q - normal * 0.012) for q in (A, B, C, D)], shade(colour, 0.55), tuple(normal))
     for c_ in range(courses):
         t0, t1 = c_ / courses, (c_ + 1) / courses
         low, high = [], []
