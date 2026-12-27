@@ -10,7 +10,7 @@ func _initialize() -> void:
 	var img := Image.create(W * 2 + 20, W / 2 + W + 20, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.1, 0.1, 0.12))
 	# Whole planet: longitude across, latitude down (true latitude, so the poles are cold).
-	var tilt := deg_to_rad(WorldHeight.SPAWN_LATITUDE)
+	var tilt := deg_to_rad(WorldHeight.spawn_latitude)
 	var north := Vector3(0.0, sin(tilt), -cos(tilt))
 	var e1 := Vector3(0.0, cos(tilt), sin(tilt))  # Points at the spawn's meridian on the equator.
 	var e2 := north.cross(e1)

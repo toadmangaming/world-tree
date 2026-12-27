@@ -180,7 +180,7 @@ func _send(id: String) -> void:
 	var n := int(trips.get(id, 0))
 	for k in links.size():
 		var l: Array = links[(n + k) % links.size()]
-		if not trades(l[0]["id"]):
+		if not trades(l[0]["id"]) or _main.realms.road_closed(_settlement(id)["pos"], l[0]["pos"]):
 			continue
 		trips[id] = n + k + 1
 		var s := _settlement(id)
@@ -391,9 +391,7 @@ func _process(_delta: float) -> void:
 			var at := wagon_at(c, i)
 			var p: Vector2 = at[0]
 			var dir: Vector2 = at[1]
-			# Roads out in the country are drawn a little above the ground; the valley's is painted on it.
-			var lift := Crowds.LIFT * smoothstep(190.0, 200.0, maxf(absf(p.x), absf(p.y)))
-			var pos := Vector3(p.x, _main.terrain.height_at(p.x, p.y) + lift, p.y)
+			var pos := Vector3(p.x, _main.terrain.height_at(p.x, p.y) + lift(p), p.y)
 			var seen: bool = _main.perception.sees(pos) and _meters(c) >= i * GAP
 			var wagon: MeshInstance3D = view.get_child(i * 2)
 			var man: MeshInstance3D = view.get_child(i * 2 + 1)
@@ -408,6 +406,11 @@ func _process(_delta: float) -> void:
 			var side := Vector2(-dir.y, dir.x) * 1.5 + dir * 2.5
 			man.position = pos + Vector3(side.x, 0.05 * absf(sin(_main.sim_time * 6.0 + i)), side.y)
 			man.rotation.y = yaw
+
+
+## How far above the ground the road at `p` is drawn: the valley's is painted on the ground.
+static func lift(p: Vector2) -> float:
+	return Crowds.LIFT * smoothstep(190.0, 200.0, maxf(absf(p.x), absf(p.y)))
 
 
 func _view(k: int) -> Node3D:

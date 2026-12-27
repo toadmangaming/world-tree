@@ -260,7 +260,7 @@ func _process(_delta: float) -> void:
 	if _look.distance_to(look) > 0.004:
 		_look = look
 		FogShading.set_season(look.x, look.y)
-	var home := look_at_climate(WorldHeight.SPAWN_LATITUDE, 14.0)
+	var home := look_at_climate(WorldHeight.spawn_latitude, heights.climate_at(0.0, 0.0, 0.0).x)
 	_main.tree_visual.set_season(home.x, home.y)
 	_draw_fire()
 

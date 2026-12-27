@@ -57,6 +57,8 @@ func _process(_delta: float) -> bool:
 			_shots = _storm_shots()
 		if "threats" in OS.get_cmdline_user_args():
 			_shots = _threat_shots()
+		if "realms" in OS.get_cmdline_user_args():
+			_shots = _realm_shots()
 		if "trade" in OS.get_cmdline_user_args():
 			_shots = _trade_shots()
 		if "lords" in OS.get_cmdline_user_args():
@@ -82,7 +84,7 @@ func _process(_delta: float) -> bool:
 		shot[1] = _stage_threat(shot[0].trim_prefix("threat_").get_slice("_", 0))
 	if _wait == 0:
 		_main.rig.target = shot[1]
-		_main.lords_panel.visible = shot[0] == "lords_panel"
+		_main.lords_panel.visible = shot[0] in ["lords_panel", "realm_panel"]
 		_main.rig.distance = shot[2]
 		_main.rig.set("_distance_goal", shot[2])
 		_main.rig._apply()
@@ -112,7 +114,7 @@ func _process(_delta: float) -> bool:
 			var info: Dictionary = _main.crowds.describe(_main.sim_time + 40.0, _main.hour())
 			print("listening to: %s (seed %d, t %.0f, hour %.1f)" % [info, _main.crowds.selected, _main.sim_time + 40.0, _main.hour()])
 			_main.hud.show_stranger(info)
-		if shot[0].begins_with("globe"):
+		if "globe" in shot[0]:
 			_main.globe.finish_build()
 			_main.globe.open_now(shot[4])
 			_main.globe._refresh_marks()
@@ -239,6 +241,34 @@ func _warden_shots() -> Array:
 	var noon: float = _main.DAY_LENGTH * 0.2
 	return [["wardens_up", a.pos, 22.0, noon], ["wardens_travel", b.pos, 110.0, noon],
 		["levy_up", lv.pos, 12.0, noon]]
+
+
+## Soldiers of a kingdom at war on the road, the crowns in the lords panel, and the borders on the globe.
+func _realm_shots() -> Array:
+	var realms: Realms = _main.realms
+	realms.process_mode = Node.PROCESS_MODE_ALWAYS
+	_main.lords_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	_trade_shots()
+	for r in realms.realms.values():
+		realms._meet(r, false)
+	realms.realms["capital"]["attitude"] = -0.5
+	realms.realms["capital"]["stance"] = "foe"
+	realms._judge(realms.realms["crown:0"], 0.3, "You sent them wagons of fruit.")
+	realms._judge(realms.realms["crown:1"], 0.2, "You fed their army.")
+	realms.declare("capital", "crown:1")
+	realms.war["front"] = -0.4
+	var noon: float = _main.DAY_LENGTH * 0.2
+	var m: Dictionary = _main.caravans.out[0]
+	_main.caravans.out.clear()
+	m["realm"] = "capital"
+	m["days"] = 1e6
+	realms.march = m
+	var p: Vector2 = Crowds._at(m["path"], m["cum"], float(m["from"]["radius"]) + 54.0)[0]
+	var at := Vector3(p.x, 0, p.y)
+	var gr := GlobeView.R
+	return [["realm_march", at, 20.0, noon], ["realm_panel", at, 40.0, noon],
+		["realm_globe", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.4, gr * 1.09],
+		["realm_globe_far", Vector3(6, 0, 4), 25.0, _main.DAY_LENGTH * 0.4, gr * 1.5]]
 
 
 ## Wagons on the road out of a village, then the same wagons tipped over.

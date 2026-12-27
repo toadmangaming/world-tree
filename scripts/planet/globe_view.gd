@@ -22,6 +22,8 @@ const MIN_DIST := R * 1.025
 const MAX_DIST := R * 5.0
 const HOME_DIST := R * 3.1
 const KNOWN_MIN := 250.0  ## km round the tree that's always lit.
+const MAX_REALMS := 8  ## Matches the shader.
+const REALM_LABELS := R * 1.25  ## Kingdom names too: any farther and they crowd the tree.
 const TOWN_LABELS := R * 1.8  ## Names of plain towns and villages show when the camera is closer than this.
 const ROOTED_NEAR := 60.0  ## A place's middle counts as reached with a root this close (m).
 const MAX_LIGHTS := 64
@@ -267,7 +269,7 @@ func _input(event: InputEvent) -> void:
 	if _main == null:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_M and not _main.skill_panel.visible and not _main.age_card.visible:
+		if event.keycode == KEY_M and not _main.skill_panel.visible and not _main.age_card.visible and not _main.seed_panel.visible:
 			toggle()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE and is_open:
@@ -422,6 +424,23 @@ func _set_lights() -> void:
 		lights.append(Vector4(0, 0, 0, 0))
 	_planet_mat.set_shader_parameter("lights", PackedVector4Array(lights))
 	_planet_mat.set_shader_parameter("light_count", n)
+	# The kingdoms the tree has heard of: capital's direction and strength, and colour.
+	var where := []
+	var colors := []
+	if _main.realms != null:
+		for r: Dictionary in _main.realms.met():
+			if where.size() < MAX_REALMS:
+				var cp: Vector2 = r["capital"]["pos"]
+				var d := WorldHeight._direction(cp.x, cp.y)
+				where.append(Vector4(d.x, d.y, d.z, r["strength"]))
+				colors.append(r["color"])
+	var count := where.size()
+	while where.size() < MAX_REALMS:
+		where.append(Vector4.ZERO)
+		colors.append(Color.BLACK)
+	_planet_mat.set_shader_parameter("realms", PackedVector4Array(where))
+	_planet_mat.set_shader_parameter("realm_colors", PackedColorArray(colors))
+	_planet_mat.set_shader_parameter("realm_count", count)
 
 
 ## Flat-shaded cube-sphere of the whole planet, `n` quads along each face edge: one mesh-arrays
@@ -517,15 +536,15 @@ static func _cube_to_sphere(p: Vector3) -> Vector3:
 		p.z * sqrt(1.0 - x2 * 0.5 - y2 * 0.5 + x2 * y2 / 3.0)).normalized()
 
 
-## The planet's north axis (the spawn sits at SPAWN_LATITUDE north, straight up).
+## The planet's north axis (the spawn sits at spawn_latitude north, straight up).
 static func _north() -> Vector3:
-	var tilt := deg_to_rad(WorldHeight.SPAWN_LATITUDE)
+	var tilt := deg_to_rad(WorldHeight.spawn_latitude)
 	return Vector3(0.0, sin(tilt), -cos(tilt))
 
 
 ## Where the sun is overhead at noon: the equator on the spawn's meridian.
 static func _noon_dir() -> Vector3:
-	var tilt := deg_to_rad(WorldHeight.SPAWN_LATITUDE)
+	var tilt := deg_to_rad(WorldHeight.spawn_latitude)
 	return Vector3(0.0, cos(tilt), sin(tilt))
 
 
@@ -584,6 +603,10 @@ func _refresh_marks() -> void:
 			c = Color(0.2, 0.65, 0.25) if fallen else TownKit.CHURCH_PURPLE
 			label = "%s%s" % [name, " (yours)" if fallen else ""]
 		_dot(to_globe(p.x, p.y, 2.0), c, 1.3 if big else 0.7, label, p)
+	if _dist < REALM_LABELS and _main.realms != null:  # Kingdoms by name; their capitals stay unseen until the roots get there.
+		for r: Dictionary in _main.realms.met():
+			var cp: Vector2 = r["capital"]["pos"]
+			_dot(to_globe(cp.x, cp.y, 1.0), r["color"], 0.01, String(r["name"]).to_upper())
 	if church != null:
 		for b: Church.Band in church.bands:
 			if b.kind == "guard" or b.route.size() < 2:
@@ -675,6 +698,9 @@ uniform float known_cos = 0.999;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform vec4 lights[64];
 uniform int light_count = 0;
+uniform vec4 realms[8];
+uniform vec4 realm_colors[8] : source_color;
+uniform int realm_count = 0;
 varying vec3 world_dir;
 varying float height;
 varying float rise;
@@ -738,6 +764,20 @@ void fragment() {
 	float known = smoothstep(known_cos - 0.0006, known_cos + 0.0002, dot(world_dir, home_dir));
 	float grey = dot(c, vec3(0.3, 0.55, 0.15));
 	c = mix(mix(c, vec3(grey), 0.3) * 0.78, c, known);
+	// Kingdoms: each tinted in its colour, with a line where two meet or its reach ends.
+	float d1 = 1e9;
+	float d2 = 1e9;
+	vec3 rc = vec3(0.0);
+	for (int i = 0; i < realm_count; i++) {
+		float d = length(normalize(world_dir) - realms[i].xyz) * 6371.0 / realms[i].w;
+		if (d < d1) { d2 = d1; d1 = d; rc = realm_colors[i].rgb; } else if (d < d2) { d2 = d; }
+	}
+	d2 = min(d2, 340.0 - d1);  // Past 170 km it's nobody's land.
+	if (d1 < 170.0) {
+		float edge = d2 - d1;
+		float line = 1.0 - smoothstep(0.0, max(fwidth(d1) * 5.0, 3.0), edge);
+		c = mix(c, rc, is_land * (0.2 + 0.65 * line));
+	}
 	// Night side: darker and bluer, with a soft dusk line.
 	float day = smoothstep(-0.15, 0.15, dot(world_dir, sun_dir));
 	c = mix(c * vec3(0.55, 0.6, 0.85), c, day);
