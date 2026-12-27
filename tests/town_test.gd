@@ -73,6 +73,31 @@ func _process(_delta: float) -> bool:
 				ok = false
 			else:
 				print("church seat: cathedral close %.0f x %.0f m, %.0f m from the market" % [a.seat["size"].x, a.seat["size"].y, (a.seat["pos"] as Vector2).length()])
+	# Streets cross rivers on bridges and never run along in the water: the capital and the first town by the river.
+	var river_town := {}
+	for s in st.near(0, 0, 40000.0):
+		if s["tier"] == Settlements.TOWN:
+			river_town = s
+			break
+	for s: Dictionary in [cap, river_town]:
+		var plan := TownPlan.make(s, heights)
+		var worst := 0.0
+		for street in plan.streets:
+			var line := PackedVector2Array()
+			for q in street[0]:
+				line.append(q + plan.center)
+			var bridges := Bridges.find(heights, line)
+			for i in line.size() - 1:
+				var n := maxi(int(line[i].distance_to(line[i + 1]) / 4.0), 1)
+				for k in n:
+					var q := line[i].lerp(line[i + 1], float(k) / n)
+					var r := heights.rivers.nearest(q.x, q.y)
+					if r.x != INF and int(r.w) != Rivers.DRY and not Bridges.covers(bridges, q, 3.0):
+						worst = maxf(worst, r.z * 0.5 - r.x)
+		print("%s: %d streets, deepest any runs into a river without a bridge: %.0f m" % [s["name"], plan.streets.size(), worst])
+		if worst > 16.0:
+			print("FAIL: a street runs through the river")
+			ok = false
 	# Streaming: go to the capital, check it loads and is detailed near the camera, then leave.
 	var towns: TownStreamer = _main.towns
 	var at := Vector3(cap["pos"].x, heights.height_at(cap["pos"].x, cap["pos"].y) + 200.0, cap["pos"].y)

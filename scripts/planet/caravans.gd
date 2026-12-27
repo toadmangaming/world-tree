@@ -60,7 +60,7 @@ var _asked := {}
 var _found: Array = []
 var _views: Array = []  ## One Node3D of WAGONS wagons per caravan slot.
 var _wagon_meshes := {}  ## Good -> ArrayMesh.
-var _carter: ArrayMesh
+var _carter: Array[ArrayMesh] = []  ## The carter in each pose of walking.
 var _carter_mat: Material
 
 
@@ -404,7 +404,9 @@ func _process(_delta: float) -> void:
 			var lean := (1.45 if i % 2 == 0 else -1.45) * tip
 			wagon.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, lean), pos + Vector3(0, 0.7 * tip, 0))
 			var side := Vector2(-dir.y, dir.x) * 1.5 + dir * 2.5
-			man.position = pos + Vector3(side.x, 0.05 * absf(sin(_main.sim_time * 6.0 + i)), side.y)
+			var gone := _meters(c)
+			man.mesh = _carter[PeopleModels.step(gone, i * 0.37)]
+			man.position = pos + Vector3(side.x, PeopleModels.bob(gone, i * 0.37), side.y)
 			man.rotation.y = yaw
 
 
@@ -417,19 +419,19 @@ func _view(k: int) -> Node3D:
 	while _views.size() <= k:
 		var n := Node3D.new()
 		add_child(n)
-		if _carter == null:
+		if _carter.is_empty():
 			var v := Villager.new()
 			v.first_name = Names.MALE[0]
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 77
-			_carter = VillagerView.build_body(v, rng)
+			_carter = PeopleModels.walk(VillagerView.build_body(v, rng))
 			_carter_mat = VillagerView.shared_material()
 		for i in WAGONS:
 			var wagon := MeshInstance3D.new()
 			wagon.material_override = VillageBuilder.shared()
 			n.add_child(wagon)
 			var man := MeshInstance3D.new()
-			man.mesh = _carter
+			man.mesh = _carter[0]
 			man.material_override = _carter_mat
 			n.add_child(man)
 		_views.append(n)
