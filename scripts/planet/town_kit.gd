@@ -17,7 +17,9 @@ extends RefCounted
 enum { COTTAGE, LONGHOUSE, TOWNHOUSE, MERCHANT, ALEHOUSE, SMITHY, CHURCH, MANOR, BARN, WELL, CATHEDRAL,
 	CASTLE, MARKET_HALL, MARKET_CROSS, WALL, TOWER, GATEHOUSE, CLOISTER, PALACE, CLOSE_WALL, GRAVEYARD }
 
-enum { SHAPE_HOUSE, SHAPE_TOWER }
+enum { SHAPE_HOUSE, SHAPE_TOWER, SHAPE_CASTLE, SHAPE_CATHEDRAL, SHAPE_PALACE }
+## Landmarks, few and big, that keep their own (plain) mesh as their far shape.
+const FAR_OWN := {CASTLE: SHAPE_CASTLE, CATHEDRAL: SHAPE_CATHEDRAL, PALACE: SHAPE_PALACE}
 
 const TILE := Color(0.55, 0.30, 0.21)
 const TILE_OLD := Color(0.47, 0.31, 0.24)
@@ -49,7 +51,7 @@ static var far_shape: Array[int] = []
 static var far_size: Array[Vector3] = []  ## Width, wall height, depth of the far shape.
 static var far_color: Array[Color] = []
 static var by_kind := {}  ## Kind -> Array of variant ids.
-static var shapes: Array[ArrayMesh] = []  ## SHAPE_HOUSE, SHAPE_TOWER, as unit meshes.
+static var shapes: Array[ArrayMesh] = []  ## By SHAPE_: house and tower as unit meshes, landmarks full size.
 static var mid: Array[ArrayMesh] = []  ## Each variant without its small parts, for the middle distance.
 static var _plain: Array[ArrayMesh] = []  ## What each mid mesh is made from, and what sets the footprint.
 
@@ -103,6 +105,11 @@ static func build() -> void:
 	shapes = [_house_shape(), _tower_shape()]
 	for m in _plain:
 		mid.append(simplified(m, MID_PART))
+	for kind: int in FAR_OWN:  # In the order of the SHAPE_ names.
+		var id: int = by_kind[kind][0]
+		var st := SurfaceTool.new()
+		st.append_from(mid[id], 0, Transform3D(Basis.IDENTITY, Vector3(-offsets[id].x, 0.0, -offsets[id].y)))
+		shapes.append(st.commit())
 
 
 ## A copy of `mesh` without its small parts (windows, doors, timbers, chimneys). From a street away
@@ -264,6 +271,10 @@ static func _add_mesh(kind: int, mesh: ArrayMesh, shape: int, roof: Color, plain
 		wall_h = aabb.size.y * 0.3  # The tower or spire is a small part of the footprint.
 	far_size.append(Vector3(aabb.size.x * 0.92, wall_h, aabb.size.z * 0.92))
 	far_color.append(roof if roof != Color.WHITE else mesh.get_meta("roof", TILE))
+	if FAR_OWN.has(kind):
+		far_shape[id] = FAR_OWN[kind]
+		far_size[id] = Vector3.ONE
+		far_color[id] = Color.WHITE
 	if not by_kind.has(kind):
 		by_kind[kind] = []
 	by_kind[kind].append(id)
@@ -487,7 +498,7 @@ static func castle() -> ArrayMesh:
 		var out := Vector3(cos(a), 0, sin(a))
 		var along := Vector3(-sin(a), 0, cos(a))
 		var c := out * half
-		kit.xf = Transform3D(Basis(along, Vector3.UP, out), c)
+		kit.xf = Transform3D(Basis(-along, Vector3.UP, out), c)
 		kit.box(Vector3(0, 4.5, 0), Vector3(half * 2.0, 9.0, 2.6), stone)
 		for j in 18:
 			kit.box(Vector3(-half + 1.4 + j * 2.9, 9.4, 1.0), Vector3(1.4, 0.8, 0.6), dark)

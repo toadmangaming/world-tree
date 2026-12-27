@@ -474,10 +474,15 @@ func _town_shots() -> Array:
 	var cap: Dictionary = st.capital
 	var c := Vector3(cap["pos"].x, 0, cap["pos"].y)
 	shots.append(["town_capital_high", c, 2200.0])
+	var cap_plan := TownPlan.make(cap, _main.terrain.heights)
+	for i in cap_plan.ids.size():
+		if TownKit.kinds[cap_plan.ids[i]] == TownKit.CASTLE:  # Far enough off to be drawn plain.
+			shots.append(["castle_far", c + Vector3(cap_plan.spots[i].x, 0, cap_plan.spots[i].z), 520.0])
+			shots.append(["castle_near", c + Vector3(cap_plan.spots[i].x, 0, cap_plan.spots[i].z), 110.0])
 	shots.append(["town_capital_centre", c + Vector3(40, 0, 30), 260.0])
 	shots.append(["town_capital_street", c + Vector3(120, 0, 60), 70.0])
 	shots.append(["listen_capital", c + Vector3(120, 0, 60), 45.0])
-	var plan_seat: Dictionary = TownPlan.make(cap, _main.terrain.heights).seat
+	var plan_seat: Dictionary = cap_plan.seat
 	if not plan_seat.is_empty():
 		var sc: Vector2 = cap["pos"] + plan_seat["centre"]
 		shots.append(["seat_close", Vector3(sc.x, 0, sc.y), 150.0])

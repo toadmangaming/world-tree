@@ -184,7 +184,7 @@ static func build_town(s: Dictionary, heights: WorldHeight) -> Dictionary:
 		var spot := plan.spots[i]
 		var key := Vector2i(floori(spot.x / CELL), floori(spot.z / CELL))
 		if not cells.has(key):
-			cells[key] = [{}, [PackedFloat32Array(), PackedFloat32Array()], Vector3((key.x + 0.5) * CELL, spot.y, (key.y + 0.5) * CELL)]
+			cells[key] = [{}, _far_buffers(), Vector3((key.x + 0.5) * CELL, spot.y, (key.y + 0.5) * CELL)]
 		var cell: Array = cells[key]
 		# Scale in the building's own axes (stretching a wall section along itself), then turn it.
 		var turn := Basis(Vector3.UP, plan.yaws[i])
@@ -207,6 +207,14 @@ static func build_town(s: Dictionary, heights: WorldHeight) -> Dictionary:
 	var ground := _ground_arrays(plan, heights, bridge_kit)
 	return {"plan": plan, "cells": cells, "ground": ground,
 		"bridges": bridge_kit.st.commit_to_arrays() if bridge_kit._count > 0 else []}
+
+
+## An empty instance buffer for each far shape.
+static func _far_buffers() -> Array:
+	var out := []
+	for shape in TownKit.shapes.size():
+		out.append(PackedFloat32Array())
+	return out
 
 
 static func _append(buf: PackedFloat32Array, b: Basis, o: Vector3, c: Color) -> void:
@@ -497,7 +505,7 @@ func _refresh(t: Town, focus: Vector3) -> void:
 	t.drawn = true
 	t.detailed = want
 	var detail := {}  ## [variant id, casts shadows, plainer] -> instance buffer.
-	var far := [PackedFloat32Array(), PackedFloat32Array()]
+	var far := _far_buffers()
 	for key in t.cells:
 		var cell: Array = t.cells[key]
 		if want.has(key):
@@ -507,9 +515,9 @@ func _refresh(t: Town, focus: Vector3) -> void:
 					detail[k] = PackedFloat32Array()
 				detail[k].append_array(cell[0][id])
 		else:
-			for shape in 2:
+			for shape in TownKit.shapes.size():
 				far[shape].append_array(cell[1][shape])
-	for shape in 2:
+	for shape in TownKit.shapes.size():
 		_fill(t.far_mm[shape].multimesh, far[shape])
 	for id in t.detail_mm.keys():
 		if not detail.has(id):

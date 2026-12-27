@@ -280,7 +280,8 @@ func _input(event: InputEvent) -> void:
 		# Scrolling out past the farthest zoom pulls back to the globe.
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var rig: CameraRig = _main.rig
-			if rig.at_max_zoom() and not _main.skill_panel.visible:
+			var over := get_viewport().gui_get_hovered_control()  # A panel under the mouse scrolls instead.
+			if rig.at_max_zoom() and not _main.skill_panel.visible and over == null:
 				open()
 				get_viewport().set_input_as_handled()
 
@@ -776,7 +777,8 @@ void fragment() {
 	if (d1 < 170.0) {
 		float edge = d2 - d1;
 		float line = 1.0 - smoothstep(0.0, max(fwidth(d1) * 5.0, 3.0), edge);
-		c = mix(c, rc, is_land * (0.2 + 0.65 * line));
+		vec3 ground = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.8);  // Greyed, or green land muddies the colour.
+		c = mix(c, mix(ground, rc, 0.45 + 0.42 * line), is_land);
 	}
 	// Night side: darker and bluer, with a soft dusk line.
 	float day = smoothstep(-0.15, 0.15, dot(world_dir, sun_dir));

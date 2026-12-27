@@ -89,6 +89,7 @@ var _asked := {}
 var _found := {}
 var _men: Array[MeshInstance3D] = []
 var _men_realm := ""
+var _looks := []  ## Two soldiers, each [full, light] sets of walking poses.
 var _rng := RandomNumberGenerator.new()
 
 
@@ -656,17 +657,19 @@ func _process(_delta: float) -> void:
 	if _men_realm != march["realm"]:
 		_men_realm = march["realm"]
 		var r: Dictionary = realms[_men_realm]
-		var mesh := Houses._axeman_mesh(r["field"], r["charge"])
+		# The kingdom's own colour, as on the planet view and in the panel.
+		var color: Color = r["color"]
+		_looks = [PeopleModels.soldier("guard_m", color.darkened(0.12), color.lightened(0.6)),
+			PeopleModels.soldier("guard_m2", color.darkened(0.12), color.lightened(0.6))]
 		while _men.size() < MARCH_MEN:
 			var mi := MeshInstance3D.new()
-			mi.material_override = VillageBuilder.shared()
+			mi.material_override = VillagerView.shared_material()
 			add_child(mi)
 			_men.append(mi)
-		for mi in _men:
-			mi.mesh = mesh
 	var broken: bool = march["wreck"] >= 0.0
 	var ran: float = (_main.sim_time - float(march["wreck"])) * 3.4 if broken else 0.0
 	var s := float(march["at"]) if broken else Caravans.meters_at(march, _main.sim_time)
+	var light := int(_main.rig.distance > PeopleModels.FULL_DETAIL_RANGE)
 	for i in MARCH_MEN:
 		@warning_ignore("integer_division")
 		var back := float(i / 2) * 1.7
@@ -681,7 +684,11 @@ func _process(_delta: float) -> void:
 		var mi := _men[i]
 		mi.visible = s >= back and _main.perception.sees(pos)
 		if mi.visible:
-			mi.position = pos + Vector3(0, absf(sin(_main.sim_time * 7.0 + i * 0.3)) * 0.05, 0)
+			var gone := s + ran  # Marching nearly in step, a pair at a time.
+			var beat := i * 0.04
+			@warning_ignore("integer_division")
+			mi.mesh = _looks[(i / 3 + i) % 2][light][PeopleModels.step(gone, beat)]
+			mi.position = pos + Vector3(0, PeopleModels.bob(gone, beat), 0)
 			mi.rotation.y = atan2(dir.x, dir.y)
 
 

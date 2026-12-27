@@ -13,6 +13,10 @@ const NATURE := "res://assets/models/nature/"  ## tools/blender/nature.py
 const WAGON := "res://assets/models/wagon/"  ## tools/blender/wagon.py
 const FULL_DETAIL_RANGE := 40.0  ## Past this the light bodies are drawn.
 const GREY := 0.6  ## Matches Tint.BASE in tools/blender/kit.py.
+const STEPS := 8  ## Poses in one walking cycle (two steps).
+const STRIDE := 1.5  ## Meters a person covers in one cycle.
+const HIP := 0.82  ## Height the legs swing from.
+const KNEE := 0.42
 const TWO_MEN := ["farmer", "woodcutter", "merchant", "guard"]  ## Jobs with a second man's look.
 
 static var _base := {}  ## Model file -> mesh arrays with sRGB colours, loaded once.
@@ -102,6 +106,68 @@ static func mesh(name: String, skin: Color, hair: Color, cloth: Color, light: bo
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return out
+
+
+## A man-at-arms in his lord's or kingdom's colours, walking (see walk()): the guard's red tabard
+## takes `field` and its gold trim `charge`. The second set is the light model.
+static func soldier(name: String, field: Color, charge: Color) -> Array:
+	var out := []
+	for light: bool in [false, true]:
+		var base := mesh(name, Color(0.85, 0.66, 0.52), Color(0.28, 0.19, 0.12), Color(0.52, 0.50, 0.46), light)
+		var arrays := base.surface_get_arrays(0)
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		for i in colors.size():
+			var c := colors[i]
+			if c.r > 0.4 and c.g < c.r * 0.4 and c.b < c.r * 0.4:  # The red cloth...
+				var k := c.r / 0.62
+				colors[i] = Color(field.r * k, field.g * k, field.b * k)
+			elif c.r > 0.6 and c.g > c.r * 0.55 and c.b < c.r * 0.5:  # ...and its gold.
+				var k := c.r / 0.88
+				colors[i] = Color(charge.r * k, charge.g * k, charge.b * k)
+		arrays[Mesh.ARRAY_COLOR] = colors
+		var tinted := ArrayMesh.new()
+		tinted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.append(walk(tinted))
+	return out
+
+
+## `mesh` (a person facing +Z) in STEPS poses of walking, legs swinging and knees bending. Show
+## number step(distance walked), and the feet keep pace with the ground at any speed.
+static func walk(source: Mesh) -> Array[ArrayMesh]:
+	var out: Array[ArrayMesh] = []
+	for k in STEPS:
+		var arrays := source.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		for i in verts.size():
+			var v := verts[i]
+			if v.y >= HIP or absf(v.x) > 0.21:  # Hands and what they hold hang outside the legs.
+				continue
+			var a := TAU * k / STEPS + (0.0 if v.x > 0.0 else PI)
+			# Less for the hem in the middle and just under the hip, so nothing tears.
+			var give := smoothstep(0.0, 0.06, absf(v.x)) * smoothstep(0.0, 0.18, HIP - v.y)
+			var bend := smoothstep(KNEE + 0.06, KNEE - 0.06, v.y) * maxf(cos(a), 0.0) * 0.75 * give
+			var knee := Basis(Vector3.RIGHT, bend)
+			var hip := Basis(Vector3.RIGHT, -sin(a) * 0.42 * give)
+			v = Vector3(0, KNEE, 0) + knee * (v - Vector3(0, KNEE, 0))
+			verts[i] = Vector3(0, HIP, 0) + hip * (v - Vector3(0, HIP, 0))
+			normals[i] = hip * (knee * normals[i])
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.append(mesh)
+	return out
+
+
+## Which pose of walk() goes with having walked `meters`; `offset` (0 to 1) sets people out of step.
+static func step(meters: float, offset: float = 0.0) -> int:
+	return int(fposmod(meters / STRIDE + offset, 1.0) * STEPS) % STEPS
+
+
+## How far the hips dip at the widest point of a step, for `meters` walked.
+static func bob(meters: float, offset: float = 0.0) -> float:
+	return -0.035 * (1.0 - cos(TAU * 2.0 * (meters / STRIDE + offset))) * 0.5
 
 
 static func _load(path: String) -> Array:

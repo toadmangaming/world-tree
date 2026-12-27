@@ -77,6 +77,7 @@ var _asked: Array = []  ## The settlements the running task is finding seats for
 var _found: Array = []  ## Its answers: a seat settlement (or {}) for each.
 var _men: Array[MeshInstance3D] = []
 var _men_house := ""  ## Whose colours the men wear now.
+var _axemen := [[], []]  ## Their walking poses, full and light.
 var _rng := RandomNumberGenerator.new()
 
 
@@ -462,14 +463,14 @@ func _process(_delta: float) -> void:
 	if not spots.is_empty() and _men_house != cut["seat"]:
 		_men_house = cut["seat"]
 		var h: Dictionary = houses[_men_house]
-		var mesh := _axeman_mesh(h["field"], h["charge"])
+		for light: bool in [false, true]:  # Axemen in his colour, each a set of walking poses.
+			_axemen[int(light)] = PeopleModels.walk(PeopleModels.mesh("woodcutter_m", Color(0.85, 0.66, 0.52),
+				Color(0.28, 0.19, 0.12), h["field"], light))
 		while _men.size() < CUT_MEN:
 			var mi := MeshInstance3D.new()
-			mi.material_override = VillageBuilder.shared()
+			mi.material_override = VillagerView.shared_material()
 			add_child(mi)
 			_men.append(mi)
-		for mi in _men:
-			mi.mesh = mesh
 	var show_men: bool = not spots.is_empty() and not _main.root_view
 	for i in _men.size():
 		var mi := _men[i]
@@ -480,28 +481,12 @@ func _process(_delta: float) -> void:
 		var to := at - Vector2(spots[i].x, spots[i].z)
 		var working := to.length() < 3.0
 		var swing := sin(_main.sim_time * 5.0 + i) if working else 0.0
-		mi.position = spots[i] + Vector3(0, absf(sin(_main.sim_time * 7.0 + i)) * (0.0 if working else 0.05), 0)
+		var gone := 0.0 if working else Vector2(spots[i].x, spots[i].z).distance_to(cut["from"])
+		var beat := 0.0 if working else i * 0.37
+		var light := int(_main.rig.distance > PeopleModels.FULL_DETAIL_RANGE)
+		mi.mesh = _axemen[light][PeopleModels.step(gone, beat)]
+		mi.position = spots[i] + Vector3(0, PeopleModels.bob(gone, beat), 0)
 		mi.rotation = Vector3(0.18 * swing + (0.12 if working else 0.0), atan2(to.x, to.y), 0.0)
-
-
-## A man-at-arms in his lord's colours with a felling axe. Front faces +z.
-static func _axeman_mesh(field: Color, charge: Color) -> ArrayMesh:
-	var kit := MeshKit.new()
-	var leather := Color(0.42, 0.29, 0.17)
-	var steel := Color(0.62, 0.64, 0.67)
-	for x: float in [-0.12, 0.12]:
-		kit.box(Vector3(x, 0.4, 0), Vector3(0.14, 0.8, 0.16), Color(0.27, 0.25, 0.24))
-	kit.box(Vector3(0, 1.08, 0), Vector3(0.46, 0.62, 0.28), field)
-	kit.box(Vector3(0, 1.1, 0.145), Vector3(0.12, 0.5, 0.02), charge)
-	kit.box(Vector3(0, 0.79, 0), Vector3(0.48, 0.06, 0.3), leather)
-	kit.box(Vector3(0, 1.52, 0), Vector3(0.24, 0.26, 0.24), Color(0.80, 0.62, 0.48))
-	kit.box(Vector3(0, 1.67, 0), Vector3(0.3, 0.12, 0.3), steel)  # Kettle hat.
-	kit.box(Vector3(0, 1.62, 0), Vector3(0.46, 0.03, 0.46), steel)
-	for x: float in [-0.3, 0.3]:
-		kit.box(Vector3(x, 1.12, 0.08), Vector3(0.12, 0.5, 0.16), field)
-	kit.box(Vector3(0.3, 1.2, 0.26), Vector3(0.05, 1.3, 0.05), Color(0.50, 0.36, 0.22))
-	kit.box(Vector3(0.3, 1.78, 0.38), Vector3(0.05, 0.22, 0.24), steel)
-	return kit.commit()
 
 
 # --- Reading it -----------------------------------------------------------------------------------
