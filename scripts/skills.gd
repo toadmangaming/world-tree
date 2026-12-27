@@ -2,7 +2,8 @@ class_name Skills
 extends RefCounted
 ## The tree's skill tree. Points come from growing taller (1 per meter) and from offerings
 ## (1 per 4). Core branches: Roots, Canopy and Spirit. At Sapling (4 m) the tree may choose one
-## evolution, which opens that evolution's own skills. The choice is permanent for the playthrough.
+## evolution, which opens that evolution's own skills. At Elder Tree (30 m) it may choose a second,
+## and the two blend into something neither is alone (BLENDS). Both choices are permanent.
 ## "at" is each node's place on the skill map, in a 1600 x 900 design space.
 
 signal changed
@@ -11,6 +12,22 @@ const EVOLVE_STAGE := 2  ## Sapling.
 const STAGE_POINTS := 2  ## Bonus points for each new growth stage, so a slower climb still feels rewarding.
 const BRANCHES := ["Roots", "Canopy", "Spirit", "Evolution"]
 const EVOLUTIONS := ["evo_death", "evo_storm", "evo_sun", "evo_spore"]
+const BLEND_STAGE := 4  ## Elder Tree.
+## What two evolutions become together, in the order of EVOLUTIONS. The effects are in Evolution.
+const BLENDS := {
+	"evo_death+evo_storm": {"name": "Blight Storm", "text": "Every lightning strike rots the ground it hits and wakes one of the dead there.",
+		"line": "The clouds come in black, and something under the ground answers the thunder."},
+	"evo_death+evo_sun": {"name": "Pale Sun", "text": "Your dead carry light. They heal the sick and calm the people they pass, nobody fears your rot, and your leaves drink more at night.",
+		"line": "The dead get up smiling. Nobody runs."},
+	"evo_death+evo_spore": {"name": "Grave Garden", "text": "The fungus raises the dead by itself, one every 90 seconds, and they carry home twice as much.",
+		"line": "Pale caps push up through the graves, and the graves open."},
+	"evo_storm+evo_sun": {"name": "Sunstorm", "text": "Rain no longer dims your sunlight. Lightning that strikes you heals everyone you can see instead of frightening them.",
+		"line": "It rains with the sun out now, every time."},
+	"evo_storm+evo_spore": {"name": "Spore Rain", "text": "The rain carries your spores. While it falls, people you can see grow fond of you and the fungus spreads four times as fast, up to 6 m wider.",
+		"line": "The rain tastes sweet. People stand out in it with their mouths open."},
+	"evo_sun+evo_spore": {"name": "Golden Garden", "text": "Your fungus turns gold. Crops grow a third better on it instead of dying, and it drinks sunlight for you: up to 20% more energy.",
+		"line": "The fungus turns the color of wheat, and the wheat grows taller for it."},
+}
 const DEFS := {
 	# --- Roots ---------------------------------------------------------------------------------
 	"deep_roots": {"branch": "Roots", "name": "Deep Roots", "max": 3, "cost": 1, "needs": "", "at": Vector2(660, 700),
@@ -143,6 +160,7 @@ const DEFS := {
 }
 
 var levels := {}
+var first_path := ""  ## The evolution chosen first, once there are two.
 var points := 0
 var stage := 0  ## The tree's stage, kept here so evolutions can check it.
 var _height_awarded := 0  ## Whole meters of height already turned into points.
@@ -158,12 +176,55 @@ func has(id: String) -> bool:
 	return level(id) > 0
 
 
-## The chosen evolution ("evo_death", ...) or "".
+## The chosen evolution ("evo_death", ...) or "". With two, the first one chosen.
 func evolution() -> String:
+	if first_path != "" and has(first_path):
+		return first_path
 	for e in EVOLUTIONS:
 		if has(e):
 			return e
 	return ""
+
+
+## The evolution chosen second, or "".
+func second() -> String:
+	var first := evolution()
+	for e in EVOLUTIONS:
+		if e != first and has(e):
+			return e
+	return ""
+
+
+## The key in BLENDS for two evolutions.
+static func blend_of(a: String, b: String) -> String:
+	return a + "+" + b if EVOLUTIONS.find(a) < EVOLUTIONS.find(b) else b + "+" + a
+
+
+## The blend the tree has become (a key in BLENDS), or "".
+func blend() -> String:
+	return "" if second() == "" else blend_of(evolution(), second())
+
+
+## Whether `name` ("Pale Sun", ...) is what the tree has become.
+func is_blend(name: String) -> bool:
+	return first_path != "" and blend() != "" and BLENDS[blend()]["name"] == name
+
+
+## What the tree is now, for its looks: a blend, an evolution or "".
+func look() -> String:
+	return blend() if second() != "" else evolution()
+
+
+## What the tree is called now, or "".
+func title() -> String:
+	if second() != "":
+		return BLENDS[blend()]["name"]
+	return "" if evolution() == "" else DEFS[evolution()]["name"]
+
+
+## Whether a second evolution can be chosen.
+func second_open() -> bool:
+	return evolution() != "" and second() == "" and stage >= BLEND_STAGE
 
 
 ## Why a skill can't be bought right now, or "" if it can.
@@ -174,8 +235,11 @@ func blocker(id: String) -> String:
 	if id in EVOLUTIONS:
 		var chosen := evolution()
 		if chosen != "":
-			return "You became a %s. Only one evolution per life." % DEFS[chosen]["name"]
-		if stage < EVOLVE_STAGE:
+			if second() != "":
+				return "You have walked two paths. There is no third."
+			if stage < BLEND_STAGE:
+				return "You became a %s. An Elder Tree (30 m) can take a second path." % DEFS[chosen]["name"]
+		elif stage < EVOLVE_STAGE:
 			return "Grow into a Sapling (4 m) to evolve"
 	var needs: String = d["needs"]
 	if needs != "" and not has(needs):
@@ -189,6 +253,8 @@ func buy(id: String) -> bool:
 	if blocker(id) != "":
 		return false
 	points -= int(DEFS[id]["cost"])
+	if id in EVOLUTIONS:
+		first_path = id if evolution() == "" else evolution()
 	levels[id] = level(id) + 1
 	changed.emit()
 	return true
@@ -214,7 +280,7 @@ func award(height: float, offerings: int) -> int:
 
 
 func to_dict() -> Dictionary:
-	return {"levels": levels, "points": points, "height_awarded": _height_awarded,
+	return {"levels": levels, "first_path": first_path, "points": points, "height_awarded": _height_awarded,
 		"offerings_awarded": _offerings_awarded, "stage_awarded": _stage_awarded}
 
 
@@ -224,6 +290,7 @@ func from_dict(d: Dictionary) -> void:
 	for k in l:
 		if DEFS.has(k):
 			levels[k] = int(l[k])
+	first_path = String(d.get("first_path", ""))
 	points = int(d.get("points", 0))
 	_height_awarded = int(d.get("height_awarded", 0))
 	_offerings_awarded = int(d.get("offerings_awarded", 0))

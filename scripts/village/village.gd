@@ -425,6 +425,7 @@ func _check_discovery() -> void:
 
 
 func _grow_crops(delta: float) -> void:
+	var golden := _tree.skills.is_blend("Golden Garden")
 	var rotting := _tree.skills.has("evo_death") or _tree.skills.has("evo_spore")
 	for f in fields:
 		var taken := 0.0
@@ -433,7 +434,7 @@ func _grow_crops(delta: float) -> void:
 			var t := _soil.take_water(cell, CROP_WATER_RATE * delta)
 			want += CROP_WATER_RATE * delta
 			if rotting and _rot.at(_soil.cell_center(cell)) > 0.3:
-				t *= 0.1  # Rotting ground grows nothing.
+				t *= 1.33 if golden else 0.1  # Rotting ground grows nothing; golden fungus feeds the wheat.
 			taken += t
 		if days_of_food() < BARN_DAYS:
 			food += taken * FOOD_PER_WATER * _main.seasons.effect("crops")
@@ -485,7 +486,7 @@ func _drift_feelings(v: Villager, delta: float) -> void:
 		if v.heard and sk.has("evo_sun"):
 			var glow := 0.5 if sk.has("radiance") else 0.25
 			v.love = minf(v.love + delta / day * glow, 1.0)  # The golden glow.
-		if v.heard and sk.has("evo_death") and _rot.at(v.pos) > 0.5:
+		if v.heard and sk.has("evo_death") and not sk.is_blend("Pale Sun") and _rot.at(v.pos) > 0.5:
 			v.fear = minf(v.fear + delta / day * 0.5, 1.0)  # Walking on rot.
 	if v.sick:
 		v.health = maxf(v.health - delta / day * 0.15, 0.15)
@@ -1029,6 +1030,22 @@ func scare_near(pos: Vector3, radius: float, amount: float, memory: String = "")
 			if memory != "" and _rng.randf() < 0.15:
 				v.remember(memory, _time)
 			n += 1
+	return n
+
+
+## The kinder blends (Skills.BLENDS): everyone the tree can hear within `radius` grows fonder and less
+## afraid. `cure` mends the sick too, unless somebody has prayed for them (that's for the player).
+func soothe(pos: Vector3, radius: float, love: float, calm: float, cure: bool) -> int:
+	var n := 0
+	for v in villagers:
+		if not v.heard or WorldLayout.flat_distance(v.pos, pos) > radius:
+			continue
+		v.love = minf(v.love + love, maxf(v.love, 0.85))
+		v.fear = maxf(v.fear - calm, 0.0)
+		if cure and v.sick and not _main.petitions.prayed_for(v.id):
+			v.sick = false
+			v.health = 1.0
+		n += 1
 	return n
 
 

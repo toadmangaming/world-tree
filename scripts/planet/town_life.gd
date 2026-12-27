@@ -105,7 +105,7 @@ func sim_step(delta: float) -> void:
 		if meters > 0.0:
 			if sk.has("evo_sun"):
 				t["love"] = minf(t["love"] + per_day * 0.05, 1.0)  # The golden glow reaches them.
-			if sk.has("evo_death") or sk.has("dread_presence"):
+			if (sk.has("evo_death") and not sk.is_blend("Pale Sun")) or sk.has("dread_presence"):
 				t["fear"] = minf(t["fear"] + per_day * 0.05, 1.0)
 		# Fear sends people to church; love for the tree draws them away from it.
 		var faith_goal: float = t["faith_base"] + 0.3 * t["fear"] - 0.5 * maxf(t["love"] - 0.4, 0.0)

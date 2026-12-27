@@ -37,6 +37,7 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | K (or the Skill Tree button) | Skill tree: a map of 39 skills under fog of war. Drag to move it, wheel to zoom, Space to fit, click a skill to learn it. Points come from height (1 per meter) and offerings (1 per 4). The game pauses while it is open |
 | 9 | Let a woken spirit loose (dig one up first) |
 | 7 | Your evolution's power: raise the dead, lightning (at the mouse), sanctuary, or a spore cloud (at the mouse) |
+| 0 | Your second evolution's power, once an Elder Tree has one |
 | O (root view) | Sprout an offshoot at the root under the mouse (needs the Offshoot skill) |
 | 4 / 5 / 6 | Call the Rain / Whisper to the selected person / Bloom (each needs its skill) |
 | Ctrl+S / Ctrl+L | Save / load |
@@ -59,14 +60,8 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 
 ### Evolutions
 
-### Health
-
-The tree has health. Axes hurt it (Ironbark softens them) and so does long thirst. It heals slowly while it is
-watered and fed. Below 80% health it grows more slowly. At 0 it dies back: it loses up to 15% of its height (never dropping
-below its current stage) and a fifth of its roots, trimmed from the tips, then recovers at 35 health. Anyone at the trunk runs, and nothing can hurt it for 30 seconds. Lightning heals the
-Storm Oak and Sanctuary heals the Sun Tree.
-
-At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It's permanent for that game.
+At Sapling (4 m) you can choose one evolution in the crown of the skill tree, and an Elder Tree (30 m) can take a second. Both are permanent
+for that game.
 
 - **Death Tree:** black bark and ashen leaves. Your roots rot the land: grass greys, crops fail, people on the rot grow
   afraid, and you draw 50% more nutrients plus energy from the rot. Raise the Dead (7) brings up to 3 dead (8 with Legion), from the churchyard if
@@ -83,6 +78,22 @@ At Sapling (4 m) you can choose one evolution in the crown of the skill tree. It
   mushrooms sprout across it. Roots cost
   less and sense farther. Spore Cloud (7) at the mouse sends everyone inside walking to you with gifts. Fruiting Bodies
   sprouts mushrooms along your roots.
+
+A second path gives you its skills and its power (0), and the two together become something new with its own colors:
+
+- **Blight Storm** (Death and Storm): every lightning strike rots the ground it hits and wakes one of the dead there, up to 4.
+- **Pale Sun** (Death and Sun): your dead heal the sick and calm people, nobody fears your rot, and your leaves drink more at night.
+- **Grave Garden** (Death and Spore): the fungus raises the dead by itself, and they carry home twice as much.
+- **Sunstorm** (Storm and Sun): rain doesn't dim your sunlight, and lightning on the tree heals everyone you can see.
+- **Spore Rain** (Storm and Spore): rain spreads the fungus faster and further, and people grow fond of you while it falls.
+- **Golden Garden** (Sun and Spore): crops grow a third better on the fungus, and it gathers up to 20% more energy for you.
+
+### Health
+
+The tree has health. Axes hurt it (Ironbark softens them) and so does long thirst. It heals slowly while it is
+watered and fed. Below 80% health it grows more slowly. At 0 it dies back: it loses up to 15% of its height (never dropping
+below its current stage) and a fifth of its roots, trimmed from the tips, then recovers at 35 health. Anyone at the trunk runs, and nothing can hurt it for 30 seconds. Lightning heals the
+Storm Oak and Sanctuary heals the Sun Tree.
 
 ### Threats
 
@@ -172,7 +183,7 @@ you have grown.
 | Deep Jungle | Richer, wetter soil and seasons half as hard. Roots cost 40% more |
 
 Finished Ages leave memories (1, 2, 3 and 5), plus one for the first tree to finish two Ages in each land and one for each
-evolution tried. Memories pay for a new tree's traits and are never used up, so every tree can carry as many as they cover.
+evolution and each blend of two tried. Memories pay for a new tree's traits and are never used up, so every tree can carry as many as they cover.
 Hardships give more to spend. The numbers are in `scripts/legacy.gd`.
 
 Each tree has its own save (`save.json`, `save_2.json`, ...); `legacy.json` lists them. The game opens in the world of
@@ -285,6 +296,12 @@ godot --headless --path . --script res://tests/evolution_test.gd
 ```
 
 Chooses each evolution in turn, buys its skills and uses its power on the village.
+
+```
+godot --headless --path . --script res://tests/blend_test.gd
+```
+
+Takes a second evolution as an Elder Tree and checks what each of the six blends does, both powers, and saving.
 
 ```
 godot --headless --path . --script res://tests/village_test.gd

@@ -47,6 +47,7 @@ var gift_reach := 1.0
 var gift_light := 1.0
 var gift_growth := 1.0
 var gift_regen := 1.0
+var garden_light := 1.0  ## What a Golden Garden's fungus adds to the leaves (Evolution).
 var offshoot_count := 0  ## Set by the game; Grafting turns offshoots into extra light.
 
 
@@ -166,7 +167,7 @@ func effective_light(light: float) -> float:
 	light += (1.0 - light) * 0.15 * skills.level("evergreen")
 	if skills.has("evo_sun"):
 		# The Sun Tree drinks a little light even at night: moon, stars, its own glow.
-		light = maxf(light, 0.3 if skills.has("dawnlight") else 0.15)
+		light = maxf(light, (0.3 if skills.has("dawnlight") else 0.15) + (0.15 if skills.is_blend("Pale Sun") else 0.0))
 	return light
 
 
@@ -176,7 +177,7 @@ func step(delta: float, light: float) -> void:
 	water -= used
 	hydration = used / need if need > 0.0 else 1.0
 	light = effective_light(light)
-	var sun := (1.25 if skills.has("evo_sun") else 1.0) * gift_light
+	var sun := (1.25 if skills.has("evo_sun") else 1.0) * gift_light * garden_light
 	if skills.has("solar_crown"):
 		sun *= 1.2
 	sun *= 1.0 + 0.04 * skills.level("grafting") * offshoot_count

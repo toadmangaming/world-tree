@@ -64,7 +64,7 @@ static func forget_all() -> void:
 # --- Memories ------------------------------------------------------------------------------------
 
 ## Every tree's finished Ages, plus one for the first tree to finish two of them in each land, and
-## one for each evolution tried.
+## one for each evolution and each blend of two tried.
 static func memories() -> int:
 	var sum := 0
 	var firsts := {}
@@ -75,6 +75,8 @@ static func memories() -> int:
 			firsts[t["land"]] = true
 		if t["evolution"] != "":
 			firsts[t["evolution"]] = true
+		if t.get("blend", "") != "":
+			firsts[t["blend"]] = true
 	return sum + firsts.size()
 
 
@@ -140,6 +142,7 @@ static func note(main) -> void:
 	t["ages"] = maxi(t["ages"], main.ages.age)
 	if main.tree.skills.evolution() != "":
 		t["evolution"] = main.tree.skills.evolution()
+		t["blend"] = main.tree.skills.blend()
 	t["height"] = maxf(t["height"], main.tree.height)
 	t["days"] = maxf(t["days"], main.sim_time / main.DAY_LENGTH)
 	write()

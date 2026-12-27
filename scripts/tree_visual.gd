@@ -23,6 +23,12 @@ const LOOKS := {
 	"evo_storm": [Color(0.36, 0.38, 0.42), Color(0.34, 0.47, 0.6), Color(0.02, 0.06, 0.14)],
 	"evo_sun": [Color(0.72, 0.6, 0.42), Color(0.95, 0.72, 0.18), Color(0.6, 0.38, 0.04)],  # Glowing gold.
 	"evo_spore": [Color(0.82, 0.78, 0.74), Color(0.66, 0.45, 0.76), Color(0.1, 0.03, 0.14)],
+	"evo_death+evo_storm": [Color(0.10, 0.10, 0.14), Color(0.20, 0.28, 0.42), Color(0.04, 0.09, 0.26)],  # Thunderhead blue on black.
+	"evo_death+evo_sun": [Color(0.14, 0.12, 0.11), Color(0.93, 0.89, 0.70), Color(0.38, 0.34, 0.22)],  # Bone-white light.
+	"evo_death+evo_spore": [Color(0.12, 0.09, 0.11), Color(0.52, 0.18, 0.40), Color(0.14, 0.0, 0.10)],
+	"evo_storm+evo_sun": [Color(0.50, 0.46, 0.42), Color(0.98, 0.82, 0.38), Color(0.36, 0.36, 0.46)],
+	"evo_storm+evo_spore": [Color(0.55, 0.56, 0.64), Color(0.42, 0.48, 0.86), Color(0.08, 0.08, 0.26)],
+	"evo_sun+evo_spore": [Color(0.85, 0.75, 0.60), Color(0.98, 0.60, 0.36), Color(0.48, 0.20, 0.08)],  # Coral and gold.
 }
 
 

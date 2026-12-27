@@ -276,8 +276,8 @@ func _radius(id: String) -> float:
 
 ## True for evolution skills on a path the player can no longer take.
 func _closed(id: String) -> bool:
-	var chosen := skills.evolution()
-	return chosen != "" and Skills.DEFS[id]["branch"] == "Evolution" and _evo_root(id) != chosen
+	return skills.evolution() != "" and Skills.DEFS[id]["branch"] == "Evolution" and not skills.has(_evo_root(id)) \
+		and not skills.second_open()
 
 
 ## The wire from a skill back to what it grows from, as map points.
@@ -566,7 +566,9 @@ func _draw_hubs() -> void:
 	draw_circle(c, 6.0 * unit, col.lerp(Color.WHITE, 0.4))
 	var label := "EVOLVE  ·  CHOOSE ONE AT 4 M"
 	if chosen != "":
-		label = "EVOLVED  ·  %s" % String(Skills.DEFS[chosen]["name"]).to_upper()
+		label = "EVOLVED  ·  %s" % skills.title().to_upper()
+		if skills.second_open():
+			label = "ELDER  ·  CHOOSE A SECOND PATH"
 	_plate(c + Vector2(0, 52 * unit), label, 12, unit)
 	_glow_text(c + Vector2(0, 52 * unit), label, 12, col, true, _caps, unit)
 
@@ -833,10 +835,20 @@ func _draw_tooltip(id: String) -> void:
 		title = "Locked"
 		tag = "UNKNOWN"
 		if _closed(id):
-			body = "Another path. You chose a different evolution."
+			body = "Another path. You have walked two, and there is no third." if skills.second() != "" \
+				else "Another path. An Elder Tree (30 m) can take a second one, and the two blend."
 		else:
 			body = "Something grows here, hidden in the fog. Learn %s to see it." % Skills.DEFS[d["needs"]]["name"]
 		foot = "LOCKED"
+	elif id in Skills.EVOLUTIONS:
+		var blend := ""
+		if skills.has(id):
+			blend = skills.blend()
+		elif skills.second_open():
+			blend = Skills.blend_of(skills.evolution(), id)
+		if blend != "":
+			body += "\n\nWith the %s: %s. %s" % [Skills.DEFS[skills.second() if id == skills.evolution() else skills.evolution()]["name"],
+				String(Skills.BLENDS[blend]["name"]).to_upper(), Skills.BLENDS[blend]["text"]]
 	var body_fs := maxi(int(14 * s), 8)
 	var wrapped := _font.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, w - pad * 2, body_fs)
 	var foot_fs := maxi(int(10 * s), 8)

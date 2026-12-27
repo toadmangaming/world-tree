@@ -2,7 +2,7 @@ class_name Evolution
 extends Node3D
 ## What the tree becomes at Sapling, if the player chooses: the Death Tree (rot and the risen
 ## dead), the Storm Oak (rain and lightning), the Sun Tree (light and healing) or the Spore Mother
-## (a fungal web that enthralls). Holds each one's world effects, its power (key 7) and visuals.
+## (a fungal web that enthralls). An Elder Tree can be two of them, which blend (Skills.BLENDS). Holds each one's world effects, its power (key 7, and 0 for the second path) and visuals.
 
 const POWER_COOLDOWN := 20.0
 const RAISE_COST := 40.0
@@ -26,12 +26,20 @@ const MAX_MUSHROOMS := 500
 var rot: Perception  ## How rotten the land is, 0..1. Only grows for the Death Tree.
 var thralls: Array = []  ## [{pos, target, state, timer, view}]
 var cooldown := 0.0
+var cooldown_second := 0.0  ## For the second path's power.
+var scars: Array[Vector3] = []  ## Where a Blight Storm has struck: rot away from the roots.
 var strikes_absorbed := 0  ## Lightning strikes that fed the Storm Oak.
 var spore_age := 0.0  ## Seconds since becoming the Spore Mother; the fungus spreads with time.
 
 const FUNGUS_EAT_RATE := 0.0006  ## Nutrients a fungus cell eats per second.
 const FUNGUS_MAX_GAIN := 1.2  ## Most nutrients per second the fungus can feed you.
 const FUNGUS_DIGEST := 4.0  ## Energy the fungus gives for each nutrient it eats.
+const BLEND_DEAD := 4  ## More dead a Blight Storm or a Grave Garden can hold.
+const GRAVE_EVERY := 90.0  ## Grave Garden: seconds between the dead it raises.
+const MAX_SCARS := 60
+const SCAR_RADIUS := 5.0
+const GARDEN_CELLS := 1500.0  ## Golden Garden: fungus cells that give all of GARDEN_LIGHT.
+const GARDEN_LIGHT := 0.2
 const STRIKE_HEAL := 10.0  ## Health a strike on the Storm Oak restores.
 const STRIKE_REWARD := Vector3(15.0, 4.0, 4.0)  ## Energy, nutrients, water from a strike on the tree.
 
@@ -51,6 +59,8 @@ var _fungus_dirty := false
 var _fungus_timer := 0.0
 var _eat_timer := 0.0
 var _strike_timer := 4.0
+var _grave_timer := GRAVE_EVERY
+var _spore_rain_timer := 0.0
 
 
 func setup(main: Node, p_rot: Perception) -> void:
@@ -116,6 +126,8 @@ func rot_radius() -> float:
 ## How far the Spore Mother's fungus has crept out from each root. It keeps growing.
 func fungus_radius() -> float:
 	var most := 20.0 if _tree.skills.has("mycelium") else 14.0
+	if _tree.skills.is_blend("Spore Rain"):
+		most += 6.0
 	var speed := 0.05 if _tree.skills.has("hyphal_net") else 0.025
 	return minf(3.0 + spore_age * speed, most)
 
@@ -132,8 +144,18 @@ func refresh() -> void:
 	_fungus_radius = 0.0
 	_spread_rot()
 	rot.flush()
-	var look := chosen()
-	FogShading.set_blight_color(Color(0.62, 0.32, 0.78) if look == "evo_spore" else Color(0.52, 0.43, 0.43))
+	for s in scars:
+		rot.add_circle(s, SCAR_RADIUS)
+	var look := _tree.skills.look()
+	var blight := Color(0.62, 0.32, 0.78) if _tree.skills.has("evo_spore") else Color(0.52, 0.43, 0.43)
+	match _tree.skills.title():
+		"Grave Garden":
+			blight = Color(0.5, 0.24, 0.42)
+		"Golden Garden":
+			blight = Color(1.0, 0.78, 0.3)
+		"Pale Sun":
+			blight = Color(0.8, 0.77, 0.66)
+	FogShading.set_blight_color(blight)
 	_main.tree_visual.set_look(look)
 	for v in _main.offshoot_views():
 		v.set_look(look)
@@ -142,13 +164,15 @@ func refresh() -> void:
 
 func _spread_rot() -> void:
 	var roots: RootNetwork = _main.roots
-	if _tree.skills.has("evo_death"):
+	if _tree.skills.has("evo_death") and not _tree.skills.has("evo_spore"):
 		var r := rot_radius()
 		for i in range(_rotted_points, roots.points.size()):
 			rot.add_circle(roots.points[i], r)
 		_rotted_points = roots.points.size()
 	elif _tree.skills.has("evo_spore"):
 		var r := fungus_radius()
+		if _tree.skills.has("evo_death"):  # Rot and fungus are one thing now, as wide as the wider.
+			r = maxf(r, rot_radius())
 		if r >= _fungus_radius + 0.5:
 			# The fungus has crept farther: widen it around every root.
 			_fungus_radius = r
@@ -170,8 +194,10 @@ func _collect_fungus_cells() -> void:
 
 func sim_step(delta: float, taken_nutrients: float, raining: bool = false) -> void:
 	cooldown -= delta
+	cooldown_second -= delta
+	_blend_step(delta, raining)
 	if _tree.skills.has("evo_spore"):
-		spore_age += delta
+		spore_age += delta * (4.0 if raining and _tree.skills.is_blend("Spore Rain") else 1.0)
 		_fungus_timer -= delta
 		if _fungus_timer <= 0.0:
 			_fungus_timer = 4.0
@@ -212,6 +238,32 @@ func sim_step(delta: float, taken_nutrients: float, raining: bool = false) -> vo
 	_step_thralls(delta)
 
 
+## What two evolutions do together that neither does alone.
+func _blend_step(delta: float, raining: bool) -> void:
+	var sk := _tree.skills
+	_tree.garden_light = 1.0
+	match sk.title():
+		"Grave Garden":
+			_grave_timer -= delta
+			if _grave_timer <= 0.0:
+				_grave_timer = GRAVE_EVERY
+				if thralls.size() < dead_cap():
+					_add_thrall(_random_root_point())
+		"Spore Rain":
+			_spore_rain_timer -= delta
+			if raining and _spore_rain_timer <= 0.0:
+				_spore_rain_timer = 5.0
+				_main.village.soothe(Vector3.ZERO, INF, 0.015, 0.0, false)
+		"Golden Garden":
+			_tree.garden_light = 1.0 + GARDEN_LIGHT * minf(_fungus_cells.size() / GARDEN_CELLS, 1.0)
+
+
+## How many of the dead can serve at once.
+func dead_cap() -> int:
+	var cap := 8 if _tree.skills.has("legion") else (3 if _tree.skills.has("grave_call") else 0)
+	return cap + (BLEND_DEAD if _tree.skills.is_blend("Blight Storm") or _tree.skills.is_blend("Grave Garden") else 0)
+
+
 ## The fungus eats whatever lies under it and feeds the tree.
 func _fungus_eat(seconds: float) -> void:
 	var soil: Soil = _main.soil
@@ -247,7 +299,11 @@ func _natural_strike() -> void:
 ## Returns how many people saw it up close.
 func strike(at: Vector3) -> int:
 	var ball := _tree.skills.has("ball_lightning")
-	var n: int = _main.village.lightning(at, 20.0 if ball else 10.0)
+	var gain := _strike_gain(at)
+	var kind := gain > 0.0 and _tree.skills.is_blend("Sunstorm")
+	var n: int = 0 if kind else _main.village.lightning(at, 20.0 if ball else 10.0)
+	if kind:
+		_main.village.soothe(Vector3.ZERO, INF, 0.02, 0.05, true)
 	if _main.church != null:
 		_main.church.lightning(at, 20.0 if ball else 10.0)
 	if _main.town_life != null:
@@ -256,12 +312,13 @@ func strike(at: Vector3) -> int:
 		_main.petitions.lightning(at)
 	_enrich_soil(at, 3.0, 9.0 if ball else 3.0)
 	_flash_bolt(at)
-	var gain := 0.0
-	for o in _main.origins():
-		if WorldLayout.flat_distance(at, o[0]) < 6.0:
-			gain = 1.0
-	if gain == 0.0 and _main.roots.nearest_point(at, 3.0) >= 0:
-		gain = 0.35
+	if _tree.skills.is_blend("Blight Storm"):
+		scars.append(at)
+		if scars.size() > MAX_SCARS:
+			scars.pop_front()  # Fades the next time the rot is drawn again.
+		rot.add_circle(at, SCAR_RADIUS)
+		if thralls.size() < dead_cap():
+			_add_thrall(at)
 	if gain > 0.0:
 		if _tree.skills.has("eye_of_storm"):
 			gain *= 2.0
@@ -273,25 +330,37 @@ func strike(at: Vector3) -> int:
 	return n
 
 
+## How much of a strike at `at` the tree drinks: all of it on a trunk, some on a root.
+func _strike_gain(at: Vector3) -> float:
+	for o in _main.origins():
+		if WorldLayout.flat_distance(at, o[0]) < 6.0:
+			return 1.0
+	return 0.35 if _main.roots.nearest_point(at, 3.0) >= 0 else 0.0
+
+
 # --- Powers ------------------------------------------------------------------------------------
 
-## Uses the evolution's power at `target` (the ground under the mouse). Returns a message.
-func use_power(target) -> String:
-	var evo := chosen()
+## Uses the evolution's power (or the second one's) at `target`, the ground under the mouse. Returns a
+## message.
+func use_power(target, of_second := false) -> String:
+	var evo := _tree.skills.second() if of_second else chosen()
+	if of_second and evo == "":
+		return "An Elder Tree (30 m) can take a second path in the skill tree (K), and use its power with 0."
 	if evo == "":
 		return "Choose an evolution in the skill tree first (K). It opens at Sapling, 4 m."
 	var power: String = {"evo_death": "grave_call", "evo_storm": "lightning", "evo_sun": "sanctuary",
 		"evo_spore": "spore_cloud"}[evo]
 	if not _tree.skills.has(power):
 		return "Learn %s in the skill tree first (K)" % Skills.DEFS[power]["name"]
-	if cooldown > 0.0:
-		return "Your power is gathering... %d s" % ceili(cooldown)
+	var wait := cooldown_second if of_second else cooldown
+	if wait > 0.0:
+		return "Your power is gathering... %d s" % ceili(wait)
 	var village: Village = _main.village
 	var perception: Perception = _main.perception
 	var msg := ""
 	match power:
 		"grave_call":
-			var cap := 8 if _tree.skills.has("legion") else 3
+			var cap := dead_cap()
 			if thralls.size() >= cap:
 				return "You already command %d dead. That is all you can hold." % cap
 			if _tree.energy < RAISE_COST:
@@ -308,7 +377,8 @@ func use_power(target) -> String:
 				_add_thrall(p)
 			if at_church:
 				village.broadcast("dead_walk", village.church_pos, 40.0, "")
-				village.scare_near(village.church_pos, 25.0, 0.4)
+				if not _tree.skills.is_blend("Pale Sun"):
+					village.scare_near(village.church_pos, 25.0, 0.4)
 				msg = "The churchyard earth splits. %d dead climb out to serve you." % n
 			else:
 				msg = "The rotten ground heaves. %d dead claw their way up along your roots." % n
@@ -352,7 +422,10 @@ func use_power(target) -> String:
 	var cd := POWER_COOLDOWN * (1.0 - 0.25 * _tree.skills.level("patience"))
 	if power == "lightning" and _tree.skills.has("static_roots"):
 		cd *= 0.5
-	cooldown = cd
+	if of_second:
+		cooldown_second = cd
+	else:
+		cooldown = cd
 	return msg
 
 
@@ -430,6 +503,8 @@ func _step_thralls(delta: float) -> void:
 		match t["state"]:
 			"carry":
 				var haul := 2.0 if _tree.skills.has("bone_harvest") else 1.0
+				if _tree.skills.is_blend("Grave Garden"):
+					haul *= 2.0
 				_tree.nutrients = minf(_tree.nutrients + THRALL_CARRY.x * haul, _tree.nutrient_cap())
 				_tree.energy = minf(_tree.energy + THRALL_CARRY.y, _tree.energy_cap())
 				t["state"] = "wander"
@@ -446,7 +521,10 @@ func _step_thralls(delta: float) -> void:
 	if _fear_tick <= 0.0:
 		_fear_tick = 1.0
 		for t in thralls:
-			village.scare_near(t["pos"], 7.0, 0.03, "dead_walk")
+			if _tree.skills.is_blend("Pale Sun"):
+				village.soothe(t["pos"], 9.0, 0.006, 0.02, true)
+			else:
+				village.scare_near(t["pos"], 7.0, 0.03, "dead_walk")
 			if zealots:
 				church.frighten_at(t["pos"], 7.0, 0.02)  # Even zealots blanch at the walking dead.
 
@@ -596,6 +674,7 @@ func _build_mushroom_mesh() -> Mesh:
 
 func to_dict() -> Dictionary:
 	return {"thralls": thralls.map(func(t): return [t["pos"].x, t["pos"].z]), "cooldown": cooldown,
+		"cooldown_second": cooldown_second, "scars": scars.map(func(s): return [s.x, s.z]),
 		"spore_age": spore_age}
 
 
@@ -606,4 +685,8 @@ func from_dict(d: Dictionary) -> void:
 	for p in d.get("thralls", []):
 		_add_thrall(Vector3(float(p[0]), 0, float(p[1])))
 	cooldown = float(d.get("cooldown", 0.0))
+	cooldown_second = float(d.get("cooldown_second", 0.0))
+	scars.clear()
+	for s in d.get("scars", []):
+		scars.append(Vector3(float(s[0]), 0, float(s[1])))
 	spore_age = float(d.get("spore_age", 0.0))
