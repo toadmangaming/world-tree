@@ -71,7 +71,7 @@ static func describe(houses: Houses, life: TownLife, today: float) -> PackedStri
 		out.append("%s  %s" % [bar(h["standing"]), "has fled the seat" if taken else Houses.feeling(h)])
 		var names := PackedStringArray()
 		for id in houses.lands(seat):
-			names.append(life.towns[id]["s"]["name"])
+			names.append(life.place(id)["s"]["name"])
 		if not names.is_empty():
 			out.append("[color=#b8d8c0]Your roots are in %s.[/color]" % ", ".join(names))
 		var deeds: Array = h["deeds"]

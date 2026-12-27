@@ -113,7 +113,47 @@ func _process(_delta: float) -> bool:
 	_check(trade.out.is_empty(), "no one trades with a taken town")
 	life.towns[id]["rule"] = ""
 
-	# 7. Saving and drawing.
+	# 7. Thornwick trades too, along the valley road past the tree, and answers to a lord.
+	_main.village.discovered = true
+	trade.out.clear()
+	trade.next = {id: 1e9, other: 1e9}
+	for k in 3:  # One place's roads at a time.
+		trade._learn_roads()
+		trade.finish()
+	_main.houses._ask()
+	_main.houses.finish()
+	_check(not _main.houses.holder(Roads.THORNWICK).is_empty(), "Thornwick is held by %s" % Houses.title(_main.houses.holder(Roads.THORNWICK)))
+	_main.houses.deed(Roads.THORNWICK, "prayer")
+	_check(_main.houses.holder(Roads.THORNWICK)["deeds"].size() == 1, "who hears when you answer a prayer there")
+	var home_links: Array = trade._links.get(Roads.THORNWICK, [])
+	_check(home_links.size() > 0, "its road leads somewhere")
+	trade.trips[Roads.THORNWICK] = 0
+	trade._send(Roads.THORNWICK)
+	var h: Dictionary = trade.out[0]
+	_check(h["good"] == 1 and trade.wagon_at(h, 0)[0].distance_to(Vector2(120, -95)) < 1.0, "wool goes out from its green")
+	var closest := INF
+	var jump := 0.0
+	var path: PackedVector2Array = h["path"]
+	for i in path.size():
+		closest = minf(closest, path[i].length())
+		if i > 0:
+			jump = maxf(jump, path[i].distance_to(path[i - 1]))
+	_check(closest < 26.0 and jump < 310.0, "past the tree (%.0f m), with no gap in the road (%.0f m)" % [closest, jump])
+	var pass_s := 0.0
+	for i in range(1, 7):
+		pass_s += WorldLayout.flat_distance(WorldLayout.ROAD[i], WorldLayout.ROAD[i + 1])
+	_check(Caravans.near_ends(h["from"], h["to"], 1e5).x > pass_s, "walking the whole valley")
+	life.towns.erase(h["to"]["id"])
+	trade._send(Roads.THORNWICK)
+	var back: Dictionary = trade.out[1]
+	_check(back["to"]["id"] == Roads.THORNWICK and back["path"][back["path"].size() - 1].distance_to(Vector2(120, -95)) < 1.0, "and a neighbour's wagons come in")
+	var stores: float = _main.village.food
+	trade._arrive(back)
+	_check(_main.village.food > stores and _heard("on Thornwick's green"), "with something to eat")
+	_main.village.discovered = false
+	trade.out.clear()
+
+	# 8. Saving and drawing.
 	trade._hear("somewhere", 0.9, 0.0)
 	trade.from_dict(JSON.parse_string(JSON.stringify(trade.to_dict())))
 	_check(trade.fame["somewhere"]["love"] > 0.4 and trade.told and trade.next.has(id), "a save keeps who has heard what")

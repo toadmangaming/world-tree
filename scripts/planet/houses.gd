@@ -57,10 +57,13 @@ const DEEDS := {
 	"writhe": [[-0.05, -0.08, -0.03, -0.12, -0.08], "The ground heaved under %s."],
 	"lightning": [[-0.10, -0.12, -0.05, -0.15, -0.12], "Your lightning fell on %s."],
 	"robbed": [[-0.14, -0.08, -0.12, -0.10, -0.14], "You tipped over wagons on the road to %s."],
+	"prayer": [[0.08, -0.03, 0.05, 0.08, 0.03], "You answered a prayer in %s."],
 	"sworn": [[-0.12, -0.35, -0.08, -0.10, -0.30], "%s swore itself to you behind their back."],
 	"taken": [[-0.45, -0.50, -0.30, -0.60, -0.55], "You took %s by fear."],
 	"cathedral": [[-0.05, -0.50, 0.40, -0.10, -0.40], "You brought down the cathedral of %s."],
 }
+
+const HOME_CUT_HEIGHT := 12.0  ## Meters: a young tree's roots in Thornwick aren't worth a lord's axemen.
 
 var houses := {}  ## Seat id -> record (see _new_house).
 var of := {}  ## Settlement id (towns the roots reached) -> seat id, or "" if it has no lord.
@@ -161,7 +164,7 @@ static func title(h: Dictionary) -> String:
 func lands(seat: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	for id in of:
-		if of[id] == seat and _main.town_life.towns.has(id):
+		if of[id] == seat and not _main.town_life.place(id).is_empty():
 			out.append(id)
 	return out
 
@@ -188,9 +191,9 @@ func _ask() -> void:
 			return
 		finish()
 	_asked = []
-	for id in _main.town_life.towns:
+	for id: String in _main.town_life.places():
 		if not of.has(id):
-			_asked.append(_main.town_life.towns[id]["s"])
+			_asked.append(_main.town_life.place(id)["s"])
 	if not _asked.is_empty():
 		_task = WorkerThreadPool.add_task(_look.bind(_asked), false, "noble houses")
 
@@ -218,7 +221,7 @@ func finish() -> void:
 		h["next_gift"] = _main.sim_time
 		h["next_cut"] = _main.sim_time
 		houses[seat["id"]] = h
-		message.emit("Your roots are on the land of %s, who wants %s. H shows the lords you know." % [title(h), WANTS[h["want"]]])
+		message.emit("You are on the land of %s, who wants %s. H shows the lords you know." % [title(h), WANTS[h["want"]]])
 
 
 func _step_house(seat: String, h: Dictionary, per_day: float) -> void:
@@ -264,7 +267,7 @@ func _leaning(h: Dictionary, own: PackedStringArray) -> float:
 	var fear := 0.0
 	var food := 0.0
 	for id in own:
-		var t: Dictionary = _main.town_life.towns[id]
+		var t: Dictionary = _main.town_life.place(id)
 		love += float(t["love"])
 		fear += float(t["fear"])
 		food += float(t["food"])
@@ -312,7 +315,7 @@ func deed(id: String, kind: String) -> void:
 		return
 	if kind == "sworn" and h["fealty"]:
 		return  # It was the lord's own word.
-	var name: String = _main.town_life.towns[id]["s"]["name"]
+	var name: String = _main.town_life.place(id)["s"]["name"]
 	var rest: float = DEED_REST * _main.DAY_LENGTH
 	for d in h["deeds"]:
 		if d[1] == kind and d[2] == name and _main.sim_time - float(d[0]) < rest:
@@ -363,8 +366,9 @@ func _send_axes(seat: String, h: Dictionary, own: PackedStringArray) -> void:
 	var where := ""
 	var at := Vector2.ZERO
 	for id in own:
-		var t: Dictionary = _main.town_life.towns[id]
-		for c in t["cells"]:
+		if id == Roads.THORNWICK and _main.tree.height < HOME_CUT_HEIGHT:
+			continue
+		for c: int in _main.town_life.cells_in(id):
 			var l: float = _main.roots.cell_lengths.get(c, 0.0) * _rng.randf_range(0.5, 1.0)
 			if l > best:
 				var p: Vector3 = _main.soil.cell_center(c)
@@ -374,7 +378,7 @@ func _send_axes(seat: String, h: Dictionary, own: PackedStringArray) -> void:
 					at = Vector2(p.x, p.z)
 	if where == "":
 		return
-	var town: Dictionary = _main.town_life.towns[where]["s"]
+	var town: Dictionary = _main.town_life.place(where)["s"]
 	var from: Vector2 = town["pos"]
 	if from.distance_to(at) < 30.0:
 		from = at + Vector2(80.0, 0.0)
@@ -393,7 +397,8 @@ func _guarded(at: Vector2) -> bool:
 
 
 func _step_cut() -> void:
-	var name: String = _main.town_life.towns[cut["town"]]["s"]["name"] if _main.town_life.towns.has(cut["town"]) else ""
+	var town: Dictionary = _main.town_life.place(cut["town"])
+	var name: String = town["s"]["name"] if not town.is_empty() else ""
 	var h: Dictionary = houses.get(cut["seat"], {})
 	if name == "" or h.is_empty() or h["stance"] != "foe":
 		cut = {}

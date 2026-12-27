@@ -263,7 +263,18 @@ func _trade_shots() -> Array:
 	var p: Vector2 = Crowds._at(c["path"], c["cum"], walked - 6.0)[0]
 	var at := Vector3(p.x, 0, p.y)
 	_main.perception.add_circle(at, 200.0)
-	return [["trade_road", at, 26.0, noon], ["trade_wreck", at, 22.0, noon]]
+	# And Thornwick's own, passing the tree.
+	_main.village.discovered = true
+	trade._asked = _main.terrain.heights.roads.thornwick
+	trade._look(trade._asked)
+	trade._links[Roads.THORNWICK] = trade._found
+	trade._send(Roads.THORNWICK)
+	var home: Dictionary = trade.out[1]
+	home["start"] = noon - 128.0 / Caravans.WALK
+	var hp: Vector2 = Crowds._at(home["path"], home["cum"], 122.0)[0]
+	_main.perception.add_circle(Vector3(hp.x, 0, hp.y), 60.0)
+	return [["trade_road", at, 26.0, noon], ["trade_home", Vector3(hp.x, 0, hp.y), 34.0, noon],
+		["trade_wreck", at, 22.0, noon]]
 
 
 ## The arms over a house's seat, and a hostile lord's axemen at the roots with the lords panel open.
