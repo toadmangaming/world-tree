@@ -79,13 +79,14 @@ static func build() -> void:
 		_add_mesh(MERCHANT, merchant_house(rng, i), SHAPE_HOUSE, Color.WHITE)
 	twin.state = rng.state
 	_add(ALEHOUSE, VillageBuilder.alehouse(rng), SHAPE_HOUSE, VillageBuilder.THATCH[0],
-		VillageBuilder.alehouse(twin, true))
+		VillageBuilder.plain_alehouse(twin))
 	twin.state = rng.state
 	_add(SMITHY, VillageBuilder.smithy(rng), SHAPE_HOUSE, VillageBuilder.THATCH[2], VillageBuilder.plain_smithy(twin))
 	_add(CHURCH, VillageBuilder.church(), SHAPE_HOUSE, VillageBuilder.SLATE, VillageBuilder.plain_church())
-	_add(MANOR, VillageBuilder.manor(), SHAPE_HOUSE, VillageBuilder.SLATE)
+	_add(MANOR, VillageBuilder.manor(), SHAPE_HOUSE, VillageBuilder.SLATE, VillageBuilder.plain_manor())
 	for i in 2:
-		_add(BARN, VillageBuilder.barn(rng), SHAPE_HOUSE, VillageBuilder.THATCH[1])
+		twin.state = rng.state
+		_add(BARN, VillageBuilder.barn(rng), SHAPE_HOUSE, VillageBuilder.THATCH[1], VillageBuilder.plain_barn(twin))
 	_add(WELL, VillageBuilder.well(), SHAPE_TOWER, VillageBuilder.STONE, VillageBuilder.plain_well())
 	_add_mesh(CATHEDRAL, cathedral(), SHAPE_HOUSE, SLATE)
 	_add_mesh(CASTLE, castle(), SHAPE_TOWER, WALL_STONE)
