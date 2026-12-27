@@ -29,6 +29,7 @@ them. They remember. Grow taller and win offerings to earn skill points for the 
 | G | Pause or resume auto-growth |
 | Left-click a person (surface view) | Listen in: see who they are, how they feel about you, and what they've said |
 | C | Read the cards of finished Ages again |
+| N | Plant a ripe seed, or go back to an older tree |
 | F / Esc | Follow the selected person / deselect |
 | 1 | Bear fruit: feeds the village, people love you more (needs 2 m height) |
 | 2 | Heal the selected person: a cured sick person and their family will adore you |
@@ -157,6 +158,26 @@ loves and fears you most, a few words from somebody who was there, and one lasti
 
 C reads the finished cards again.
 
+### Seeds
+
+When the Age of the Valley ends, or a Sapling is broken and grows back, the tree drops a seed. N opens the panel where you
+plant it: a new tree, on a new planet, in a land you choose. The old tree is saved first, and N takes you back to any tree
+you have grown.
+
+| Land | What is different |
+| --- | --- |
+| Woodland | The land the first tree has |
+| Dry South (savanna) | 5% more sun. Soil holds 40% less water, refills at half speed and has 20% fewer nutrients |
+| Cold North (boreal forest) | Roots cost 30% more, 25% fewer nutrients, water refills 20% slower |
+| Deep Jungle | Richer, wetter soil and seasons half as hard. Roots cost 40% more |
+
+Finished Ages leave memories (1, 2, 3 and 5), plus one for the first tree to finish two Ages in each land and one for each
+evolution tried. Memories pay for a new tree's traits and are never used up, so every tree can carry as many as they cover.
+Hardships give more to spend. The numbers are in `scripts/legacy.gd`.
+
+Each tree has its own save (`save.json`, `save_2.json`, ...); `legacy.json` lists them. The game opens in the world of
+the last tree you were, and Ctrl+L loads its save.
+
 ### Seasons
 
 A year is four seasons of four days, starting in spring. The top left shows the date.
@@ -241,6 +262,7 @@ Digs up every kind of find, finishes goals, and saves and loads both.
 ```
 godot --headless --path . --script res://tests/seasons_test.gd
 godot --headless --path . --script res://tests/ages_test.gd
+godot --headless --path . --script res://tests/legacy_test.gd
 ```
 
 Runs through a year, a feast, grass fires, falling stars, and saves and loads a fire.
@@ -314,6 +336,7 @@ with one group (decor, forest, towns, village, terrain, tree, shadows) left out,
 | `scripts/tree_mesh_builder.gd`, `tree_visual.gd` | Procedural tree mesh that grows smoothly |
 | `scripts/terrain.gd`, `root_view.gdshader` | Valley heightmap and the root-view soil shader |
 | `scripts/decor.gd` | Grass, rocks and forest trees via MultiMesh |
+| `scripts/legacy.gd`, `seed_panel.gd` | Every tree grown so far, seeds, lands, traits and hardships, and the panel for them |
 | `scripts/ages.gd`, `age_card.gd` | The five Ages, their gifts and the recap card |
 | `scripts/seasons.gd`, `starfall.gd` | The year, grass fires and the harvest feast, and falling stars |
 | `scripts/petitions.gd` | What people pray to the tree for, and what answering or ignoring them does |

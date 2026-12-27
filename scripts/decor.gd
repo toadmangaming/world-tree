@@ -15,6 +15,15 @@ const SQUARES := {"Grass": [32.0, 180.0], "Rocks": [64.0, 350.0], "Pines": [96.0
 	"Oaks": [96.0, 0.0]}
 
 
+## Grass colours for each land a seed can start in: from, to.
+const GRASS := {
+	Biomes.TEMPERATE: [Color(0.30, 0.46, 0.18), Color(0.55, 0.58, 0.25)],
+	Biomes.SAVANNA: [Color(0.62, 0.52, 0.24), Color(0.78, 0.68, 0.36)],
+	Biomes.BOREAL: [Color(0.27, 0.38, 0.24), Color(0.46, 0.48, 0.32)],
+	Biomes.JUNGLE: [Color(0.16, 0.42, 0.13), Color(0.34, 0.56, 0.18)],
+}
+
+
 func build(height_at: Callable, world_seed: int, water_level: float) -> void:
 	_rng.seed = world_seed + 3
 	_add_grass(height_at, water_level)
@@ -113,6 +122,7 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 	blade.rings = 1
 	blade.material = _material(Color.WHITE, 1.0)
 	var count := 24000
+	var blades: Array = GRASS.get(WorldHeight.home_biome, GRASS[Biomes.TEMPERATE])
 	_village_clearance = 12.0
 	var mm := _make_multimesh(blade, count)
 	for i in count:
@@ -123,7 +133,7 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.6), s))
 		basis = basis.rotated(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0, 0.35))
 		_put(mm, i, Transform3D(basis, p + Vector3(0, blade.height * 0.5 * s, 0)))
-		_tint(mm, i, Color(0.30, 0.46, 0.18).lerp(Color(0.55, 0.58, 0.25), _rng.randf()))
+		_tint(mm, i, blades[0].lerp(blades[1], _rng.randf()))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "Grass"
 	inst.multimesh = mm
@@ -153,7 +163,18 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 	# Three kinds of tree, each one MultiMesh (one draw call) of a flat-shaded, vertex-coloured mesh.
 	# Instance colours tint each tree a little so no two look quite the same.
 	var kinds := [["Pines", pine_mesh(false), 0.45], ["Firs", pine_mesh(true), 0.2], ["Oaks", oak_mesh(), 0.35]]
-	var count := 1100
+	# Other lands grow what their wild forest does.
+	var land: Array = ForestStreamer.GROWTH.get(WorldHeight.home_biome, [])
+	var shape := Vector3.ONE
+	var land_tint := Color.WHITE
+	if not land.is_empty():
+		var w: Array = land[1]
+		var sum := float(w[0] + w[1] + w[2])
+		for k in 3:
+			kinds[k][2] = w[k] / sum
+		shape = land[2]
+		land_tint = land[3]
+	var count := int(1100 * minf(land[0] * 1.5, 1.3)) if not land.is_empty() else 1100
 	_village_clearance = WorldLayout.VILLAGE_RADIUS + 18.0
 	var placed := [[], [], []]
 	for i in count:
@@ -161,8 +182,8 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 		var roll := _rng.randf()
 		var k := 0 if roll < kinds[0][2] else (1 if roll < kinds[0][2] + kinds[1][2] else 2)
 		var s := _rng.randf_range(0.9, 2.2)
-		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.1), s))
-		var tint := Color(0.9, 0.94, 0.88).lerp(Color(1.0, 1.0, 0.92), _rng.randf())
+		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.1), s) * shape)
+		var tint := Color(0.9, 0.94, 0.88).lerp(Color(1.0, 1.0, 0.92), _rng.randf()) * land_tint
 		placed[k].append([Transform3D(basis, p - Vector3(0, 0.1, 0)), tint])
 	for k in kinds.size():
 		var mm := _make_multimesh(kinds[k][1], placed[k].size())

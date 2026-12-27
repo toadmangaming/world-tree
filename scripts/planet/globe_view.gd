@@ -269,7 +269,7 @@ func _input(event: InputEvent) -> void:
 	if _main == null:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_M and not _main.skill_panel.visible and not _main.age_card.visible:
+		if event.keycode == KEY_M and not _main.skill_panel.visible and not _main.age_card.visible and not _main.seed_panel.visible:
 			toggle()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE and is_open:
@@ -536,15 +536,15 @@ static func _cube_to_sphere(p: Vector3) -> Vector3:
 		p.z * sqrt(1.0 - x2 * 0.5 - y2 * 0.5 + x2 * y2 / 3.0)).normalized()
 
 
-## The planet's north axis (the spawn sits at SPAWN_LATITUDE north, straight up).
+## The planet's north axis (the spawn sits at spawn_latitude north, straight up).
 static func _north() -> Vector3:
-	var tilt := deg_to_rad(WorldHeight.SPAWN_LATITUDE)
+	var tilt := deg_to_rad(WorldHeight.spawn_latitude)
 	return Vector3(0.0, sin(tilt), -cos(tilt))
 
 
 ## Where the sun is overhead at noon: the equator on the spawn's meridian.
 static func _noon_dir() -> Vector3:
-	var tilt := deg_to_rad(WorldHeight.SPAWN_LATITUDE)
+	var tilt := deg_to_rad(WorldHeight.spawn_latitude)
 	return Vector3(0.0, cos(tilt), sin(tilt))
 
 

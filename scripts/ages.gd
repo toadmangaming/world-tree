@@ -59,9 +59,10 @@ func setup(main, world_seed: int) -> void:
 	_rng.seed = world_seed + 2525
 	_last_length = main.roots.total_length
 	_from = totals()
+	_apply()
 
 
-## The multiplier the chosen gifts put on one of the game's numbers (1 when none touch it).
+## The multiplier the chosen gifts (and the seed's traits and hardships) put on one of the game's numbers (1 when none touch it).
 func mult(what: String) -> float:
 	return _mults.get(what, 1.0)
 
@@ -149,8 +150,10 @@ func choose(gift: String) -> bool:
 
 func _apply() -> void:
 	_mults = {}
+	var all := Legacy.effects()
 	for g in gifts:
-		var does: Dictionary = GIFTS[g]["does"]
+		all.append(GIFTS[g]["does"])
+	for does: Dictionary in all:
 		for k: String in does:
 			_mults[k] = mult(k) * float(does[k])
 	var tree: TreeState = _main.tree

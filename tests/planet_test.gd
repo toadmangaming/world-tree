@@ -3,7 +3,7 @@ extends SceneTree
 ## is dry land with no water close by, and the hand-tuned valley keeps its exact heights.
 ## Run: godot --headless --path . --script res://tests/planet_test.gd
 
-const SEED := 1337  # The game's world seed (main.gd WORLD_SEED).
+const SEED := 1337  # The game's world seed (Legacy.FIRST_SEED).
 
 
 func _initialize() -> void:

@@ -13,34 +13,39 @@ const DIM := Color(0.62, 0.65, 0.58)
 var choosing := false
 var _cards: Array = []
 var _page := 0
-var _panel := PanelContainer.new()
 var _box := VBoxContainer.new()
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	frame(self, _box, 720)
+	visible = false
+
+
+## A dark screen with a framed column in the middle, for cards that stop the game.
+static func frame(on: Control, box: VBoxContainer, width: float) -> void:
+	on.mouse_filter = Control.MOUSE_FILTER_STOP
 	var shade := ColorRect.new()
 	shade.color = Color(0.02, 0.03, 0.02, 0.6)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
+	on.add_child(shade)
 	var middle := CenterContainer.new()
 	middle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(middle)
+	on.add_child(middle)
+	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.085, 0.06, 0.97)
 	style.border_color = Color(GOLD, 0.55)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(10)
 	style.set_content_margin_all(26)
-	_panel.add_theme_stylebox_override("panel", style)
-	middle.add_child(_panel)
-	_box.add_theme_constant_override("separation", 10)
-	_box.custom_minimum_size.x = 720
-	_panel.add_child(_box)
-	visible = false
+	panel.add_theme_stylebox_override("panel", style)
+	middle.add_child(panel)
+	box.add_theme_constant_override("separation", 10)
+	box.custom_minimum_size.x = width
+	panel.add_child(box)
 
 
 ## Opens on the last of `cards`. With `pick`, it asks for that Age's gift and can't be closed first.
@@ -144,13 +149,17 @@ func _build() -> void:
 
 
 func _label(text: String, size: int, color: Color) -> void:
+	_box.add_child(text_label(text, size, color, 720))
+
+
+static func text_label(text: String, size: int, color: Color, width: float) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 720
-	_box.add_child(l)
+	l.custom_minimum_size.x = width
+	return l
 
 
 func _cell(grid: GridContainer, text: String, color: Color, width: float) -> void:
@@ -163,21 +172,28 @@ func _cell(grid: GridContainer, text: String, color: Color, width: float) -> voi
 
 
 func _gift_button(i: int, gift: Dictionary) -> Button:
+	var b := gift_button("%d   %s\n%s" % [i + 1, gift["name"], gift["text"]], Vector2(232, 92))
+	b.pressed.connect(pick.bind(i))
+	return b
+
+
+## A choice on a card. `on`: already chosen.
+static func gift_button(text: String, size_min: Vector2, on := false) -> Button:
 	var b := Button.new()
-	b.text = "%d   %s\n%s" % [i + 1, gift["name"], gift["text"]]
+	b.text = text
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	b.custom_minimum_size = Vector2(232, 92)
+	b.custom_minimum_size = size_min
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 15)
-	for state: String in ["normal", "hover", "pressed"]:
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
 		var s := StyleBoxFlat.new()
-		s.bg_color = Color(0.14, 0.18, 0.11) if state == "normal" else Color(0.22, 0.29, 0.16)
-		s.border_color = Color(GOLD, 0.35 if state == "normal" else 0.9)
+		var lit := state in ["hover", "pressed"]
+		s.bg_color = Color(0.29, 0.36, 0.17) if on else (Color(0.22, 0.29, 0.16) if lit else Color(0.14, 0.18, 0.11, 0.4 if state == "disabled" else 1.0))
+		s.border_color = Color(GOLD, 0.9 if on or lit else (0.12 if state == "disabled" else 0.35))
 		s.set_border_width_all(1)
 		s.set_corner_radius_all(6)
-		s.set_content_margin_all(10)
+		s.set_content_margin_all(8)
 		b.add_theme_stylebox_override(state, s)
-	b.pressed.connect(pick.bind(i))
 	return b
 
 
