@@ -223,10 +223,10 @@ static func ramp_length(rise: float) -> float:
 	return clampf(rise * 10.0, 1.5, RAMP_MAX)
 
 
-## The bridges in `list` whose decks or ramps come near `p`.
-static func near(list: Array, p: Vector2) -> Array:
+## The bridges in `list` whose decks or ramps come within `reach` of `p`.
+static func near(list: Array, p: Vector2, reach := 0.0) -> Array:
 	return list.filter(func(br: Array) -> bool:
-		return p.distance_to((br[0] + br[1]) * 0.5) < (br[0] as Vector2).distance_to(br[1]) * 0.5 + RAMP_MAX + 5.0)
+		return p.distance_to((br[0] + br[1]) * 0.5) < (br[0] as Vector2).distance_to(br[1]) * 0.5 + RAMP_MAX + 5.0 + reach)
 
 
 ## Whether bridges `a` and `b`, `wa` and `wb` meters wide, run into each other.

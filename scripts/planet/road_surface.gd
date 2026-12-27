@@ -7,7 +7,6 @@ extends RefCounted
 const STREET_STEP := 4.0  ## Cross-sections are this close on a town's own streets.
 
 var _main
-var _edges := {}  ## Cross-section -> heights of its left and right edge.
 
 
 func setup(main) -> void:
@@ -31,7 +30,7 @@ func height(c: Dictionary, s: float, off := 0.0) -> float:
 	var at := Crowds._at(path, cum, s)
 	var dir: Vector2 = at[1]
 	var p: Vector2 = at[0] + Vector2(-dir.y, dir.x) * off
-	if maxf(absf(p.x), absf(p.y)) < 200.0:  # The valley's road is painted on the ground.
+	if maxf(absf(p.x), absf(p.y)) < 200.0:  # The valley's own road.
 		return _main.terrain.height_at(p.x, p.y) + Caravans.lift(p)
 	for br in _main.road_view.bridges_near(p) + _main.towns.bridges_near(p):
 		var deck := on_bridge(br, p)
@@ -41,30 +40,42 @@ func height(c: Dictionary, s: float, off := 0.0) -> float:
 
 
 func _ribbon(c: Dictionary, s: float, off: float, p: Vector2) -> float:
-	var path: PackedVector2Array = c["path"]
-	var cum: PackedFloat32Array = c["cum"]
-	var i := clampi(cum.bsearch(s) - 1, 0, path.size() - 2)
-	var length := cum[i + 1] - cum[i]
-	var in_town := false
+	var step := RoadStreamer.STEP
 	for place: Dictionary in [c["from"], c["to"]]:
 		if p.distance_to(place["pos"]) < Roads.plan_extent(place):
-			in_town = true
-	var pieces := maxi(ceili(length / (STREET_STEP if in_town else RoadStreamer.STEP)), 1)
+			step = STREET_STEP
+	var kept: Dictionary = c.get_or_add("edges_%d" % int(step), {})
+	return ribbon(_main.terrain.heights, kept, c["path"], c["cum"], s, off, half_width(c), step)
+
+
+## The height of the ribbon drawn along `path` (moved by `origin`; `cum` its running lengths), `hw`
+## meters either side with cross-sections every `step`, at `s` meters along and `off` to the left.
+## `kept` holds the edge heights worked out so far for this path and step.
+static func ribbon(heights: WorldHeight, kept: Dictionary, path: PackedVector2Array, cum: PackedFloat32Array, s: float,
+		off: float, hw: float, step: float, origin := Vector2.ZERO) -> float:
+	var i := clampi(cum.bsearch(s) - 1, 0, path.size() - 2)
+	var length := cum[i + 1] - cum[i]
+	var pieces := maxi(ceili(length / step), 1)
 	var f := (s - cum[i]) / maxf(length, 0.001) * pieces
 	var k := clampi(int(f), 0, pieces - 1)
-	var hw := half_width(c)
-	var e0 := _edge(path, i, k, pieces, hw)
-	var e1 := _edge(path, i, k + 1, pieces, hw)
+	var key := i * 4096 + k
+	var e: Variant = kept.get(key)
+	if e == null:
+		var e0 := _edge(heights, path, i, k, pieces, hw, origin)
+		var e1 := _edge(heights, path, i, k + 1, pieces, hw, origin)
+		e = Vector4(e0.x, e0.y, e1.x, e1.y)  # Left and right edge here, then at the next cross-section.
+		kept[key] = e
+	var h: Vector4 = e
 	var across := clampf(off / hw * 0.5 + 0.5, 0.0, 1.0)
 	var on := clampf(f - k, 0.0, 1.0)
 	# The two triangles Ribbon makes of each piece, split from its near left corner to its far right.
 	if across <= 1.0 - on:
-		return e0.y + across * (e0.x - e0.y) + on * (e1.y - e0.y) + RoadStreamer.LIFT
-	return e1.x + (1.0 - across) * (e1.y - e1.x) + (1.0 - on) * (e0.x - e1.x) + RoadStreamer.LIFT
+		return h.y + across * (h.x - h.y) + on * (h.w - h.y) + RoadStreamer.LIFT
+	return h.z + (1.0 - across) * (h.w - h.z) + (1.0 - on) * (h.x - h.z) + RoadStreamer.LIFT
 
 
 ## Heights of the left and right edge at cross-section `k` of `pieces` between path[i] and path[i + 1].
-func _edge(path: PackedVector2Array, i: int, k: int, pieces: int, hw: float) -> Vector2:
+static func _edge(heights: WorldHeight, path: PackedVector2Array, i: int, k: int, pieces: int, hw: float, origin: Vector2) -> Vector2:
 	var a := path[i]
 	var b := path[i + 1]
 	var dir := (b - a).normalized()
@@ -74,16 +85,10 @@ func _edge(path: PackedVector2Array, i: int, k: int, pieces: int, hw: float) -> 
 		side = Ribbon._miter(path[i - 1], a, dir, hw)
 	elif k == pieces and i + 2 < path.size():
 		side = Ribbon._miter(a, b, (path[i + 2] - b).normalized(), hw)
-	var left := centre + side
-	var key := Vector2i((left * 20.0).round())
-	if not _edges.has(key):
-		if _edges.size() > 4000:
-			_edges.clear()
-		var right := centre - side
-		var water: float = _main.terrain.heights.water_level + 0.05
-		_edges[key] = Vector2(maxf(_main.terrain.heights.height_at(left.x, left.y), water),
-			maxf(_main.terrain.heights.height_at(right.x, right.y), water))
-	return _edges[key]
+	var left := centre + side + origin
+	var right := centre - side + origin
+	var water := heights.water_level + 0.05
+	return Vector2(maxf(heights.height_at(left.x, left.y), water), maxf(heights.height_at(right.x, right.y), water))
 
 
 ## The height of bridge `br` (as Bridges.find gives it) under `p`, its end ramps included, or NAN off it.

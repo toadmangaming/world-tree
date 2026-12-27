@@ -99,15 +99,15 @@ func drawn_count() -> int:
 	return n
 
 
-## The drawn country bridges at or beside `p` (as Bridges.find gives them).
-func bridges_near(p: Vector2) -> Array:
+## The drawn country bridges within `reach` of `p` (as Bridges.find gives them).
+func bridges_near(p: Vector2, reach := 0.0) -> Array:
 	var out := []
 	var home := Vector2i((p / TILE).floor())
 	for dx in range(-1, 2):
 		for dz in range(-1, 2):
 			var node: Node3D = _tiles.get(home + Vector2i(dx, dz))
 			if node != null and not node.get_meta("bridges").is_empty():
-				out.append_array(Bridges.near(node.get_meta("bridges"), p))
+				out.append_array(Bridges.near(node.get_meta("bridges"), p, reach))
 	return out
 
 

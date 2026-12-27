@@ -88,6 +88,7 @@ func _process(_delta: float) -> bool:
 
 	# Click someone in the capital and listen in.
 	crowds.refresh(at, _main.sim_time)
+	_on_the_streets(crowds)
 	var someone: Vector3 = crowds._who_pos[crowds._who_pos.size() / 2]
 	var got := crowds.pick(someone + Vector3(0.4, 0, 0.3), 2.0)
 	_check(not got.is_empty() and crowds.selected >= 0, "clicking a townsperson selects them")
@@ -169,3 +170,42 @@ func _positions(crowds: Crowds) -> Array:
 		for i in range(0, buf.size(), 12):
 			out.append(Vector3(buf[i + 3], buf[i + 7], buf[i + 11]))
 	return out
+
+
+## Townsfolk stand on the streets as they are drawn, not in them.
+func _on_the_streets(crowds: Crowds) -> void:
+	var town: Object = _main.towns.loaded_towns()[0]
+	for t in _main.towns.loaded_towns():
+		if t.info["capital"]:
+			town = t
+	var centre: Vector2 = town.info["pos"]
+	var tris := {}  # 8 m squares -> triangles of the drawn streets and squares.
+	for child in town.node.get_children():
+		if not child.has_meta("ground"):
+			continue
+		var arrays: Array = child.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for t in v.size() / 3:
+			var mid := (v[t * 3] + v[t * 3 + 1] + v[t * 3 + 2]) / 3.0
+			tris.get_or_add(Vector2i(floori(mid.x / 8.0), floori(mid.z / 8.0)), []).append([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var gaps := []
+	for who in crowds._who_pos:
+		if gaps.size() >= 300:
+			break
+		var p := Vector2(who.x, who.z) - centre
+		var home := Vector2i((p / 8.0).floor())
+		var top := -INF
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for tri: Array in tris.get(home + Vector2i(dx, dz), []):
+					var a: Vector3 = tri[0]
+					if Geometry2D.point_is_inside_triangle(p, Vector2(a.x, a.z), Vector2(tri[1].x, tri[1].z), Vector2(tri[2].x, tri[2].z)):
+						var n: Vector3 = (tri[1] - a).cross(tri[2] - a)
+						top = maxf(top, a.y - (n.x * (p.x - a.x) + n.z * (p.y - a.z)) / n.y)
+		if top > -INF:
+			gaps.append(who.y - top)
+	gaps.sort()
+	var sunk := gaps.filter(func(g: float) -> bool: return g < -0.1).size()
+	print("%d townsfolk against the drawn streets: %d more than 10 cm under, from %.2f to %.2f m" % [gaps.size(), sunk,
+		gaps.front() if not gaps.is_empty() else 0.0, gaps.back() if not gaps.is_empty() else 0.0])
+	_check(gaps.size() > 50 and sunk * 20 < gaps.size(), "townsfolk stand on the streets")

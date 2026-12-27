@@ -53,7 +53,7 @@ var _ob_c := PackedVector2Array()
 var _ob_u := PackedVector2Array()
 var _ob_h := PackedVector2Array()
 var _grid := {}  ## Vector2i -> PackedInt32Array of box indices.
-var decks: Array = []  ## [bridge, width] of the streets laid so far.
+var decks: Array = []  ## [bridge, width, street] of the streets laid so far.
 var _rivers: Array = []  ## [centre (local), radius] circles round every spot by a river, to find those near one quickly.
 var _wobble: Array = []  ## How a town's rings bulge (empty for villages).
 
@@ -686,7 +686,7 @@ func _add_street(line: PackedVector2Array, width: float, kind: int) -> void:
 	streets.append([line, width, kind])
 	if not _rivers.is_empty():
 		for br in _bridges(line):
-			decks.append([br, width])
+			decks.append([br, width, streets.size() - 1])
 	for i in line.size() - 1:
 		var a := line[i]
 		var b := line[i + 1]

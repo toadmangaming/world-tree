@@ -441,9 +441,10 @@ func _standing(c: Dictionary, s: float, reach: Vector2) -> Transform3D:
 	return Transform3D(Basis(y.cross(z), y, z), Vector3(mid.x, (fl + fr + bl + br) * 0.25, mid.y))
 
 
-## How far above the ground the road at `p` is drawn: the valley's is painted on the ground.
+## How far above the ground the road at `p` is drawn: the valley's lies almost flat on it, so that
+## villagers' feet show, and rises to meet the road beyond.
 static func lift(p: Vector2) -> float:
-	return Crowds.LIFT * smoothstep(190.0, 200.0, maxf(absf(p.x), absf(p.y)))
+	return lerpf(0.06, Crowds.LIFT, smoothstep(190.0, 200.0, maxf(absf(p.x), absf(p.y))))
 
 
 func _view(k: int) -> Node3D:

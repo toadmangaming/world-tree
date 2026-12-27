@@ -20,6 +20,7 @@ const TWO_MEN := ["farmer", "woodcutter", "merchant", "guard"]  ## Jobs with a s
 
 const GAIT := """
 shader_type spatial;
+render_mode diffuse_burley;  // As StandardMaterial3D shades, or people come out darker than their things.
 instance uniform vec4 gait = vec4(0.0, 0.0, 0.0, 1.0);  // Where in the stride (0 to 1), how much of one, how much a skirt sways (0: trousers), size.
 const float HIP = %f;
 const float KNEE = %f;

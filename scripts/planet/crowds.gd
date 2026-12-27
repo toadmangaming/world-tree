@@ -39,7 +39,6 @@ var _bufs: Array = []  ## One PackedFloat32Array per look, filled each update.
 var _cart_buf := PackedFloat32Array()
 var _road_scan := Vector3(INF, INF, INF)
 var _streets := {}  ## Settlement id -> per street [running lengths, centre (local), radius].
-var _ground := {}  ## Vector2i (2 m cells) -> ground height, reused while people walk over it.
 var _roads: Array = []  ## Roads near the camera, looked up again when it has moved 300 m.
 var _scan_task := -1  ## The road lookup runs on a worker thread (it can take seconds on new ground).
 var _scan_out: Array = []
@@ -374,7 +373,10 @@ func _street_step(item: Array) -> bool:
 			var p: Vector2 = at[0] + c + Vector2(-dir.y, dir.x) * side
 			if look.distance_to(p) > town_range:
 				continue
-			if _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
+			if not _seen(p):
+				continue
+			var y := _on_road(cache[si][4], cache[si][5], line, cum, s, -side if back else side, st[1] * 0.5, RoadSurface.STREET_STEP, c, p)
+			if _place(bufs[h % LOOKS], p, dir, anchor, y, h, ctx_i):
 				walkers += 1
 		item[6] += 1
 		item[7] = NO_K
@@ -402,6 +404,8 @@ func _road_step(rd: Array) -> void:
 	var tier := mini(r[0]["tier"], r[1]["tier"])
 	var length := cum[cum.size() - 1]
 	var hw := Roads.width_of(r[0], r[1]) * 0.25
+	var kept: Dictionary = rd[4]
+	var decks: Array = _main.road_view.bridges_near(f2, ROAD_RANGE) if _main.get("road_view") != null else []
 	# Four steady streams: walkers and carts, each way. Within a stream everyone keeps the same
 	# pace, spaced `gap` apart (give or take a little), so only those near the camera are worked out.
 	for stream in 4:
@@ -435,13 +439,19 @@ func _road_step(rd: Array) -> void:
 				continue
 			var dir: Vector2 = at[1] * (1.0 if forward else -1.0)
 			p += Vector2(-dir.y, dir.x) * hw  # Each way keeps to its own side.
+			if not _seen(p):
+				continue
+			var left := 1.0 if forward else -1.0  # Their left is the road's right on the way back.
+			var y := _on_road(kept, decks, path, cum, s, hw * left, hw * 2.0, RoadStreamer.STEP, Vector2.ZERO, p)
 			if cart:
-				if carts < MAX_CARTS and _place(cart_buf, p, dir, anchor, 0.0):
+				if carts < MAX_CARTS and _place(cart_buf, p, dir, anchor, y):
 					carts += 1
 					# The carter walks alongside, a step ahead.
-					if walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * 1.1, dir, anchor, 0.0, h, ctx_i):
+					var beside := minf(1.1, hw - 0.2)
+					if walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p + dir * 2.0 + Vector2(-dir.y, dir.x) * beside, dir, anchor,
+							_on_road(kept, decks, path, cum, s + 2.0 * left, (hw + beside) * left, hw * 2.0, RoadStreamer.STEP, Vector2.ZERO, p), h, ctx_i):
 						walkers += 1
-			elif walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p, dir, anchor, 0.0, h, ctx_i):
+			elif walkers < MAX_WALKERS and _place(bufs[h % LOOKS], p, dir, anchor, y, h, ctx_i):
 				walkers += 1
 	_job["cart_buf"] = cart_buf
 	_job["walkers"] = walkers
@@ -481,7 +491,7 @@ func _scan_roads(f2: Vector2) -> void:
 				# The path can't get back within reach before it has gone (d - reach) farther along.
 				i = maxi(i + 1, cum.bsearch(cum[i] + d - reach))
 		if lo <= hi:
-			out.append([r, cum, Vector2(lo - Roads.SPACING, hi + Roads.SPACING), hash([r[0]["id"], r[1]["id"]])])
+			out.append([r, cum, Vector2(lo - Roads.SPACING, hi + Roads.SPACING), hash([r[0]["id"], r[1]["id"]]), {}])
 	_scan_out = out
 
 
@@ -503,7 +513,8 @@ func _street_cache(info: Dictionary, plan: TownPlan) -> Array:
 			for q in line:
 				lo = lo.min(q)
 				hi = hi.max(q)
-			cache.append([_running(line), (lo + hi) * 0.5, (hi - lo).length() * 0.5, hash([info["id"], cache.size()])])
+			cache.append([_running(line), (lo + hi) * 0.5, (hi - lo).length() * 0.5, hash([info["id"], cache.size()]), {},
+				plan.decks.filter(func(d: Array) -> bool: return d[2] == cache.size()).map(func(d: Array) -> Array: return d[0])])
 		_streets[info["id"]] = cache
 	return cache
 
@@ -562,7 +573,7 @@ func pick(at: Vector3, radius: float) -> Dictionary:
 	selected_ctx = _ctxs[_who_ctx[best]]
 	selected_si = _who_si[best]
 	_ring.visible = true
-	_ring.position = selected_pos - position + Vector3(0.0, LIFT * 0.5 + 0.03, 0.0)
+	_ring.position = selected_pos - position + Vector3(0.0, 0.05, 0.0)
 	return {"seed": selected, "pos": selected_pos, "ctx": selected_ctx}
 
 
@@ -665,7 +676,7 @@ func _track_selected(anchor: Vector3) -> void:
 		if _who_seed[i] == selected:
 			selected_pos = _who_pos[i]
 			selected_si = _who_si[i]
-			_ring.position = selected_pos - anchor + Vector3(0.0, LIFT * 0.5 + 0.03, 0.0)
+			_ring.position = selected_pos - anchor + Vector3(0.0, 0.05, 0.0)
 			_ring.visible = true
 			return
 	deselect()  # Walked out of sight (or out of range).
@@ -673,17 +684,7 @@ func _track_selected(anchor: Vector3) -> void:
 
 ## Adds one instance at world (x, z) facing `dir`, if the tree can see that spot. Returns true if
 ## added. `seed` and `ctx` (if given) record who it is, so a click can find them.
-func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, lift: float, seed := -1, ctx := -1) -> bool:
-	var world := Vector3(p.x, 0.0, p.y)
-	if _perception != null and not _perception.sees(world):
-		return false
-	var cell := Vector2i(floori(p.x * 0.5), floori(p.y * 0.5))
-	var ground: Variant = _ground.get(cell)
-	if ground == null:
-		if _ground.size() > 40000:
-			_ground.clear()
-		ground = maxf(_heights.height_at(cell.x * 2.0 + 1.0, cell.y * 2.0 + 1.0), _heights.water_level)
-		_ground[cell] = ground
+func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, y: float, seed := -1, ctx := -1) -> bool:
 	# Turned to face `dir` (a unit vector): the rows of Basis(UP, atan2(dir.x, dir.y)), no trig.
 	var n := buf.size()
 	buf.resize(n + 12)
@@ -691,16 +692,32 @@ func _place(buf: PackedFloat32Array, p: Vector2, dir: Vector2, anchor: Vector3, 
 	buf[n + 2] = dir.x
 	buf[n + 3] = p.x - anchor.x
 	buf[n + 5] = 1.0
-	buf[n + 7] = float(ground) + LIFT * 0.5 + lift
+	buf[n + 7] = y
 	buf[n + 8] = -dir.x
 	buf[n + 10] = dir.y
 	buf[n + 11] = p.y - anchor.z
 	if seed >= 0:
-		_n_who_pos.append(Vector3(p.x, float(ground) + LIFT * 0.5 + lift, p.y))
+		_n_who_pos.append(Vector3(p.x, y, p.y))
 		_n_who_seed.append(seed)
 		_n_who_ctx.append(ctx)
 		_n_who_si.append(_place_si)
 	return true
+
+
+func _seen(p: Vector2) -> bool:
+	return _perception == null or _perception.sees(Vector3(p.x, 0.0, p.y))
+
+
+## Where someone stands at `p`, `s` meters along a street or road and `off` to its left: on its
+## surface, or on a bridge of `decks`.
+func _on_road(kept: Dictionary, decks: Array, line: PackedVector2Array, cum: PackedFloat32Array, s: float, off: float,
+		hw: float, step: float, origin: Vector2, p: Vector2) -> float:
+	var y := RoadSurface.ribbon(_heights, kept, line, cum, s, off, hw, step, origin)
+	for br in decks:
+		var deck := RoadSurface.on_bridge(br, p)
+		if not is_nan(deck):
+			return maxf(y, deck)
+	return y
 
 
 static func _fill(mm: MultiMesh, buf: PackedFloat32Array) -> void:
