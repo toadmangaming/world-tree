@@ -381,3 +381,6 @@ Deer, boar, sheep, wolves and the wagon's ox come from `tools/blender/animals.py
 (`tests/animals_preview.gd`).
 The village buildings and the well come from `tools/blender/buildings.py`, each with a light
 version for towns and far off (`tests/buildings_preview.gd`).
+The wagon's cart comes from `tools/blender/wagon.py`, and the pines, firs, oaks and boulders from
+`tools/blender/nature.py`. Land is covered with their light versions, and the ones close to the
+camera are drawn in full (`scripts/near_detail.gd`).
