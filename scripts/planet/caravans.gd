@@ -18,7 +18,9 @@ const EVERY := 1.5  ## Days between the wagons a town sends out.
 const MAX_OUT := 4  ## Caravans on the road at once.
 const WAGONS := 3
 const GAP := 8.0  ## Meters from one wagon to the next.
-const LONG := 2.0  ## From the middle of ox and wagon to each end, for tilting with the road.
+const WHEELS := Vector2(0.9, 1.0)  ## Where the wagon's wheels touch the road: this far to each side, front and back.
+const HOOVES := Vector2(0.3, 0.7)  ## The same for the ox...
+const OX_AHEAD := 3.4  ## ...which walks this far in front of the wagon's middle.
 const WALK := 2.2  ## m/s near the towns.
 const FAR := 30.0  ## Meters of road covered per game second between them.
 const NEAR := 300.0  ## Meters past a town's edge walked at WALK (at most NEAR_MAX from its middle).
@@ -61,6 +63,7 @@ var _asked := {}
 var _found: Array = []
 var _views: Array = []  ## One Node3D of WAGONS wagons per caravan slot.
 var _wagon_meshes := {}  ## Good -> ArrayMesh.
+var _ox: ArrayMesh
 var _carter: Array[ArrayMesh] = []  ## The carter in each pose of walking.
 var _carter_mat: Material
 
@@ -395,26 +398,47 @@ func _process(_delta: float) -> void:
 			var along := maxf(_meters(c) - i * GAP, 0.0)
 			var pos := Vector3(p.x, 0.0, p.y)
 			var seen: bool = _main.perception.sees(pos) and _meters(c) >= i * GAP
-			var wagon: MeshInstance3D = view.get_child(i * 2)
-			var man: MeshInstance3D = view.get_child(i * 2 + 1)
+			var wagon: MeshInstance3D = view.get_child(i * 3)
+			var ox: MeshInstance3D = view.get_child(i * 3 + 1)
+			var man: MeshInstance3D = view.get_child(i * 3 + 2)
 			wagon.visible = seen
+			ox.visible = seen
 			man.visible = seen and not wrecked  # They ran.
 			if not seen:
 				continue
-			# Ox and wagon tilt with the road under them, from one end to the other.
-			var fore := _main.road_surface.height(c, along + LONG) as float
-			var aft := _main.road_surface.height(c, along - LONG) as float
-			pos.y = (fore + aft) * 0.5
 			wagon.mesh = _wagon_mesh(c["good"])
+			wagon.transform = _standing(c, along, WHEELS)
+			if wrecked:  # Over on its side.
+				wagon.transform = wagon.transform * Transform3D(Basis(Vector3.BACK, (1.45 if i % 2 == 0 else -1.45) * tip), Vector3.ZERO)
+				wagon.position.y += 0.7 * tip
+			ox.transform = _standing(c, along + OX_AHEAD, HOOVES)
 			var yaw := atan2(dir.x, dir.y)
-			var lean := (1.45 if i % 2 == 0 else -1.45) * tip
-			wagon.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -atan2(fore - aft, LONG * 2.0)) * Basis(Vector3.BACK, lean), pos + Vector3(0, 0.7 * tip, 0))
-			var side := Vector2(-dir.y, dir.x) * 1.5 + dir * 2.5
+			# On the road beside the ox, not on its very edge.
+			var beside := minf(1.5, RoadSurface.half_width(c) - 0.4)
+			var side := Vector2(-dir.y, dir.x) * beside + dir * 2.5
 			var gone := _meters(c)
-			var stands: float = _main.road_surface.height(c, along + 2.5, 1.5)
+			var stands: float = _main.road_surface.height(c, along + 2.5, beside)
 			man.mesh = _carter[PeopleModels.step(gone, i * 0.37)]
 			man.position = Vector3(p.x + side.x, stands + PeopleModels.bob(gone, i * 0.37), p.y + side.y)
 			man.rotation.y = yaw
+
+
+## Where something of caravan `c` stands `s` meters along the road on four feet or wheels, `reach`
+## from its middle (x to each side, y front and back): tilted with the road under them.
+func _standing(c: Dictionary, s: float, reach: Vector2) -> Transform3D:
+	var front: Vector2 = Crowds._at(c["path"], c["cum"], s + reach.y)[0]
+	var back: Vector2 = Crowds._at(c["path"], c["cum"], maxf(s - reach.y, 0.0))[0]
+	var road: RoadSurface = _main.road_surface
+	var fl := road.height(c, s + reach.y, reach.x)
+	var fr := road.height(c, s + reach.y, -reach.x)
+	var bl := road.height(c, s - reach.y, reach.x)
+	var br := road.height(c, s - reach.y, -reach.x)
+	var dir := (front - back).normalized()
+	var z := Vector3(dir.x, (fl + fr - bl - br) / (4.0 * reach.y), dir.y).normalized()
+	var x := Vector3(dir.y, (fr + br - fl - bl) / (4.0 * reach.x), -dir.x)  # The model's +x is the road's right.
+	var y := z.cross(x).normalized()
+	var mid := (front + back) * 0.5
+	return Transform3D(Basis(y.cross(z), y, z), Vector3(mid.x, (fl + fr + bl + br) * 0.25, mid.y))
 
 
 ## How far above the ground the road at `p` is drawn: the valley's is painted on the ground.
@@ -427,6 +451,7 @@ func _view(k: int) -> Node3D:
 		var n := Node3D.new()
 		add_child(n)
 		if _carter.is_empty():
+			_ox = PeopleModels.figure_mesh("ox", false, PeopleModels.ANIMALS)
 			var v := Villager.new()
 			v.first_name = Names.MALE[0]
 			var rng := RandomNumberGenerator.new()
@@ -437,6 +462,10 @@ func _view(k: int) -> Node3D:
 			var wagon := MeshInstance3D.new()
 			wagon.material_override = VillageBuilder.shared()
 			n.add_child(wagon)
+			var ox := MeshInstance3D.new()
+			ox.mesh = _ox
+			ox.material_override = VillageBuilder.shared()
+			n.add_child(ox)
 			var man := MeshInstance3D.new()
 			man.mesh = _carter[0]
 			man.material_override = _carter_mat
@@ -445,24 +474,19 @@ func _view(k: int) -> Node3D:
 	return _views[k]
 
 
-## An ox wagon with bales of good `g` roped on top.
+## A wagon (its ox apart, see _view) with bales of good `g` roped on top.
 func _wagon_mesh(g: int) -> ArrayMesh:
 	if not _wagon_meshes.has(g):
-		var base: Node3D = VillageBuilder.wagon()
 		var kit := MeshKit.new()
 		var color: Color = GOODS[g][1]
 		for z: float in [-0.75, 0.0, 0.75]:
-			kit.box(Vector3(0, 2.44, z - 0.2), Vector3(0.9, 0.42, 0.62), color)
-			kit.box(Vector3(0, 2.44, z - 0.2), Vector3(0.94, 0.46, 0.08), Color(0.35, 0.26, 0.16))
+			kit.box(Vector3(0, 2.3, z - 0.2), Vector3(0.9, 0.42, 0.62), color)
+			kit.box(Vector3(0, 2.3, z - 0.2), Vector3(0.94, 0.46, 0.08), Color(0.35, 0.26, 0.16))
 		for x: float in [-0.95, 0.95]:
 			kit.box(Vector3(x, 1.42, -0.2), Vector3(0.34, 0.5, 1.5), color.darkened(0.12))
 		var mesh: ArrayMesh = kit.commit()
-		for n in base.get_children():
-			if n is MeshInstance3D:
-				var src: Mesh = n.mesh
-				for s in src.get_surface_count():
-					mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(s))
-		base.free()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+			PeopleModels.figure_mesh("cart", false, PeopleModels.WAGON).surface_get_arrays(0))
 		_wagon_meshes[g] = mesh
 	return _wagon_meshes[g]
 

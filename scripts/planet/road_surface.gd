@@ -35,8 +35,14 @@ func height(c: Dictionary, s: float, off := 0.0) -> float:
 		return _main.terrain.height_at(p.x, p.y) + Caravans.lift(p)
 	for br in _main.road_view.bridges_near(p) + _main.towns.bridges_near(p):
 		var deck := on_bridge(br, p)
-		if not is_nan(deck):
-			return deck
+		if not is_nan(deck):  # The road runs on under a ramp and can come out above its foot.
+			return maxf(deck, _ribbon(c, s, off, p))
+	return _ribbon(c, s, off, p)
+
+
+func _ribbon(c: Dictionary, s: float, off: float, p: Vector2) -> float:
+	var path: PackedVector2Array = c["path"]
+	var cum: PackedFloat32Array = c["cum"]
 	var i := clampi(cum.bsearch(s) - 1, 0, path.size() - 2)
 	var length := cum[i + 1] - cum[i]
 	var in_town := false

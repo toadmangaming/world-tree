@@ -214,8 +214,11 @@ func _plan_town(s: Dictionary) -> void:
 		var cut: float = R - (road[0] as Vector2).length()
 		if not _rivers.is_empty():  # Not in the middle of a bridge.
 			var cum := Crowds._running(road)
-			while cut < cum[cum.size() - 1] and _to_water(Crowds._at(road, cum, cut)[0]) < Bridges.BANK + 6.0:
-				cut += 4.0
+			var dry := cut
+			while dry < cut + Bridges.MAX_SPAN and _to_water(Crowds._at(road, cum, dry)[0]) < Bridges.BANK + 1.0:
+				dry += 4.0
+			if dry < minf(cut + Bridges.MAX_SPAN, cum[cum.size() - 1]):
+				cut = dry
 		var inner := _sub_line(road, 0.0, cut)
 		var outer := _sub_line(road, cut, INF)
 		for part in [[inner, 1], [outer, 0]]:

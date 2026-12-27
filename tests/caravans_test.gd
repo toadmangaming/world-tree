@@ -162,7 +162,16 @@ func _process(_delta: float) -> bool:
 	_check(trade.out.size() == 1, "wagons roll again after loading")
 	_main.sim_time += 30.0
 	trade._process(0.1)
-	_check(trade._views.size() == 1 and trade._views[0].get_child_count() == Caravans.WAGONS * 2, "there are wagons and carters to see")
+	_check(trade._views.size() == 1 and trade._views[0].get_child_count() == Caravans.WAGONS * 3, "there are wagons, oxen and carters to see")
+	var worst := 0.0  # Wheels on the road, over a stretch of it.
+	for k in 80:
+		var s := float(trade.out[0]["from"]["radius"]) + 40.0 + k * 3.1
+		var stand := trade._standing(trade.out[0], s, Caravans.WHEELS)
+		for corner: Vector2 in [Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, -1)]:
+			var wheel := stand * Vector3(-corner.x * Caravans.WHEELS.x, 0, corner.y * Caravans.WHEELS.y)
+			worst = maxf(worst, absf(wheel.y - _main.road_surface.height(trade.out[0], s + corner.y * Caravans.WHEELS.y, corner.x * Caravans.WHEELS.x)))
+	print("wheels off the road by %.2f m at most" % worst)
+	_check(worst < 0.12, "wagons stand on their wheels")
 	print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 	quit(0 if _ok else 1)
 	return true
