@@ -98,7 +98,11 @@ func jump_to(season: int, day := 0.2) -> void:
 
 
 func effect(what: String) -> float:
-	return EFFECTS[index()][what]
+	var v: float = EFFECTS[index()][what]
+	var harm: bool = v > 1.0 if what == "thirst" else v < 1.0
+	if harm and what != "crops" and _main.ages != null:
+		v = lerpf(1.0, v, _main.ages.mult("weather"))
+	return v
 
 
 func title() -> String:
@@ -115,7 +119,7 @@ func sim_step(delta: float) -> void:
 		_index = now
 	var tree: TreeState = _main.tree
 	tree.season_growth = EFFECTS[now]["growth"]
-	tree.season_thirst = EFFECTS[now]["thirst"]
+	tree.season_thirst = effect("thirst")
 	_step_fire(delta)
 	_clock += delta
 	if _clock < 1.0:

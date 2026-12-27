@@ -157,7 +157,7 @@ func _choose_big() -> void:
 	var tree: TreeState = _main.tree
 	if tree.next_stage_height() < INF:
 		var h := tree.next_stage_height()
-		slots["big"] = {"id": "stage", "text": "Become a %s (%d m)" % [tree.stage_name(tree.stage + 1), h],
+		slots["big"] = {"id": "stage", "text": "Become %s %s (%d m)" % ["an" if tree.stage == 3 else "a", tree.stage_name(tree.stage + 1), h],
 			"from": TreeState.STAGES[tree.stage]["height"], "need": h - float(TreeState.STAGES[tree.stage]["height"])}
 	elif _value("town") < 1.0:
 		_start("big", "town", "Make a town yours, by love or by fear", 1.0)
