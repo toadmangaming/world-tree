@@ -141,6 +141,83 @@ static func add(kit: MeshKit, a: Vector2, b: Vector2, deck: float, bed: float, w
 	kit.xf = old
 
 
+## Meters from `p` to the edge of the nearest running river (less than zero in the water, INF if
+## there is none about).
+static func to_water(heights: WorldHeight, p: Vector2) -> float:
+	var r := heights.rivers.nearest(p.x, p.y)
+	return INF if r.x == INF or int(r.w) == Rivers.DRY else r.x - r.z * 0.5
+
+
+## `line` (a road `width` meters wide) with any stretch that runs along in a river, where no bridge
+## crosses, moved to the bank.
+static func ashore(heights: WorldHeight, line: PackedVector2Array, width: float) -> PackedVector2Array:
+	var fine := PackedVector2Array([line[0]])
+	var corner := [true]  # Points the line had already.
+	for i in line.size() - 1:
+		var n := maxi(ceili(line[i].distance_to(line[i + 1]) / 12.0), 1)
+		for k in range(1, n + 1):
+			fine.append(line[i].lerp(line[i + 1], float(k) / n))
+			corner.append(k == n)
+	var gaps := PackedFloat32Array()
+	var wet := false
+	for p in fine:
+		gaps.append(to_water(heights, p))
+		wet = wet or gaps[gaps.size() - 1] < 0.0
+	if not wet:
+		return line
+	var bridges := find(heights, line)
+	var clear := width * 0.5 + 6.0
+	# Stretches that go into the water with no bridge, and how far either side they stay close to it.
+	var move := []
+	move.resize(fine.size())
+	move.fill(false)
+	var i := 0
+	while i < fine.size():
+		if gaps[i] >= clear:
+			i += 1
+			continue
+		var end := i
+		var bad := false
+		while end < fine.size() and gaps[end] < clear:
+			bad = bad or (gaps[end] < 0.0 and not covers(bridges, fine[end], 3.0))
+			end += 1
+		for k in range(i, end):
+			move[k] = bad and not covers(bridges, fine[k], 3.0)
+		i = end
+	if not move.has(true):
+		return line
+	var out := PackedVector2Array([fine[0]])
+	var shifted := [false]
+	for k in range(1, fine.size() - 1):
+		var p := fine[k]
+		if not move[k]:
+			if corner[k]:
+				out.append(p)
+				shifted.append(false)
+			continue
+		# Straight away from the middle of the river, on the side the road is already on.
+		var dir := (fine[k + 1] - fine[k - 1]).normalized()
+		var side := Vector2(-dir.y, dir.x)
+		var from := out[out.size() - 1]
+		if to_water(heights, from + side * 4.0) < to_water(heights, from - side * 4.0):
+			side = -side
+		var q := p
+		for n in 40:
+			if to_water(heights, q) >= clear:
+				break
+			q += side * 4.0
+		out.append(q)
+		shifted.append(true)
+	out.append(fine[fine.size() - 1])
+	shifted.append(false)
+	for pass_ in 2:  # Ease the corners.
+		for k in range(1, out.size() - 1):
+			var q := (out[k - 1] + out[k] * 2.0 + out[k + 1]) * 0.25
+			if shifted[k] and to_water(heights, q) >= width * 0.5:
+				out[k] = q
+	return out
+
+
 ## How long the ramp is that climbs `rise` meters: gentle, so the deck's shadow doesn't fall on it.
 static func ramp_length(rise: float) -> float:
 	return clampf(rise * 10.0, 1.5, RAMP_MAX)

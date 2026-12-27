@@ -817,7 +817,7 @@ func _process(_delta: float) -> void:
 				face = -face
 			if face.length_squared() > 0.01:
 				v.rotation.y = atan2(face.x, face.y)
-			v.position.y += absf(sin(t * 8.0 + i)) * 0.05
+			v.position.y += PeopleModels.pace(v.get_child(0), p)
 			if not lit:
 				lit = true
 				var l := _light(lights)
@@ -848,7 +848,7 @@ func _process(_delta: float) -> void:
 func _view(i: int) -> Node3D:
 	while _views.size() <= i:
 		var root := Node3D.new()
-		root.add_child(PeopleModels.figure("zealot", VillagerView.shared_material()))
+		root.add_child(PeopleModels.figure("zealot", PeopleModels.gait_material()))
 		var flame := MeshInstance3D.new()
 		flame.mesh = _flame_mesh
 		flame.material_override = _flame_material()

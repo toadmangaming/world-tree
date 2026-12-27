@@ -77,7 +77,7 @@ var _asked: Array = []  ## The settlements the running task is finding seats for
 var _found: Array = []  ## Its answers: a seat settlement (or {}) for each.
 var _men: Array[MeshInstance3D] = []
 var _men_house := ""  ## Whose colours the men wear now.
-var _axemen := [[], []]  ## Their walking poses, full and light.
+var _axemen := [null, null]  ## Their bodies, full and light.
 var _rng := RandomNumberGenerator.new()
 
 
@@ -463,12 +463,12 @@ func _process(_delta: float) -> void:
 	if not spots.is_empty() and _men_house != cut["seat"]:
 		_men_house = cut["seat"]
 		var h: Dictionary = houses[_men_house]
-		for light: bool in [false, true]:  # Axemen in his colour, each a set of walking poses.
-			_axemen[int(light)] = PeopleModels.walk(PeopleModels.mesh("woodcutter_m", Color(0.85, 0.66, 0.52),
-				Color(0.28, 0.19, 0.12), h["field"], light))
+		for light: bool in [false, true]:  # Axemen in his colour.
+			_axemen[int(light)] = PeopleModels.mesh("woodcutter_m", Color(0.85, 0.66, 0.52),
+				Color(0.28, 0.19, 0.12), h["field"], light)
 		while _men.size() < CUT_MEN:
 			var mi := MeshInstance3D.new()
-			mi.material_override = VillagerView.shared_material()
+			mi.material_override = PeopleModels.gait_material()
 			add_child(mi)
 			_men.append(mi)
 	var show_men: bool = not spots.is_empty() and not _main.root_view
@@ -481,11 +481,11 @@ func _process(_delta: float) -> void:
 		var to := at - Vector2(spots[i].x, spots[i].z)
 		var working := to.length() < 3.0
 		var swing := sin(_main.sim_time * 5.0 + i) if working else 0.0
-		var gone := 0.0 if working else Vector2(spots[i].x, spots[i].z).distance_to(cut["from"])
-		var beat := 0.0 if working else i * 0.37
+		var gone := 0.0 if working else Vector2(spots[i].x, spots[i].z).distance_to(cut["from"]) + i * 0.5
 		var light := int(_main.rig.distance > PeopleModels.FULL_DETAIL_RANGE)
-		mi.mesh = _axemen[light][PeopleModels.step(gone, beat)]
-		mi.position = spots[i] + Vector3(0, PeopleModels.bob(gone, beat), 0)
+		mi.mesh = _axemen[light]
+		PeopleModels.stride(mi, gone, 0.0 if working else 1.0)
+		mi.position = spots[i] + Vector3(0, PeopleModels.bob(gone), 0)
 		mi.rotation = Vector3(0.18 * swing + (0.12 if working else 0.0), atan2(to.x, to.y), 0.0)
 
 

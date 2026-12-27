@@ -167,6 +167,8 @@ func path_between(a: Dictionary, b: Dictionary) -> PackedVector2Array:
 		path = have
 	else:
 		path = _make_path(a, b) if String(a["id"]) < String(b["id"]) else _make_path(b, a)
+		if path.size() >= 2:
+			path = Bridges.ashore(_heights, path, width_of(a, b))
 		_mutex.lock()
 		_paths[key] = path
 		_mutex.unlock()

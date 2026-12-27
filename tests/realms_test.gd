@@ -125,10 +125,10 @@ func _process(_delta: float) -> bool:
 	_check(realms._men.size() == Realms.MARCH_MEN, "there are soldiers to see")
 	_main.perception.add_circle(Vector3(p.x, 0, p.y), 60.0)
 	realms._process(0.1)
-	var poses := realms._men.map(func(m: MeshInstance3D) -> Mesh: return m.mesh)
+	var poses := realms._men.map(func(m: MeshInstance3D) -> Variant: return m.get_instance_shader_parameter("gait"))
 	_main.sim_time += 0.15
 	realms._process(0.1)
-	_check(range(poses.size()).any(func(k: int) -> bool: return poses[k] != null and realms._men[k].mesh != poses[k]), "whose legs move as they walk")
+	_check(range(poses.size()).any(func(k: int) -> bool: return poses[k] != null and realms._men[k].get_instance_shader_parameter("gait") != poses[k]), "whose legs move as they walk")
 	_main.sim_time -= 0.15
 	var d: Dictionary = JSON.parse_string(JSON.stringify(realms.to_dict()))
 

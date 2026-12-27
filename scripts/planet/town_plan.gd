@@ -17,6 +17,7 @@ extends RefCounted
 
 const CELL := 24.0  ## Collision grid cell.
 enum { BOX_STREET, BOX_SQUARE, BOX_BUILDING, BOX_OTHER, BOX_CLOSE }
+const BANK_CLEAR := 10.0  ## Nothing is built closer to a river than this.
 const MIN_PIECE := 14.0  ## Clipped street pieces shorter than this are dropped.
 
 var center := Vector2.ZERO  ## World x, z.
@@ -53,7 +54,7 @@ var _ob_u := PackedVector2Array()
 var _ob_h := PackedVector2Array()
 var _grid := {}  ## Vector2i -> PackedInt32Array of box indices.
 var decks: Array = []  ## [bridge, width] of the streets laid so far.
-var _rivers: Array = []  ## [centre (local), radius] no-build circles where a river runs.
+var _rivers: Array = []  ## [centre (local), radius] circles round every spot by a river, to find those near one quickly.
 var _wobble: Array = []  ## How a town's rings bulge (empty for villages).
 
 
@@ -594,9 +595,8 @@ func _fits(id: int, c: Vector2, front: Vector2, tol: float) -> bool:
 	var x_axis := Vector2(front.y, -front.x)
 	if _hits(c, x_axis, size * 0.5 - Vector2(0.05, 0.05)):
 		return false
-	for rv in _rivers:
-		if c.distance_to(rv[0]) < float(rv[1]) + (size * 0.5).length():
-			return false
+	if _by_water(c, (size * 0.5).length()):
+		return false
 	return not is_nan(_ground_y(c, x_axis, front, size * 0.5, tol))
 
 
@@ -612,10 +612,9 @@ func _try_place(id: int, c: Vector2, front: Vector2, tol: float, in_square := fa
 	if _hits(c, x_axis, half, BOX_SQUARE if in_square else -1):
 		fails["hit"] = fails.get("hit", 0) + 1
 		return false
-	for rv in _rivers:
-		if c.distance_to(rv[0]) < float(rv[1]) + half.length():
-			fails["river"] = fails.get("river", 0) + 1
-			return false
+	if _by_water(c, half.length()):
+		fails["river"] = fails.get("river", 0) + 1
+		return false
 	var y := _ground_y(c, x_axis, front, size * 0.5, tol)
 	if is_nan(y):
 		fails["ground"] = fails.get("ground", 0) + 1
@@ -662,9 +661,8 @@ func _ground_ok(c: Vector2, u: Vector2, v: Vector2, half: Vector2, tol: float) -
 		var h := _h(p)
 		lo = minf(lo, h)
 		hi = maxf(hi, h)
-	for rv in _rivers:
-		if c.distance_to(rv[0]) < float(rv[1]) + half.length():
-			return false
+	if _by_water(c, half.length()):
+		return false
 	return lo > _water + 0.3 and hi - lo < tol
 
 
@@ -680,8 +678,8 @@ func _find_rivers(reach: float) -> void:
 		for j in range(-n, n + 1):
 			var p := Vector2(i, j) * step
 			var info := _heights.rivers.nearest(center.x + p.x, center.y + p.y)
-			if info.x < info.z * 0.5 + 10.0 and int(info.w) != Rivers.DRY:
-				_rivers.append([p, info.z * 0.5 + 10.0])
+			if info.x < info.z * 0.5 + 10.0 + step and int(info.w) != Rivers.DRY:
+				_rivers.append([p, step])
 
 
 func _add_street(line: PackedVector2Array, width: float, kind: int) -> void:
@@ -719,47 +717,30 @@ func _join_to_street(p: Vector2, max_d: float, width: float) -> void:
 
 ## Adds a street, leaving out the stretches that would run through a building already placed.
 ## Returns the pieces that were kept.
-## `line` with any stretch that runs along in a river, where no bridge could cross, moved to the bank.
+## `line` with any stretch that runs along in a river moved to the bank (see Bridges.ashore).
 func _ashore(line: PackedVector2Array, width: float) -> PackedVector2Array:
-	if _rivers.is_empty() or line.size() < 2 or _dry_pieces(line, width).size() == 1:
+	if _rivers.is_empty() or line.size() < 2:
 		return line
-	var fine := PackedVector2Array([line[0]])
-	for i in line.size() - 1:
-		var n := maxi(ceili(line[i].distance_to(line[i + 1]) / 12.0), 1)
-		for k in range(1, n + 1):
-			fine.append(line[i].lerp(line[i + 1], float(k) / n))
-	var bridges := _bridges(fine)
-	var out := PackedVector2Array([fine[0]])
-	for i in range(1, fine.size() - 1):
-		var p := fine[i]
-		var gap := _to_water(p) - width * 0.5 - 6.0
-		if gap >= 0.0 or Bridges.covers(bridges, p + center, 3.0):
-			out.append(p)
-			continue
-		# Straight away from the middle of the river, on the side the road is already on.
-		var dir := (fine[i + 1] - fine[i - 1]).normalized()
-		var side := Vector2(-dir.y, dir.x)
-		if _to_water(out[out.size() - 1] + side * 4.0) < _to_water(out[out.size() - 1] - side * 4.0):
-			side = -side
-		var q := p
-		for k in 40:
-			if _to_water(q) >= width * 0.5 + 6.0:
-				break
-			q += side * 4.0
-		out.append(q)
-	out.append(fine[fine.size() - 1])
-	for pass_ in 2:  # Ease the corners.
-		for i in range(1, out.size() - 1):
-			var q := (out[i - 1] + out[i] * 2.0 + out[i + 1]) * 0.25
-			if _to_water(q) >= width * 0.5 or _to_water(out[i]) < 0.0:
-				out[i] = q
-	return out
+	var world := PackedVector2Array()
+	for q in line:
+		world.append(q + center)
+	var moved := Bridges.ashore(_heights, world, width)
+	for k in moved.size():
+		moved[k] -= center
+	return moved
 
 
 ## Meters from `p` to the edge of the nearest running river (less than zero in the water).
 func _to_water(p: Vector2) -> float:
-	var r := _heights.rivers.nearest(center.x + p.x, center.y + p.y)
-	return INF if r.x == INF or int(r.w) == Rivers.DRY else r.x - r.z * 0.5
+	return Bridges.to_water(_heights, p + center)
+
+
+## Whether something `reach` meters round `c` would stand on a river's bank or in it.
+func _by_water(c: Vector2, reach: float) -> bool:
+	for rv in _rivers:
+		if c.distance_to(rv[0]) < float(rv[1]) + reach:
+			return _to_water(c) < BANK_CLEAR + reach
+	return false
 
 
 func _bridges(line: PackedVector2Array) -> Array:

@@ -89,7 +89,7 @@ var _asked := {}
 var _found := {}
 var _men: Array[MeshInstance3D] = []
 var _men_realm := ""
-var _looks := []  ## Two soldiers, each [full, light] sets of walking poses.
+var _looks := []  ## Two soldiers, each [full, light].
 var _rng := RandomNumberGenerator.new()
 
 
@@ -663,7 +663,7 @@ func _process(_delta: float) -> void:
 			PeopleModels.soldier("guard_m2", color.darkened(0.12), color.lightened(0.6))]
 		while _men.size() < MARCH_MEN:
 			var mi := MeshInstance3D.new()
-			mi.material_override = VillagerView.shared_material()
+			mi.material_override = PeopleModels.gait_material()
 			add_child(mi)
 			_men.append(mi)
 	var broken: bool = march["wreck"] >= 0.0
@@ -688,10 +688,11 @@ func _process(_delta: float) -> void:
 			if broken:
 				pos.y = lerpf(pos.y, _main.terrain.height_at(p.x, p.y), clampf(ran / 4.0, 0.0, 1.0))
 			var gone := s + ran  # Marching nearly in step, a pair at a time.
-			var beat := i * 0.04
+			gone += i * 0.05
 			@warning_ignore("integer_division")
-			mi.mesh = _looks[(i / 3 + i) % 2][light][PeopleModels.step(gone, beat)]
-			mi.position = pos + Vector3(0, PeopleModels.bob(gone, beat), 0)
+			mi.mesh = _looks[(i / 3 + i) % 2][light]
+			PeopleModels.stride(mi, gone)
+			mi.position = pos + Vector3(0, PeopleModels.bob(gone), 0)
 			mi.rotation.y = atan2(dir.x, dir.y)
 
 

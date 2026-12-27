@@ -644,8 +644,12 @@ func _process(_delta: float) -> void:
 				face = at[1] * (1.0 if b.state == "go" else -1.0)
 			if face.length_squared() > 0.0001:
 				v.rotation.y = atan2(face.x, face.y)
-			var bob := 0.04 if b.state != "work" else 0.02
-			v.position.y += absf(sin(t * (9.0 if KINDS[b.kind]["animal"] else 7.0) + i)) * bob
+			if KINDS[b.kind]["animal"]:
+				v.position.y += absf(sin(t * 9.0 + i)) * (0.04 if b.state != "work" else 0.02)
+			else:
+				v.position.y += PeopleModels.pace(v, p)
+				if b.state == "work":
+					v.position.y += absf(sin(t * 7.0 + i)) * 0.02
 	for k in _views:
 		var pool: Array = _views[k]
 		for j in range(used[k], pool.size()):
@@ -665,7 +669,7 @@ func _view(kind: String, i: int) -> MeshInstance3D:
 	while pool.size() <= i:
 		var m: MeshInstance3D
 		if FIGURES.has(kind):
-			m = PeopleModels.figure(FIGURES[kind], VillagerView.shared_material())
+			m = PeopleModels.figure(FIGURES[kind], PeopleModels.gait_material())
 		else:
 			m = PeopleModels.animal(ANIMALS[kind], VillagerView.shared_material())
 		add_child(m)

@@ -64,7 +64,7 @@ var _found: Array = []
 var _views: Array = []  ## One Node3D of WAGONS wagons per caravan slot.
 var _wagon_meshes := {}  ## Good -> ArrayMesh.
 var _ox: ArrayMesh
-var _carter: Array[ArrayMesh] = []  ## The carter in each pose of walking.
+var _carter: ArrayMesh
 var _carter_mat: Material
 
 
@@ -416,10 +416,10 @@ func _process(_delta: float) -> void:
 			# On the road beside the ox, not on its very edge.
 			var beside := minf(1.5, RoadSurface.half_width(c) - 0.4)
 			var side := Vector2(-dir.y, dir.x) * beside + dir * 2.5
-			var gone := _meters(c)
+			var gone := _meters(c) + i * 0.5
 			var stands: float = _main.road_surface.height(c, along + 2.5, beside)
-			man.mesh = _carter[PeopleModels.step(gone, i * 0.37)]
-			man.position = Vector3(p.x + side.x, stands + PeopleModels.bob(gone, i * 0.37), p.y + side.y)
+			PeopleModels.stride(man, gone)
+			man.position = Vector3(p.x + side.x, stands + PeopleModels.bob(gone), p.y + side.y)
 			man.rotation.y = yaw
 
 
@@ -450,14 +450,14 @@ func _view(k: int) -> Node3D:
 	while _views.size() <= k:
 		var n := Node3D.new()
 		add_child(n)
-		if _carter.is_empty():
+		if _carter == null:
 			_ox = PeopleModels.figure_mesh("ox", false, PeopleModels.ANIMALS)
 			var v := Villager.new()
 			v.first_name = Names.MALE[0]
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 77
-			_carter = PeopleModels.walk(VillagerView.build_body(v, rng))
-			_carter_mat = VillagerView.shared_material()
+			_carter = VillagerView.build_body(v, rng)
+			_carter_mat = PeopleModels.gait_material()
 		for i in WAGONS:
 			var wagon := MeshInstance3D.new()
 			wagon.material_override = VillageBuilder.shared()
@@ -467,7 +467,7 @@ func _view(k: int) -> Node3D:
 			ox.material_override = VillageBuilder.shared()
 			n.add_child(ox)
 			var man := MeshInstance3D.new()
-			man.mesh = _carter[0]
+			man.mesh = _carter
 			man.material_override = _carter_mat
 			n.add_child(man)
 		_views.append(n)

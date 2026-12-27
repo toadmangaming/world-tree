@@ -20,7 +20,6 @@ var _label := Label3D.new()
 var _ring := MeshInstance3D.new()
 var _prop := MeshInstance3D.new()
 var _shown_prop := ""
-var _bob := 0.0
 var _phase := 0.0  ## Offsets work animations so neighbours don't swing in step.
 
 
@@ -43,11 +42,12 @@ func setup(v: Villager, _rng: RandomNumberGenerator) -> void:
 	for light: bool in [false, true]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = PeopleModels.mesh(look.model, look.skin, look.hair, look.cloth, light)
-		mi.material_override = shared_material()
+		mi.material_override = PeopleModels.gait_material()
 		if light:
 			mi.visibility_range_begin = PeopleModels.FULL_DETAIL_RANGE
 		else:
 			mi.visibility_range_end = PeopleModels.FULL_DETAIL_RANGE
+		PeopleModels.set_shape(mi, look.model)
 		_body.add_child(mi)
 	_prop.material_override = shared_material()
 	_prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -94,9 +94,11 @@ func refresh(delta: float, visible_to_player: bool, selected: bool) -> void:
 		var dir := villager.pos - position
 		if Vector2(dir.x, dir.z).length() > 0.0005:
 			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), clampf(delta * 8.0, 0.0, 1.0))
-		_bob += delta * 10.0
 	position = villager.pos
-	_body.position.y = absf(sin(_bob)) * 0.06 if moving else 0.0
+	var bodies := _body.get_children()
+	var dip := PeopleModels.pace(bodies[0], villager.pos, _body.scale.y)
+	PeopleModels.pace(bodies[1], villager.pos, _body.scale.y)
+	_body.position.y = dip if moving else 0.0
 	_body.rotation = Vector3.ZERO
 	var t := Time.get_ticks_msec() * 0.001 + _phase
 	var pose := "chop" if villager.activity == "chop" else ("" if moving else villager.pose)

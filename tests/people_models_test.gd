@@ -36,9 +36,24 @@ func _initialize() -> void:
 		_check(near.visibility_range_end == far.visibility_range_begin, "%s hands over to its light version" % name)
 		_check(_count(far.mesh) * 2 < _count(near.mesh), "%s light version is under half the size" % name)
 		near.free()
+	_walking()
 	_animals()
 	print("people models: %s" % ("OK" if _failed == 0 else "%d FAILED" % _failed))
 	quit(1 if _failed > 0 else 0)
+
+
+## Legs swing as someone is moved about, their light model with them, and keep still while they stand.
+func _walking() -> void:
+	var body := PeopleModels.figure("levy", PeopleModels.gait_material())
+	PeopleModels.pace(body, Vector3.ZERO)
+	var still: Vector4 = body.get_instance_shader_parameter("gait")
+	for i in 20:
+		PeopleModels.pace(body, Vector3(0, 0, 0.02 * (i + 1)))
+	var walking: Vector4 = body.get_instance_shader_parameter("gait")
+	_check(still.y == 0.0 and walking.y == 1.0, "standing still, then a full stride")
+	_check(absf(fposmod(walking.x - still.x, 1.0) - 0.4 / PeopleModels.STRIDE) < 0.001, "the stride follows the ground covered")
+	_check((body.get_child(0) as MeshInstance3D).get_instance_shader_parameter("gait") == walking, "the light model walks in step")
+	body.free()
 
 
 func _animals() -> void:

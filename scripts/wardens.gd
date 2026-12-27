@@ -354,7 +354,7 @@ func _process(_delta: float) -> void:
 				used += 1
 			v.visible = true
 			v.position = _ground(Vector2(b.pos.x, b.pos.z) + off)
-			v.position.y += absf(sin(t * 6.0 + k)) * (0.08 if b.state == "walk" else 0.0)
+			v.position.y += PeopleModels.pace(v, v.position)
 			v.rotation.y = atan2(b.face.x, b.face.y)
 	for k in range(used, _views.size()):
 		_views[k].visible = false
@@ -371,7 +371,7 @@ func _process(_delta: float) -> void:
 
 func _view(i: int, pool: Array, model: String) -> MeshInstance3D:
 	while pool.size() <= i:
-		var v := PeopleModels.figure(model, VillagerView.shared_material())
+		var v := PeopleModels.figure(model, PeopleModels.gait_material())
 		add_child(v)
 		pool.append(v)
 	return pool[i]

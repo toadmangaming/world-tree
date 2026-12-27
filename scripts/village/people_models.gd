@@ -13,12 +13,53 @@ const NATURE := "res://assets/models/nature/"  ## tools/blender/nature.py
 const WAGON := "res://assets/models/wagon/"  ## tools/blender/wagon.py
 const FULL_DETAIL_RANGE := 40.0  ## Past this the light bodies are drawn.
 const GREY := 0.6  ## Matches Tint.BASE in tools/blender/kit.py.
-const STEPS := 16  ## Poses in one walking cycle (two steps).
-const STRIDE := 1.35  ## Meters a person covers in one cycle.
+const STRIDE := 1.35  ## Meters a person covers in two steps.
 const HIP := 0.82  ## Height the legs swing from.
 const KNEE := 0.42
 const TWO_MEN := ["farmer", "woodcutter", "merchant", "guard"]  ## Jobs with a second man's look.
 
+const GAIT := """
+shader_type spatial;
+instance uniform vec4 gait = vec4(0.0, 0.0, 0.0, 1.0);  // Where in the stride (0 to 1), how much of one, how much a skirt sways (0: trousers), size.
+const float HIP = %f;
+const float KNEE = %f;
+
+vec3 swing(vec3 v, float a) {
+	return vec3(v.x, v.y * cos(a) - v.z * sin(a), v.y * sin(a) + v.z * cos(a));
+}
+
+void vertex() {
+	if (!OUTPUT_IS_SRGB) {
+		COLOR.rgb = mix(pow((COLOR.rgb + 0.055) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
+	}
+	vec3 at = VERTEX / gait.w;
+	// Hands and what they hold hang outside the legs.
+	if (gait.y > 0.0 && at.y < HIP && (abs(at.x) <= (gait.z > 0.0 ? 0.6 : 0.21) || (gait.w > 1.2 && at.y < 0.33))) {
+		float a = 6.2831853 * gait.x + (at.x > 0.0 ? 0.0 : 3.1415927);
+		// Less for the hem in the middle and just under the hip, so nothing tears.
+		float give = smoothstep(0.0, 0.06, abs(at.x)) * smoothstep(0.0, 0.18, HIP - at.y) * gait.y;
+		float bend = (1.0 - smoothstep(KNEE - 0.06, KNEE + 0.06, at.y)) * max(cos(a), 0.0) * 0.75 * give;
+		float hip = -sin(a) * 0.42 * give;
+		if (gait.z > 0.0) {  // A skirt sways as one piece, one side forward and then the other.
+			bend = 0.0;
+			hip = -sin(6.2831853 * gait.x) * 0.2 * gait.z * clamp(at.x / 0.2, -1.0, 1.0) * smoothstep(0.0, 0.5, HIP - at.y) * gait.y;
+		}
+		vec3 v = swing(at - vec3(0.0, KNEE, 0.0), bend) + vec3(0.0, KNEE - HIP, 0.0);
+		VERTEX = (swing(v, hip) + vec3(0.0, HIP, 0.0)) * gait.w;
+		NORMAL = swing(swing(NORMAL, bend), hip);
+	}
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.9;
+}
+"""
+
+const SKIRTS := {"zealot": 1.0, "witch_hunter": 1.0, "herbalist": 1.0, "elder": 0.4, "wanderer": 0.4}  ## How much robes sway; less beside a staff.
+const SIZES := {"warden": 1.5}  ## Models bigger than people.
+
+static var _gait: ShaderMaterial
 static var _base := {}  ## Model file -> mesh arrays with sRGB colours, loaded once.
 static var _figures := {}  ## Model file -> a figure's finished mesh, shared by all who wear it.
 
@@ -45,6 +86,7 @@ static func figure(name: String, material: Material, dir: String = FIGURES) -> M
 		else:
 			mi.visibility_range_end = FULL_DETAIL_RANGE
 	near.add_child(far)
+	set_shape(near, name)
 	return near
 
 
@@ -108,8 +150,8 @@ static func mesh(name: String, skin: Color, hair: Color, cloth: Color, light: bo
 	return out
 
 
-## A man-at-arms in his lord's or kingdom's colours, walking (see walk()): the guard's red tabard
-## takes `field` and its gold trim `charge`. The second set is the light model.
+## A man-at-arms in his lord's or kingdom's colours: the guard's red tabard takes `field` and its
+## gold trim `charge`. The second mesh is the light model.
 static func soldier(name: String, field: Color, charge: Color) -> Array:
 	var out := []
 	for light: bool in [false, true]:
@@ -127,47 +169,63 @@ static func soldier(name: String, field: Color, charge: Color) -> Array:
 		arrays[Mesh.ARRAY_COLOR] = colors
 		var tinted := ArrayMesh.new()
 		tinted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		out.append(walk(tinted))
+		out.append(tinted)
 	return out
 
 
-## `mesh` (a person facing +Z) in STEPS poses of walking, legs swinging and knees bending. Show
-## number step(distance walked), and the feet keep pace with the ground at any speed.
-static func walk(source: Mesh) -> Array[ArrayMesh]:
-	var out: Array[ArrayMesh] = []
-	for k in STEPS:
-		var arrays := source.surface_get_arrays(0)
-		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		for i in verts.size():
-			var v := verts[i]
-			if v.y >= HIP or absf(v.x) > 0.21:  # Hands and what they hold hang outside the legs.
-				continue
-			var a := TAU * k / STEPS + (0.0 if v.x > 0.0 else PI)
-			# Less for the hem in the middle and just under the hip, so nothing tears.
-			var give := smoothstep(0.0, 0.06, absf(v.x)) * smoothstep(0.0, 0.18, HIP - v.y)
-			var bend := smoothstep(KNEE + 0.06, KNEE - 0.06, v.y) * maxf(cos(a), 0.0) * 0.75 * give
-			var knee := Basis(Vector3.RIGHT, bend)
-			var hip := Basis(Vector3.RIGHT, -sin(a) * 0.42 * give)
-			v = Vector3(0, KNEE, 0) + knee * (v - Vector3(0, KNEE, 0))
-			verts[i] = Vector3(0, HIP, 0) + hip * (v - Vector3(0, HIP, 0))
-			normals[i] = hip * (knee * normals[i])
-		arrays[Mesh.ARRAY_VERTEX] = verts
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		out.append(mesh)
-	return out
+## Puts person `body` (and its light model, if it has one as a child) at `meters` walked, legs swinging
+## with the ground; `amount` 0 stands still, 1 is a full stride. Needs gait_material().
+static func stride(body: GeometryInstance3D, meters: float, amount := 1.0) -> void:
+	var shape: Vector2 = body.get_meta("gait_shape", Vector2(0, 1))
+	var at := Vector4(fposmod(meters / STRIDE / shape.y, 1.0), amount, shape.x, shape.y)
+	body.set_instance_shader_parameter("gait", at)
+	for child in body.get_children():
+		if child is GeometryInstance3D:
+			child.set_instance_shader_parameter("gait", at)
 
 
-## Which pose of walk() goes with having walked `meters`; `offset` (0 to 1) sets people out of step.
-static func step(meters: float, offset: float = 0.0) -> int:
-	return int(fposmod(meters / STRIDE + offset, 1.0) * STEPS) % STEPS
+## Tells stride() how the model `name` walks: in a skirt or robe, and how big it is.
+static func set_shape(body: GeometryInstance3D, name: String) -> void:
+	var sway: float = SKIRTS.get(name.left(-2) if name.right(2) in ["_m", "_f"] else name, 1.0 if name.ends_with("_f") else 0.0)
+	body.set_meta("gait_shape", Vector2(sway, SIZES.get(name, 1.0)))
+
+
+## The same for someone who is simply moved about: call it each frame with where they stand now
+## (world). Works out how far they have walked. `size` is their scale. Returns how far the hips dip.
+static func pace(body: GeometryInstance3D, at: Vector3, size := 1.0) -> float:
+	var now := Time.get_ticks_msec()
+	var last: Vector3 = body.get_meta("pace_at", at)
+	var gone: float = body.get_meta("pace_gone", float(body.get_instance_id() % 97) * 0.13)  # Out of step with each other.
+	var moved := Vector2(at.x - last.x, at.z - last.z).length()
+	if moved > 0.0005:
+		body.set_meta("pace_at", at)
+		body.set_meta("pace_moved", now)
+		if moved < 6.0:  # Farther is a jump, or another person using this body.
+			gone += moved / size
+			body.set_meta("pace_gone", gone)
+	elif not body.has_meta("pace_at"):
+		body.set_meta("pace_at", at)
+	# Villagers think a few times a second, so a short pause isn't a stop.
+	var goal := 1.0 if now - int(body.get_meta("pace_moved", -1000)) < 200 else 0.0
+	var amount := move_toward(float(body.get_meta("pace_amount", 0.0)), goal, 0.12)
+	body.set_meta("pace_amount", amount)
+	stride(body, gone, amount)
+	return bob(gone) * amount * size
 
 
 ## How far the hips dip at the widest point of a step, for `meters` walked.
-static func bob(meters: float, offset: float = 0.0) -> float:
-	return -0.035 * (1.0 - cos(TAU * 2.0 * (meters / STRIDE + offset))) * 0.5
+static func bob(meters: float) -> float:
+	return -0.035 * (1.0 - cos(TAU * 2.0 * meters / STRIDE)) * 0.5
+
+
+## The people's material: vertex colours, and legs that swing as stride() says.
+static func gait_material() -> ShaderMaterial:
+	if _gait == null:
+		var shader := Shader.new()
+		shader.code = GAIT % [HIP, KNEE]
+		_gait = ShaderMaterial.new()
+		_gait.shader = shader
+	return _gait
 
 
 static func _load(path: String) -> Array:
