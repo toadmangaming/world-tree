@@ -108,6 +108,7 @@ var feedback: Feedback  ## Rising words and the reward bell.
 var town_life: TownLife  ## How the generated towns feel about the tree.
 var houses: Houses  ## The lords who hold those towns, and what they think of the tree.
 var lords_panel: LordsPanel
+var realms: Realms  ## The kingdoms: whose land is whose, what each crown thinks of the tree, their wars.
 var caravans: Caravans  ## Trade between the towns the tree knows.
 var wardens: Wardens  ## The tree's bands of root wardens.
 var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
@@ -222,6 +223,11 @@ func _ready() -> void:
 		_sight_signature = ""
 		rebuild_perception()
 		evolution.refresh())
+	realms = Realms.new()
+	add_child(realms)
+	realms.setup(self, WORLD_SEED)
+	realms.message.connect(func(text: String): if hud != null: hud.add_message(text))
+	realms.banner.connect(func(text: String): if hud != null: hud.show_banner(text))
 	caravans = Caravans.new()
 	add_child(caravans)
 	caravans.setup(self)
@@ -371,6 +377,7 @@ func sim_step(delta: float) -> void:
 	town_life.sim_step(delta)
 	houses.sim_step(delta)
 	caravans.sim_step(delta)
+	realms.sim_step(delta)
 	wardens.sim_step(delta)
 	tree.step(delta, daylight())
 	seeking.sim_step(delta)
@@ -900,6 +907,7 @@ func use_power(power: String) -> bool:
 			town_life.felt("writhe")
 			houses.writhe()
 			caravans.writhe()
+			realms.writhe()
 			if n > 0:
 				houses.deed(Roads.THORNWICK, "writhe")
 			var z := church.writhe(1.0 + tree.skills.level("strangling_roots"))

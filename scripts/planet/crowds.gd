@@ -167,8 +167,10 @@ func _begin(focus: Vector3, t: float) -> void:
 	_n_who_seed = PackedInt64Array()
 	_n_who_ctx = PackedInt32Array()
 	_n_who_si = PackedInt32Array()
-	var capital_name: String = _heights.settlements.capital.get("name", "the capital") if _heights.settlements != null else "the capital"
 	var f2 := Vector2(focus.x, focus.z)
+	var capital_name: String = _heights.settlements.capital.get("name", "the capital") if _heights.settlements != null else "the capital"
+	if _main.get("realms") != null:
+		capital_name = _main.realms.capital_name(f2)
 	# Townsfolk fill the streets around where the camera looks, as far as it can make them out: a
 	# close camera gets a few busy streets rather than people spread thin over the whole town.
 	var town_range := TOWN_RANGE
@@ -586,6 +588,7 @@ func describe(t: float, hour: float) -> Dictionary:
 	if not town.is_empty():
 		ctx["mood"] = TownLife.talk_mood(town)
 		ctx["good"] = Caravans.GOODS[Caravans.good_of(town["s"])][0]
+		ctx.merge(_main.realms.talk(String(town["s"]["id"])))
 		var h: Dictionary = _main.houses.holder(String(town["s"]["id"]))
 		if not h.is_empty():
 			ctx["lord_talk"] = _main.houses.talk(String(town["s"]["id"]))

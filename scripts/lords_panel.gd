@@ -27,6 +27,7 @@ func setup(main) -> void:
 	_text.custom_minimum_size = Vector2(500, 560)
 	_text.add_theme_font_size_override("normal_font_size", 14)
 	_text.add_theme_font_size_override("bold_font_size", 17)
+	_text.meta_clicked.connect(_pressed)
 	add_child(_text)
 	visible = false
 
@@ -47,13 +48,51 @@ func _process(delta: float) -> void:
 
 func refresh() -> void:
 	_wait = 1.0
-	var lines := describe(_main.houses, _main.town_life, _main.sim_time / _main.DAY_LENGTH)
+	var today: float = _main.sim_time / _main.DAY_LENGTH
+	var lines := crowns(_main.realms, today) + describe(_main.houses, _main.town_life, today)
 	var body := "\n".join(lines)
 	if _text.text != body:
 		_text.text = body
 
 
-## The panel's text. `today` is the game time in days.
+## A link in the text was clicked: "gift crown:0" or "aid capital".
+func _pressed(meta: Variant) -> void:
+	var parts := String(meta).split(" ")
+	var why: String = _main.realms.gift(parts[1]) if parts[0] == "gift" else _main.realms.aid(parts[1])
+	if why != "":
+		_main.hud.add_message(why)
+	refresh()
+
+
+## The kingdoms the tree has heard of, for the top of the panel (nothing before the first).
+static func crowns(realms: Realms, today: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	var known := realms.met()
+	if known.is_empty():
+		return out
+	out.append("[b]Kingdoms[/b]   [color=#aaaaaa]H closes[/color]")
+	if not realms.war.is_empty():
+		out.append("[color=#e0a05c]%s[/color]" % realms.war_line())
+	out.append("")
+	for r: Dictionary in known:
+		out.append("[color=#%s]██[/color] [b]%s[/b], %s" % [(r["color"] as Color).to_html(false), r["name"], Realms.TEMPERS[r["temper"]]])
+		out.append("Ruled by %s, to the %s." % [r["crown"], Realms.compass(r["capital"]["pos"])])
+		out.append("%s  %s" % [bar(r["attitude"]), Realms.feeling(r)])
+		var deeds: Array = r["deeds"]
+		for i in range(deeds.size() - 1, maxi(deeds.size() - 3, -1), -1):
+			out.append("   [color=#%s]%s[/color] [color=#888888]%s[/color]" % ["9be37a" if deeds[i][1] else "e38a7a", deeds[i][2],
+				ago(today, deeds[i][0] / realms._main.DAY_LENGTH)])
+		var g := realms.cost(Realms.GIFT_COST)
+		var links := "[url=gift %s]Send a gift[/url] [color=#888888](%d energy, %d nutrients)[/color]" % [r["id"], g.x, g.y]
+		if not realms.war.is_empty() and [realms.war["a"], realms.war["b"]].has(r["id"]):
+			var a := realms.cost(Realms.AID_COST)
+			links += "   [url=aid %s]Feed their army[/url] [color=#888888](%d, %d)[/color]" % [r["id"], a.x, a.y]
+		out.append(links)
+		out.append("")
+	return out
+
+
+## The lords' part of the panel. `today` is the game time in days.
 static func describe(houses: Houses, life: TownLife, today: float) -> PackedStringArray:
 	var out := PackedStringArray(["[b]Lords of the land[/b]   [color=#aaaaaa]H closes[/color]", ""])
 	if houses.houses.is_empty():

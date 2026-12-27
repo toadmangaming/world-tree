@@ -252,9 +252,9 @@ func _thornwick_target() -> Dictionary:
 ## lattices that can hold them, so wide searches for cities stay cheap.
 func _of_tier_near(p: Vector2, radius: float, min_tier: int) -> Array:
 	var found := []
-	var cap: Dictionary = _settlements.capital
-	if not cap.is_empty() and p.distance_to(cap["pos"]) < radius:
-		found.append(cap)
+	for cap in _settlements.capitals():
+		if p.distance_to(cap["pos"]) < radius:
+			found.append(cap)
 	var lattices := [Settlements.CITY, Settlements.TOWN, Settlements.VILLAGE]
 	for lattice in lattices:
 		if lattice == Settlements.VILLAGE and min_tier > Settlements.VILLAGE:

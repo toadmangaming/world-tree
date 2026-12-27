@@ -143,6 +143,18 @@ const LINES := {
 		"You can't give {good} away here. Two valleys over they'll fight you for it.",
 		"My cousin drives the {good}. He says the road moves some nights. He also drinks.",
 	],
+	"war": [
+		"They want one man from every third house for the war with {enemy}. We're the third house.",
+		"No wagons from {enemy} since the fighting started. You don't know how much you like their cheese till it stops.",
+		"My boy marched on Tuesday. He took his good boots. I told him not to.",
+		"{enemy} burned two farms at the border, or we burned theirs. Depends who's drunk.",
+		"The crown took half the oats for the horses. The horses eat better than I do.",
+	],
+	"realm": [
+		"{crown} has a new tax on windows. So we've fewer windows.",
+		"I met a man from {enemy} once. He talked funny and paid in full.",
+		"All of {realm} and they put the worst road here.",
+	],
 	"lord": [
 		"{lord}'s steward was round about the rent. He counted the hens, the thief.",
 		"House {house} wants the road mended before the frost. We're to do it, naturally.",
@@ -257,6 +269,10 @@ static func _topic(person: Dictionary, ctx: Dictionary, hour: float, rng: Random
 		return "crusade"  # The church has turned on the tree; it's all anyone talks about.
 	if ctx.get("mood", "") != "" and not ctx.has("to") and rng.randf() < 0.3:
 		return ctx["mood"]  # Roots are in their fields: how the town feels about the tree.
+	if ctx.get("at_war", false) and not ctx.has("to") and rng.randf() < 0.25:
+		return "war"
+	if ctx.get("enemy", "") != "" and not ctx.has("to") and rng.randf() < 0.07:
+		return "realm"
 	if ctx.get("good", "") != "" and not ctx.has("to") and rng.randf() < 0.12:
 		return "trade"  # What the town sells, and the carters who take it.
 	if ctx.get("lord_talk", "") != "" and not ctx.has("to") and rng.randf() < 0.15:
@@ -280,4 +296,5 @@ static func _fill(text: String, ctx: Dictionary, rng: RandomNumberGenerator) -> 
 		"to": ctx.get("to", "the next town"), "capital": ctx.get("capital", "the capital"), "name": neighbour,
 		"district": ctx.get("district", "this street"), "craft": ctx.get("craft", ""),
 		"lord": ctx.get("lord", "his lordship"), "house": ctx.get("house", ""),
-		"good": ctx.get("good", "goods")})
+		"good": ctx.get("good", "goods"), "realm": ctx.get("realm", "the kingdom"),
+		"crown": ctx.get("crown", "The crown"), "enemy": ctx.get("enemy", "the neighbours")})

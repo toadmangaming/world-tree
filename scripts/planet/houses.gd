@@ -94,7 +94,7 @@ static func identity(s: Dictionary) -> Dictionary:
 	rng.seed = hash([int(s["seed"]), "house"])
 	rng.randi()
 	var female := rng.randf() < 0.45
-	var royal: bool = s.get("capital", false)
+	var royal: bool = s.get("capital", false) or s.get("crown", false)
 	var firsts: Array = Names.FEMALE if female else Names.MALE
 	var first: String = firsts[rng.randi() % firsts.size()]
 	var title := ("Queen" if female else "King") if royal else ("Lady" if female else "Lord")
@@ -131,7 +131,7 @@ static func seat_of(settlements: Settlements, s: Dictionary) -> Dictionary:
 					best_d = p.distance_to(o["pos"])
 					best = o
 	var city := settlements.cell(Vector2i(floori(p.x / Settlements.CITY_CELL), floori(p.y / Settlements.CITY_CELL)), Settlements.CITY)
-	for o: Dictionary in [city, settlements.capital]:
+	for o: Dictionary in [city] + settlements.capitals():
 		if not o.is_empty() and p.distance_to(o["pos"]) / 1.3 < best_d:
 			best_d = p.distance_to(o["pos"]) / 1.3
 			best = o
@@ -141,7 +141,7 @@ static func seat_of(settlements: Settlements, s: Dictionary) -> Dictionary:
 func _new_house(seat: Dictionary) -> Dictionary:
 	var h := identity(seat)
 	h["seat"] = {"id": seat["id"], "name": seat["name"], "pos": seat["pos"], "people": seat["people"],
-		"seed": seat["seed"], "capital": seat.get("capital", false)}
+		"seed": seat["seed"], "capital": seat.get("capital", false), "crown": seat.get("crown", false)}
 	h["standing"] = [0.0, -0.15, 0.05, 0.0, -0.1][h["want"]]
 	h["stance"] = ""  # "", "ally" or "foe"
 	h["fealty"] = false
@@ -287,6 +287,8 @@ func _leaning(h: Dictionary, own: PackedStringArray) -> float:
 			out += 0.1 - 0.5 * maxf(fear - 0.1, 0.0)
 		REALM:
 			out -= 0.3 if church.active else 0.15
+	if _main.realms != null:
+		out += _main.realms.lean_on_lords(own[0])  # What their king or queen thinks.
 	return clampf(out, -1.0, 1.0)
 
 
@@ -322,12 +324,16 @@ func deed(id: String, kind: String) -> void:
 			return
 	h["standing"] = clampf(float(h["standing"]) + float(DEEDS[kind][0][h["want"]]), -1.0, 1.0)
 	h["deeds"].append([_main.sim_time, kind, name])
+	if _main.realms != null:
+		_main.realms.deed(id, kind, name)
 	if h["deeds"].size() > MEMORY:
 		h["deeds"].pop_front()
 
 
 ## The cathedral fell: every lord the tree knows hears of it, wherever they sit.
 func seat_fell(capital: String) -> void:
+	if _main.realms != null:
+		_main.realms.seat_fell(capital)
 	for seat in houses:
 		var h: Dictionary = houses[seat]
 		h["standing"] = clampf(float(h["standing"]) + float(DEEDS["cathedral"][0][h["want"]]), -1.0, 1.0)
@@ -541,7 +547,7 @@ func to_dict() -> Dictionary:
 		var h: Dictionary = houses[seat]
 		var s: Dictionary = h["seat"]
 		out[seat] = {"name": s["name"], "pos": [s["pos"].x, s["pos"].y], "people": s["people"],
-			"seed": str(s["seed"]), "capital": s["capital"], "standing": h["standing"], "stance": h["stance"],
+			"seed": str(s["seed"]), "capital": s["capital"], "crown": s["crown"], "standing": h["standing"], "stance": h["stance"],
 			"fealty": h["fealty"], "deeds": h["deeds"], "gift": h["next_gift"], "cut": h["next_cut"]}
 	return {"houses": out, "of": of}
 
@@ -556,7 +562,7 @@ func from_dict(d: Dictionary) -> void:
 		var e: Dictionary = saved[seat]
 		# The seed goes through text: JSON numbers would round it, and change who the house is.
 		var h := _new_house({"id": seat, "name": e["name"], "pos": Vector2(e["pos"][0], e["pos"][1]),
-			"people": int(e["people"]), "seed": int(String(e["seed"])), "capital": bool(e["capital"])})
+			"people": int(e["people"]), "seed": int(String(e["seed"])), "capital": bool(e["capital"]), "crown": bool(e.get("crown", false))})
 		h["standing"] = float(e["standing"])
 		h["stance"] = String(e["stance"])
 		h["fealty"] = bool(e["fealty"])

@@ -8,7 +8,9 @@ extends RefCounted
 ## town cell (24 km) a market town, a city cell (192 km) a city. Each cell rolls once, weighted by
 ## how livable the land is (biome, height, a river nearby). Bigger places win: a village too close
 ## to a town is dropped, and so on up. The capital is placed once, 30 to 50 km from the spawn on
-## the best land found there, and the land around it is settled more densely (the kingdom).
+## the best land found there, and the land around it is settled more densely (the kingdom). Up to
+## three neighbouring kingdoms have their capitals farther out (`crowns`); past those, every city
+## rules the land around it (see Realms).
 ##
 ## Thornwick, the hand-built village by the tree, is not part of this; nothing is generated within
 ## HOME_CLEAR of the spawn so the starting valley and its wild patches stay as they are.
@@ -23,7 +25,11 @@ const HOME_CLEAR := 3600.0  ## Nothing generated this close to the spawn.
 const CAPITAL_NEAR := 30000.0
 const CAPITAL_FAR := 50000.0
 const CAPITAL_PEOPLE := 20000
-const KINGDOM_RADIUS := 60000.0  ## Around the capital, towns and villages are more common.
+const CROWN_NEAR := 85000.0  ## The neighbouring kingdoms' capitals lie this far from the spawn...
+const CROWN_FAR := 135000.0
+const CROWN_TURNS := [1.75, PI, -1.75]  ## ...in these directions, turned from the way to the home capital.
+const CROWN_PEOPLE := Vector2i(11000, 18000)
+const KINGDOM_RADIUS := 60000.0  ## Around a capital, towns and villages are more common.
 ## Chance a cell holds a settlement on the best land; poorer land scales it down.
 const VILLAGE_CHANCE := 0.55
 const TOWN_CHANCE := 0.5
@@ -49,6 +55,7 @@ const NAME_END := [
 ]
 
 var capital := {}
+var crowns: Array = []  ## Capitals of the neighbouring kingdoms, like `capital` but marked "crown".
 var _heights_ref: WeakRef  ## WorldHeight owns this object, so only a weak link back.
 var _seed := 0
 var _cells := {}  ## Vector3i(cell x, cell z, tier) -> Dictionary (empty: no settlement).
@@ -59,7 +66,9 @@ func setup(heights: WorldHeight, world_seed: int) -> void:
 	_heights_ref = weakref(heights)
 	_seed = world_seed
 	_cells.clear()
+	crowns = []
 	capital = _place_capital()
+	crowns = _place_crowns()
 
 
 func _heights() -> WorldHeight:
@@ -72,8 +81,9 @@ func _heights() -> WorldHeight:
 func in_rect(rect: Rect2) -> Array:
 	var found := []
 	var grown := rect.grow(_reach(CITY))
-	if grown.has_point(capital["pos"]):
-		_add_if_touching(found, capital, rect)
+	for c in capitals():
+		if grown.has_point(c["pos"]):
+			_add_if_touching(found, c, rect)
 	for tier in [CITY, TOWN, VILLAGE]:
 		var size := _cell_size(tier)
 		var g := rect.grow(_reach(tier))
@@ -100,6 +110,11 @@ func near(x: float, z: float, radius: float) -> Array:
 		func(s: Dictionary) -> bool: return p.distance_to(s["pos"]) < radius)
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return p.distance_squared_to(a["pos"]) < p.distance_squared_to(b["pos"]))
 	return found
+
+
+## The home capital and its neighbours' (placed once, not on a lattice).
+func capitals() -> Array:
+	return [capital] + crowns if not capital.is_empty() else []
 
 
 func _add_if_touching(found: Array, s: Dictionary, rect: Rect2) -> void:
@@ -186,7 +201,10 @@ func _roll(c: Vector2i, tier: int) -> Dictionary:
 	if best == Vector2.INF or best.length() < HOME_CLEAR:
 		return {}
 	var chance: float = [VILLAGE_CHANCE, VILLAGE_CHANCE, TOWN_CHANCE, CITY_CHANCE][tier]
-	var kingdom: float = 1.0 - smoothstep(KINGDOM_RADIUS * 0.5, KINGDOM_RADIUS, best.distance_to(capital.get("pos", Vector2.INF)))
+	var to_capital := INF
+	for o in capitals():
+		to_capital = minf(to_capital, best.distance_to(o["pos"]))
+	var kingdom: float = 1.0 - smoothstep(KINGDOM_RADIUS * 0.5, KINGDOM_RADIUS, to_capital)
 	if tier != CITY:
 		chance = minf(chance * (1.0 + kingdom * 0.6), 0.95)
 	if roll > chance * best_live:
@@ -207,9 +225,9 @@ func _roll(c: Vector2i, tier: int) -> Dictionary:
 func _crowded(s: Dictionary) -> bool:
 	var p: Vector2 = s["pos"]
 	var tier: int = s["tier"]
-	if not capital.is_empty():
-		var room := 150000.0 if tier == CITY else float(capital["radius"]) + float(s["radius"]) + 1500.0
-		if p.distance_to(capital["pos"]) < room:
+	for o in capitals():
+		var room := 150000.0 if tier == CITY else float(o["radius"]) + float(s["radius"]) + 1500.0
+		if p.distance_to(o["pos"]) < room:
 			return true
 	var lattice_tier := VILLAGE if tier == HAMLET else tier
 	for bigger in range(lattice_tier + 1, CITY + 1):
@@ -295,6 +313,32 @@ func _place_capital() -> Dictionary:
 		"seed": hash([_seed, "plan", "capital"]), "capital": true}
 	s["name"] = _name(s["seed"], CITY)
 	return s
+
+
+## The neighbouring kingdoms' capitals: one in each of CROWN_TURNS, on the best land there. Any that
+## would stand in the sea or on bare rock is left out.
+func _place_crowns() -> Array:
+	var out := []
+	var toward: float = (capital["pos"] as Vector2).angle()
+	for i in CROWN_TURNS.size():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([_seed, "crown", i])
+		rng.randi()
+		var spots := []
+		for k in 40:
+			var a: float = toward + CROWN_TURNS[i] + rng.randf_range(-0.45, 0.45)
+			var p := Vector2.from_angle(a) * rng.randf_range(CROWN_NEAR, CROWN_FAR)
+			spots.append([land_score(p.x, p.y), p.round()])
+		spots.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		if spots[0][0] < 0.2:
+			continue
+		var people := rng.randi_range(CROWN_PEOPLE.x, CROWN_PEOPLE.y)
+		var s := {"id": "crown:%d" % i, "tier": CITY, "pos": spots[0][1], "people": people,
+			"radius": radius_for(CITY, people), "core": core_radius(CITY, people),
+			"seed": hash([_seed, "plan", "crown", i]), "capital": false, "crown": true}
+		s["name"] = _name(s["seed"], CITY)
+		out.append(s)
+	return out
 
 
 static func _name(seed_value: int, tier: int) -> String:

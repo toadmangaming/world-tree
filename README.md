@@ -112,6 +112,18 @@ the church's favour, the crown, or peace, so the same deed can please one lord a
 - An enemy sends axemen to cut your roots in their towns every two days. Writhe (3), or wardens or a levy standing
   there, turns them back.
 
+### Kingdoms
+
+Your valley lies in one of four kingdoms, each with a capital, a crown and a temper: devout, warlike, trading, or of the
+old ways. You hear of your own ruler with the first village you meet, and of the others from carters after that. The top
+of the lords panel (H) shows what each crown thinks of you, and lets you send gifts.
+
+- A friendly crown sends tribute, warms its lords to you, and asks the archbishop to hold off his crusades.
+- A hostile crown turns its lords against you and sends knights to the crusades.
+- Kingdoms go to war with each other. Traders stop crossing the border, barns empty, and soldiers march out of towns
+  you know. You can feed either army from the panel, or Writhe (3) under a column that crosses your roots.
+- The winner takes land. Zoom out to the planet view (M) to see the borders.
+
 ### Traders
 
 Each town your roots reach sells one thing (grain, wool, timber, ale, salt fish, cloth or iron) and sends wagons of it
