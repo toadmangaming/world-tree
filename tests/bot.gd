@@ -46,7 +46,7 @@ static func chase_finds(main, tree: TreeState, roots: RootNetwork) -> bool:
 ## Like a player who notices trouble: Writhe at any threat that has reached the tree, if there's
 ## the energy for it.
 static func fight_threats(main, tree: TreeState) -> void:
-	if main.threats == null or tree.energy < main.WRITHE_COST:
+	if main.threats == null or tree.energy < main.writhe_cost():
 		return
 	if not main.seasons.fire.is_empty():
 		main.use_power("writhe")
@@ -55,6 +55,12 @@ static func fight_threats(main, tree: TreeState) -> void:
 		if b.state == "work":
 			main.use_power("writhe")
 			return
+
+
+## Picks the wildest gift (the third) as soon as an Age ends.
+static func take_gift(main) -> void:
+	if not main.ages.pending().is_empty():
+		main.ages.choose(Ages.AGES[main.ages.age]["gifts"][2])
 
 
 ## Uses whatever power the open prayers ask for, as long as the tree can afford it.
@@ -71,7 +77,7 @@ static func answer_prayers(main, tree: TreeState) -> void:
 				if not main.raining and tree.energy > main.rain_call_cost() and main.use_power("rain"):
 					return
 			"wolves":
-				if tree.energy > main.WRITHE_COST and main.petitions._root_near_fold() and main.use_power("writhe"):
+				if tree.energy > main.writhe_cost() and main.petitions._root_near_fold() and main.use_power("writhe"):
 					return
 
 

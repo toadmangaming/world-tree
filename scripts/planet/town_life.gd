@@ -408,7 +408,7 @@ func _meters(t: Dictionary) -> Vector2:
 ## Returns the names of the towns that felt it.
 func felt(kind: String) -> PackedStringArray:
 	var out := PackedStringArray()
-	var sweet: float = 1.0 + 0.5 * _main.tree.skills.level("sweet_fruit")
+	var sweet: float = (1.0 + 0.5 * _main.tree.skills.level("sweet_fruit")) * _main.ages.mult("fruit")
 	var home := place(Roads.THORNWICK)
 	if not home.is_empty() and kind != "writhe":  # The lord only hears of a Writhe someone saw (main).
 		_tell_lord(Roads.THORNWICK, "fed" if kind == "fruit" and home["food"] < 0.3 else kind)
@@ -428,7 +428,7 @@ func felt(kind: String) -> PackedStringArray:
 				t["love"] = minf(t["love"] + (0.08 if t["food"] < 0.5 else 0.03), 1.0)
 				t["food"] = minf(t["food"] + 0.1, 1.0)
 			"writhe":
-				t["fear"] = minf(t["fear"] + 0.12, 1.0)
+				t["fear"] = minf(t["fear"] + 0.12 * _main.ages.mult("dread"), 1.0)
 				t["love"] = maxf(t["love"] - 0.03, 0.0)
 		if kind != "fruit":
 			_tell_lord(id, kind)

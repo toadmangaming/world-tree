@@ -975,7 +975,7 @@ func broadcast(type: String, pos: Vector3, radius: float, subject: String) -> vo
 # --- Tree powers ------------------------------------------------------------------------------
 
 func bear_fruit() -> void:
-	var sweet := 1.0 + 0.5 * _tree.skills.level("sweet_fruit")
+	var sweet: float = (1.0 + 0.5 * _tree.skills.level("sweet_fruit")) * _main.ages.mult("fruit")
 	food += 25.0 * sweet
 	for v in villagers:
 		if knows_tree:
@@ -1014,7 +1014,7 @@ func heal(index: int) -> bool:
 
 
 func offering_mult() -> float:
-	return (2.0 if _tree.skills.has("pilgrims") else 1.0) * _main.seasons.effect("gifts")
+	return (2.0 if _tree.skills.has("pilgrims") else 1.0) * _main.seasons.effect("gifts") * _main.ages.mult("gifts")
 
 
 ## Frightens everyone outside within `radius` of `pos`. Returns how many.

@@ -41,6 +41,12 @@ var toughness := 0.0  ## Share of all harm shrugged off (iron veins, set by Find
 var old_reach := 0.0  ## Extra share of reach (pieces of the older tree, set by Finds).
 var season_growth := 1.0  ## Season's multiplier on the cost of growing taller (set by Seasons).
 var season_thirst := 1.0  ## And on how much water the leaves need.
+## Multipliers from the gifts chosen at the end of each Age (set by Ages).
+var gift_harm := 1.0
+var gift_reach := 1.0
+var gift_light := 1.0
+var gift_growth := 1.0
+var gift_regen := 1.0
 var offshoot_count := 0  ## Set by the game; Grafting turns offshoots into extra light.
 
 
@@ -80,7 +86,7 @@ func die_back() -> float:
 func hurt(amount: float) -> void:
 	if grace > 0.0:
 		return
-	health = maxf(health - amount * (1.0 - toughness), 0.0)
+	health = maxf(health - amount * (1.0 - toughness) * gift_harm, 0.0)
 	if health <= 0.0:
 		broken = true
 
@@ -102,7 +108,7 @@ func nutrient_cap() -> float:
 
 
 func root_reach() -> float:
-	return (4.0 + height * REACH_PER_HEIGHT) * (1.0 + 0.25 * skills.level("long_roots")) * (1.0 + old_reach) * reach_scale()
+	return (4.0 + height * REACH_PER_HEIGHT) * (1.0 + 0.25 * skills.level("long_roots")) * (1.0 + old_reach) * gift_reach * reach_scale()
 
 
 ## The current stage's reach multiplier (STAGE_REACH).
@@ -136,7 +142,7 @@ func water_need_per_sec() -> float:
 func growth_cost_per_meter() -> Vector2:
 	# Gets steeper as the tree grows, so later stages take longer.
 	# Tyler asked for a slightly slower pace again, so the base cost is 25% higher.
-	var steep := 1.25 * (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown")) * season_growth
+	var steep := 1.25 * (1.0 + 0.15 * height) * (1.0 - 0.08 * skills.level("tall_crown")) * season_growth * gift_growth
 	return Vector2((25.0 + 25.0 * height) * steep, (3.0 + 3.0 * height) * steep)
 
 
@@ -170,7 +176,7 @@ func step(delta: float, light: float) -> void:
 	water -= used
 	hydration = used / need if need > 0.0 else 1.0
 	light = effective_light(light)
-	var sun := 1.25 if skills.has("evo_sun") else 1.0
+	var sun := (1.25 if skills.has("evo_sun") else 1.0) * gift_light
 	if skills.has("solar_crown"):
 		sun *= 1.2
 	sun *= 1.0 + 0.04 * skills.level("grafting") * offshoot_count
@@ -181,7 +187,7 @@ func step(delta: float, light: float) -> void:
 	if hydration < 0.25:
 		hurt(THIRST_HURT * (1.0 - 0.4 * skills.level("drought_roots")) * delta)
 	elif hydration > 0.6 and energy > energy_reserve():
-		heal(HEALTH_REGEN * (1.0 + 0.5 * skills.level("heartwood")) * delta)
+		heal(HEALTH_REGEN * (1.0 + 0.5 * skills.level("heartwood")) * gift_regen * delta)
 	if auto_grow:
 		_grow(delta)
 

@@ -49,6 +49,7 @@ func _run(main) -> void:
 				Bot.maybe_grow_root(main, tree, soil, roots)
 			Bot.fight_threats(main, tree)
 			Bot.answer_prayers(main, tree)
+			Bot.take_gift(main)
 		if not stage_times.has(tree.stage):
 			stage_times[tree.stage] = t
 		if t >= next_report:
