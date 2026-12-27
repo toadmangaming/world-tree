@@ -559,60 +559,25 @@ static func sheep(points: Array, rng: RandomNumberGenerator) -> Node3D:
 	return flock
 
 
-## A covered merchant wagon pulled by an ox. Faces +Z. `light_ox` is for wagons seen in numbers.
-static func wagon(light_ox: bool = false) -> Node3D:
-	var kit := _kit()
-	var wood := Color(0.40, 0.28, 0.17)
-	var plank := wood.lightened(0.12)
-	kit.box(Vector3(0, 0.75, 0), Vector3(1.5, 0.2, 2.8), wood)  # Bed.
-	for x: float in [-0.72, 0.72]:
-		kit.box(Vector3(x, 1.0, 0), Vector3(0.08, 0.36, 2.8), plank)  # Side boards.
-	kit.box(Vector3(0, 1.0, 1.38), Vector3(1.5, 0.36, 0.08), plank)
-	kit.box(Vector3(0, 1.0, -1.38), Vector3(1.5, 0.36, 0.08), plank)
-	# Canvas tilt over three hoops.
-	var canvas := Color(0.88, 0.84, 0.72)
-	kit.xf = Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3(1.0, 1.0, 0.9)), Vector3(0, 1.15, -1.25))
-	kit.cylinder(Vector3.ZERO, 0.76, 2.5, canvas, 12)
-	for z: float in [0.12, 1.25, 2.38]:
-		kit.cylinder(Vector3(0, z, 0), 0.79, 0.08, canvas.darkened(0.25), 12)
-	kit.xf = Transform3D.IDENTITY
-	kit.box(Vector3(0, 0.95, -1.26), Vector3(1.0, 0.55, 0.05), Color(0.35, 0.28, 0.2))  # Opening at the back.
-	# Spoked wheels.
-	for x: float in [-0.84, 0.84]:
-		for z: float in [-0.9, 0.9]:
-			_wheel(kit, Vector3(x, 0.45, z), 0.45, signf(x), Color(0.30, 0.21, 0.13))
-	kit.box(Vector3(0, 0.5, 0.9), Vector3(1.75, 0.08, 0.08), wood.darkened(0.2))  # Axles.
-	kit.box(Vector3(0, 0.5, -0.9), Vector3(1.75, 0.08, 0.08), wood.darkened(0.2))
-	kit.box(Vector3(0, 0.75, 2.2), Vector3(0.1, 0.1, 1.8), wood)  # Pole.
-	kit.box(Vector3(0, 1.0, 1.25), Vector3(1.2, 0.08, 0.35), plank)  # Driver's bench.
-	# Crates and a barrel tucked in the back.
-	kit.box(Vector3(-0.35, 1.05, -0.8), Vector3(0.5, 0.4, 0.5), Color(0.55, 0.42, 0.26))
-	kit.cylinder(Vector3(0.35, 0.85, -0.75), 0.22, 0.55, Color(0.45, 0.32, 0.2), 8)
-	var cart := _finish(kit)
-	(cart.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
-		PeopleModels.placed("ox", light_ox, Transform3D(Basis.IDENTITY, Vector3(0, 0, 3.4))))
-	var root := Node3D.new()
-	root.add_child(cart)
-	return root
+## A covered merchant wagon pulled by an ox. Faces +Z. The cart is from tools/blender/wagon.py, the ox
+## stands 3.4 m ahead, and both are one mesh of two surfaces. `light` gives just the light one, for
+## wagons seen in numbers; otherwise it swaps to it with distance.
+static func wagon(light: bool = false) -> Node3D:
+	if light:
+		var only := MeshInstance3D.new()
+		only.mesh = _wagon_mesh(true)
+		only.material_override = shared()
+		return _holder(only)
+	return _holder(_model(_wagon_mesh(false), _wagon_mesh(true)))
 
 
-## A spoked cart wheel standing on edge, facing along x (`side` is which way is outward).
-static func _wheel(kit: MeshKit, c: Vector3, r: float, side: float, color: Color) -> void:
-	var n := 10
-	var rim := []
-	for i in n:
-		var a := TAU * i / n
-		rim.append(c + Vector3(0, sin(a) * r, cos(a) * r))
-	for i in n:
-		var a: Vector3 = rim[i]
-		var b: Vector3 = rim[(i + 1) % n]
-		kit.tube(a, b, 0.05, 0.05, color, 4, false)
-	for i in 6:
-		var a := TAU * i / 6.0
-		kit.tube(c, c + Vector3(0, sin(a), cos(a)) * r * 0.95, 0.025, 0.025, color.lightened(0.1), 4, false)
-	kit.xf = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), c + Vector3(side * 0.06, 0, 0))
-	kit.cylinder(Vector3(0, -0.08, 0), 0.08, 0.16, color.darkened(0.2), 6)  # Hub.
-	kit.xf = Transform3D.IDENTITY
+static func _wagon_mesh(light: bool) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+		PeopleModels.figure_mesh("cart", light, PeopleModels.WAGON).surface_get_arrays(0))
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+		PeopleModels.placed("ox", light, Transform3D(Basis.IDENTITY, Vector3(0, 0, 3.4))))
+	return mesh
 
 
 static func material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
