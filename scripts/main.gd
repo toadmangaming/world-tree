@@ -358,7 +358,7 @@ func load_game() -> bool:
 	_sight_signature = ""
 	rebuild_perception()
 	evolution.refresh()
-	_last_evolution = tree.skills.evolution()
+	_last_evolution = tree.skills.look()
 	Legacy.note(self)  # A save from before seeds may have finished Ages already.
 	return true
 
@@ -503,16 +503,19 @@ func heal_cost() -> float:
 
 func _on_skills_changed() -> void:
 	# Only redo sight and rot when a skill that changes them was bought (earning points also lands here).
-	var sig := "%.2f/%d/%s/%s" % [tree.root_sight(), tree.skills.level("watchers_eye"), tree.skills.evolution(),
+	var sig := "%.2f/%d/%s/%s" % [tree.root_sight(), tree.skills.level("watchers_eye"), tree.skills.look(),
 		tree.skills.has("rot_bloom")]
 	if sig == _sight_signature:
 		return
 	_sight_signature = sig
 	rebuild_perception()
 	evolution.refresh()
-	var evo := tree.skills.evolution()
+	var evo := tree.skills.look()
 	if evo != _last_evolution:
-		if _last_evolution == "" and hud != null and sim_time > 0.0:
+		if Skills.BLENDS.has(evo) and hud != null and sim_time > 0.0:
+			hud.show_banner("You have become the %s\n%s" % [Skills.BLENDS[evo]["name"], Skills.BLENDS[evo]["line"]])
+			hud.add_message("%s Its own power is on 0." % Skills.BLENDS[evo]["text"])
+		elif _last_evolution == "" and hud != null and sim_time > 0.0:
 			var line: String = {
 				"evo_death": "Your sap turns black. The ground around your roots begins to rot.",
 				"evo_storm": "Thunder rolls out of a clear sky. The storms have found you.",
@@ -583,7 +586,7 @@ func hour() -> float:
 func daylight() -> float:
 	var phase := fmod(sim_time / DAY_LENGTH + 0.02, 1.0)  # start at dawn
 	var light := clampf(sin(phase * TAU) * 1.3 + 0.45, 0.0, 1.0)
-	return light * (0.6 if raining else 1.0) * seasons.effect("light")
+	return light * (0.6 if raining and not tree.skills.is_blend("Sunstorm") else 1.0) * seasons.effect("light")
 
 
 ## Moves the floating origin with the camera so what is drawn stays near (0, 0, 0).
@@ -650,7 +653,7 @@ func _add_offshoot(p: Vector3, ready_at := -1.0) -> void:
 	add_child(view)
 	view.position = Vector3(p.x, terrain.height_at(p.x, p.z) - 0.05, p.z)
 	view.rotation.y = offshoots.size() * 1.7
-	view.set_look(tree.skills.evolution())
+	view.set_look(tree.skills.look())
 	_offshoot_views.append(view)
 
 
@@ -702,7 +705,7 @@ func _process(delta: float) -> void:
 	var elevation := clampf(sin(phase * TAU), 0.0, 1.0)
 	_sun.rotation = Vector3(-0.5 - elevation * 0.75, phase * TAU * 0.5 + 0.6, 0)
 	var light := daylight()
-	if raining and tree.skills.has("evo_storm"):
+	if raining and tree.skills.has("evo_storm") and not tree.skills.is_blend("Sunstorm"):
 		light *= 0.55  # Storm clouds gather over the Storm Oak.
 	_sun.light_energy = 0.12 + light * 1.1
 	_sun.light_color = Color(0.55, 0.65, 1.0).lerp(Color(1.0, 0.95, 0.85), clampf(light * 2.0, 0.0, 1.0))
@@ -829,6 +832,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.add_message(why if why != "" else "Wardens step out of the bark at your foot. Right-click near your roots to send them through the roots.")
 			KEY_9:
 				hud.add_message(finds.release_spirit())
+			KEY_0:
+				hud.add_message(evolution.use_power(rig.screen_to_ground(get_viewport().get_mouse_position()), true))
+				petitions.power_used("evolution")
 			KEY_7:
 				var target = rig.screen_to_ground(get_viewport().get_mouse_position())
 				hud.add_message(evolution.use_power(target))
