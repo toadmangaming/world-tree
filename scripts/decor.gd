@@ -20,7 +20,29 @@ func build(height_at: Callable, world_seed: int, water_level: float) -> void:
 	_add_grass(height_at, water_level)
 	_add_rocks(height_at, water_level)
 	_add_forest(height_at, water_level)
+	_add_near_detail(height_at)
 	_cut_into_squares()
+
+
+## The MultiMeshes made so far hold the light models; hand their instances to NearDetail, which
+## draws the ones by the camera in full.
+func _add_near_detail(height_at: Callable) -> void:
+	var near := NearDetail.new()
+	near.setup([pine_mesh(false), pine_mesh(true), oak_mesh(), rock_mesh()], height_at, 3)
+	var bufs: Array = []
+	for kind: String in ["Pines", "Firs", "Oaks", "Rocks"]:
+		var inst: MultiMeshInstance3D = get_node(kind)
+		inst.material_override = near.light_material
+		var buf := PackedFloat32Array()
+		for item: Array in _placed.get(inst.multimesh, []):
+			var t: Transform3D = item[0]
+			var c: Color = item[1]
+			buf.append_array(PackedFloat32Array([t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x,
+				t.basis.x.y, t.basis.y.y, t.basis.z.y, t.origin.y, t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z,
+				c.r, c.g, c.b, c.a]))
+		bufs.append(buf)
+	near.add_group(0, Vector3.ZERO, Rect2(-200.0, -200.0, 400.0, 400.0), bufs)
+	add_child(near)
 
 
 ## Splits each MultiMesh into squares (same instances, same order within a square), each culled on
@@ -134,7 +156,7 @@ func _add_grass(height_at: Callable, water_level: float) -> void:
 func _add_rocks(height_at: Callable, water_level: float) -> void:
 	var count := 600
 	_village_clearance = WorldLayout.VILLAGE_RADIUS + 14.0
-	var mm := _make_multimesh(rock_mesh(), count)
+	var mm := _make_multimesh(rock_mesh(true), count)
 	for i in count:
 		var p := _scatter(height_at, water_level, 3.0, 195.0)
 		var s := _rng.randf_range(0.15, 1.4)
@@ -145,14 +167,15 @@ func _add_rocks(height_at: Callable, water_level: float) -> void:
 	var inst := MultiMeshInstance3D.new()
 	inst.name = "Rocks"
 	inst.multimesh = mm
-	inst.material_override = _material(Color.WHITE, 1.0)
 	add_child(inst)
 
 
 func _add_forest(height_at: Callable, water_level: float) -> void:
 	# Three kinds of tree, each one MultiMesh (one draw call) of a flat-shaded, vertex-coloured mesh.
+	# These are the light models; NearDetail draws the full ones by the camera.
 	# Instance colours tint each tree a little so no two look quite the same.
-	var kinds := [["Pines", pine_mesh(false), 0.45], ["Firs", pine_mesh(true), 0.2], ["Oaks", oak_mesh(), 0.35]]
+	var kinds := [["Pines", pine_mesh(false, true), 0.45], ["Firs", pine_mesh(true, true), 0.2],
+		["Oaks", oak_mesh(true), 0.35]]
 	var count := 1100
 	_village_clearance = WorldLayout.VILLAGE_RADIUS + 18.0
 	var placed := [[], [], []]
@@ -172,79 +195,22 @@ func _add_forest(height_at: Callable, water_level: float) -> void:
 		var inst := MultiMeshInstance3D.new()
 		inst.name = kinds[k][0]
 		inst.multimesh = mm
-		inst.material_override = _material(Color.WHITE, 0.9)
 		add_child(inst)
 
 
-## A conifer: a short trunk under stacked, faceted cones of needles, dark green and a little lighter
-## at each tier's tip. `tall` gives a narrower fir with one more tier. About 5.6 m tall at scale 1.
-static func pine_mesh(tall: bool) -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.06
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 31 if tall else 17
-	kit.tube(Vector3.ZERO, Vector3(0, 1.4, 0), 0.2, 0.13, Color(0.36, 0.25, 0.17), 5, false)
-	var tiers := 4 if tall else 3
-	var green := Color(0.17, 0.33, 0.18) if tall else Color(0.2, 0.37, 0.19)
-	for t in tiers:
-		var f := float(t) / tiers
-		var base_y := 1.0 + f * (4.6 if tall else 3.6)
-		var radius := lerpf(1.25 if tall else 1.55, 0.55, f)
-		var h := lerpf(2.0, 1.5, f) if not tall else lerpf(1.9, 1.4, f)
-		var c := green.lightened(f * 0.12)
-		var sides := 7
-		var a0 := rng.randf() * TAU
-		var tip := Vector3(rng.randf_range(-0.05, 0.05), base_y + h, rng.randf_range(-0.05, 0.05))
-		var ring: Array[Vector3] = []
-		for i in sides:
-			var a := a0 + TAU * i / sides
-			var r := radius * rng.randf_range(0.85, 1.1)
-			ring.append(Vector3(cos(a) * r, base_y + rng.randf_range(-0.15, 0.1), sin(a) * r))
-		for i in sides:
-			var p0 := ring[i]
-			var p1 := ring[(i + 1) % sides]
-			kit.tri(p1, p0, tip, c)
-			kit.tri(p0, p1, Vector3(0, base_y + 0.35, 0), c.darkened(0.35))  # Shaded underside.
-	return kit.commit()
+## The pine, fir, oak and boulder models (tools/blender/nature.py), full or light. `tall` is the fir.
+static func pine_mesh(tall: bool, light: bool = false) -> ArrayMesh:
+	return PeopleModels.figure_mesh("fir" if tall else "pine", light, PeopleModels.NATURE)
 
 
-## A broadleaf tree: a stout trunk with two limbs and a crown of chunky, faceted leaf clumps.
-static func oak_mesh() -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.05
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 23
-	var wood := Color(0.36, 0.26, 0.18)
-	kit.tube(Vector3(0, -0.1, 0), Vector3(0.05, 2.0, 0), 0.24, 0.16, wood, 6, false)
-	kit.tube(Vector3(0.05, 1.8, 0), Vector3(0.8, 2.9, 0.3), 0.12, 0.06, wood, 4)
-	kit.tube(Vector3(0.05, 1.9, 0), Vector3(-0.6, 3.0, -0.4), 0.11, 0.06, wood, 4)
-	var leaf := Color(0.29, 0.47, 0.19)
-	kit.ico(Vector3(0, 3.4, 0), Vector3(1.55, 1.25, 1.55), leaf, rng, 0.12, 0, 0.35, 0.1)
-	kit.ico(Vector3(0.85, 3.0, 0.35), Vector3(1.0, 0.85, 1.0), leaf.lightened(0.06), rng, 0.15, 0, 0.35, 0.1)
-	kit.ico(Vector3(-0.75, 3.1, -0.45), Vector3(1.05, 0.9, 1.05), leaf.darkened(0.05), rng, 0.15, 0, 0.35, 0.1)
-	kit.ico(Vector3(0.1, 4.2, -0.1), Vector3(0.9, 0.75, 0.9), leaf.lightened(0.1), rng, 0.15, 0, 0.35, 0.1)
-	return kit.commit()
+## About 5 m tall at scale 1.
+static func oak_mesh(light: bool = false) -> ArrayMesh:
+	return PeopleModels.figure_mesh("oak", light, PeopleModels.NATURE)
 
 
-## A lumpy faceted boulder, grey with a mossy top. About 1 m across at scale 1.
-static func rock_mesh() -> ArrayMesh:
-	var kit := MeshKit.new()
-	kit.jitter = 0.06
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	kit.ico(Vector3(0, 0.1, 0), Vector3(0.55, 0.5, 0.5), Color(0.5, 0.49, 0.46), rng, 0.22, 0, 0.3, 0.0)
-	var mesh := kit.commit()
-	# Tint the upward-facing faces mossy green.
-	var arrays := mesh.surface_get_arrays(0)
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	for i in colors.size():
-		if normals[i].y > 0.75:
-			colors[i] = colors[i].lerp(Color(0.36, 0.44, 0.24), 0.6)
-	arrays[Mesh.ARRAY_COLOR] = colors
-	var out := ArrayMesh.new()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return out
+## A boulder about 1 m across at scale 1.
+static func rock_mesh(light: bool = false) -> ArrayMesh:
+	return PeopleModels.figure_mesh("rock", light, PeopleModels.NATURE)
 
 
 ## For tests/model_gallery.gd: a few of each decor model on flat ground near `at`.
@@ -253,6 +219,12 @@ func gallery(at: Vector3) -> void:
 	_rng.seed = 11
 	_add_forest(flat, -10.0)
 	_add_rocks(flat, -10.0)
+	var full := {"Pines": pine_mesh(false), "Firs": pine_mesh(true), "Oaks": oak_mesh(), "Rocks": rock_mesh()}
+	var material := FogShading.make(Color.WHITE, 0.9)
+	for c in get_children():
+		if c is MultiMeshInstance3D:
+			c.multimesh.mesh = full[String(c.name)]
+			c.material_override = material
 	var row := 0
 	for c in get_children():
 		if c is MultiMeshInstance3D:

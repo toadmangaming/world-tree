@@ -10,6 +10,8 @@ uniform float roughness_value = 0.95;
 uniform float hidden_brightness = 0.2;
 uniform float blight_strength = 0.85;  // 0 for things the blight grows, like the Spore Mother's mushrooms.
 uniform float depth_pull = 0.0;  // Overlay variant only: share of the camera distance to pull toward the camera.
+// Instances standing within hole.z of (hole.x, hole.y), drawn x and z, aren't drawn: NearDetail has them.
+uniform vec3 hole = vec3(0.0);
 
 uniform float season_autumn = 0.0;  // 0..1, greens turned to autumn colours.
 uniform float season_snow = 0.0;  // 0..1, snow lying on whatever faces up.
@@ -33,6 +35,9 @@ float seen_at(vec2 xz) {
 }
 
 void vertex() {
+	if (hole.z > 0.0 && distance(MODEL_MATRIX[3].xz, hole.xy) < hole.z) {
+		VERTEX = vec3(0.0);  // Every corner in one spot: nothing is drawn.
+	}
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	facing_up = normalize(mat3(MODEL_MATRIX) * NORMAL).y;
 #ifdef DEPTH_PULL

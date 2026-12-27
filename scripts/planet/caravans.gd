@@ -440,10 +440,10 @@ func _wagon_mesh(g: int) -> ArrayMesh:
 		var kit := MeshKit.new()
 		var color: Color = GOODS[g][1]
 		for z: float in [-0.75, 0.0, 0.75]:
-			kit.box(Vector3(0, 2.1, z), Vector3(0.9, 0.42, 0.62), color)
-			kit.box(Vector3(0, 2.1, z), Vector3(0.94, 0.46, 0.08), Color(0.35, 0.26, 0.16))
+			kit.box(Vector3(0, 2.44, z - 0.2), Vector3(0.9, 0.42, 0.62), color)
+			kit.box(Vector3(0, 2.44, z - 0.2), Vector3(0.94, 0.46, 0.08), Color(0.35, 0.26, 0.16))
 		for x: float in [-0.95, 0.95]:
-			kit.box(Vector3(x, 1.15, -0.2), Vector3(0.34, 0.5, 1.5), color.darkened(0.12))
+			kit.box(Vector3(x, 1.42, -0.2), Vector3(0.34, 0.5, 1.5), color.darkened(0.12))
 		var mesh: ArrayMesh = kit.commit()
 		for n in base.get_children():
 			if n is MeshInstance3D:

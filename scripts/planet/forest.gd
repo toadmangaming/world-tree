@@ -27,7 +27,7 @@ const GROWTH := {
 var _heights: WorldHeight
 var _seed := 0
 var _meshes: Array[Mesh] = []
-var _material: ShaderMaterial
+var _near: NearDetail  ## The trees by the camera, in full; the tiles draw light models.
 var _mask := FastNoiseLite.new()
 var _tiles := {}  ## Vector2i -> Array of MultiMeshInstance3D.
 var _jobs := {}  ## Vector2i -> task id.
@@ -42,8 +42,11 @@ func setup(heights: WorldHeight, world_seed: int) -> void:
 	_mask.seed = world_seed + 41
 	_mask.frequency = 1.0 / 900.0
 	_mask.fractal_octaves = 3
-	_meshes = [Decor.pine_mesh(false), Decor.pine_mesh(true), Decor.oak_mesh(), Decor.rock_mesh()]
-	_material = FogShading.make(Color.WHITE, 0.9)
+	_meshes = [Decor.pine_mesh(false, true), Decor.pine_mesh(true, true), Decor.oak_mesh(true), Decor.rock_mesh(true)]
+	_near = NearDetail.new()
+	_near.setup([Decor.pine_mesh(false), Decor.pine_mesh(true), Decor.oak_mesh(), Decor.rock_mesh()],
+		heights.height_at, 3)
+	add_child(_near)
 
 
 func _process(_delta: float) -> void:
@@ -70,6 +73,7 @@ func update_view(focus: Vector3) -> void:
 				for inst in _tiles[key]:
 					inst.queue_free()
 				_tiles.erase(key)
+				_near.remove_group(key)
 		var todo := wanted.keys().filter(func(k): return not _tiles.has(k) and not _jobs.has(k) and not _results.has(k))
 		todo.sort_custom(func(a, b): return _gap(a, flat) < _gap(b, flat))
 		for key in todo:
@@ -165,13 +169,14 @@ func _add_tile(key: Vector2i, bufs: Array) -> void:
 		mm.buffer = buf
 		var inst := MultiMeshInstance3D.new()
 		inst.multimesh = mm
-		inst.material_override = _material
+		inst.material_override = _near.light_material
 		if k == 3:
 			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inst.position = Vector3(key.x * TILE, 0.0, key.y * TILE)  # Instances are tile-relative.
 		add_child(inst)
 		insts.append(inst)
 	_tiles[key] = insts
+	_near.add_group(key, Vector3(key.x * TILE, 0.0, key.y * TILE), Rect2(Vector2(key) * TILE, Vector2(TILE, TILE)), bufs)
 	_set_shadows(key, _gap(key, _last) < SHADOW_GAP)
 
 
