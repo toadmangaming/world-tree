@@ -110,6 +110,7 @@ var town_life: TownLife  ## How the generated towns feel about the tree.
 var houses: Houses  ## The lords who hold those towns, and what they think of the tree.
 var lords_panel: LordsPanel
 var realms: Realms  ## The kingdoms: whose land is whose, what each crown thinks of the tree, their wars.
+var road_surface := RoadSurface.new()  ## Where walkers on a drawn road stand.
 var caravans: Caravans  ## Trade between the towns the tree knows.
 var wardens: Wardens  ## The tree's bands of root wardens.
 var globe: GlobeView  ## The whole planet (M, or scroll out past the farthest zoom).
@@ -231,6 +232,7 @@ func _ready() -> void:
 	realms.setup(self, world_seed)
 	realms.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	realms.banner.connect(func(text: String): if hud != null: hud.show_banner(text))
+	road_surface.setup(self)
 	caravans = Caravans.new()
 	add_child(caravans)
 	caravans.setup(self)

@@ -18,6 +18,7 @@ const EVERY := 1.5  ## Days between the wagons a town sends out.
 const MAX_OUT := 4  ## Caravans on the road at once.
 const WAGONS := 3
 const GAP := 8.0  ## Meters from one wagon to the next.
+const LONG := 2.0  ## From the middle of ox and wagon to each end, for tilting with the road.
 const WALK := 2.2  ## m/s near the towns.
 const FAR := 30.0  ## Meters of road covered per game second between them.
 const NEAR := 300.0  ## Meters past a town's edge walked at WALK (at most NEAR_MAX from its middle).
@@ -391,7 +392,8 @@ func _process(_delta: float) -> void:
 			var at := wagon_at(c, i)
 			var p: Vector2 = at[0]
 			var dir: Vector2 = at[1]
-			var pos := Vector3(p.x, _main.terrain.height_at(p.x, p.y) + lift(p), p.y)
+			var along := maxf(_meters(c) - i * GAP, 0.0)
+			var pos := Vector3(p.x, 0.0, p.y)
 			var seen: bool = _main.perception.sees(pos) and _meters(c) >= i * GAP
 			var wagon: MeshInstance3D = view.get_child(i * 2)
 			var man: MeshInstance3D = view.get_child(i * 2 + 1)
@@ -399,14 +401,19 @@ func _process(_delta: float) -> void:
 			man.visible = seen and not wrecked  # They ran.
 			if not seen:
 				continue
+			# Ox and wagon tilt with the road under them, from one end to the other.
+			var fore := _main.road_surface.height(c, along + LONG) as float
+			var aft := _main.road_surface.height(c, along - LONG) as float
+			pos.y = (fore + aft) * 0.5
 			wagon.mesh = _wagon_mesh(c["good"])
 			var yaw := atan2(dir.x, dir.y)
 			var lean := (1.45 if i % 2 == 0 else -1.45) * tip
-			wagon.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, lean), pos + Vector3(0, 0.7 * tip, 0))
+			wagon.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -atan2(fore - aft, LONG * 2.0)) * Basis(Vector3.BACK, lean), pos + Vector3(0, 0.7 * tip, 0))
 			var side := Vector2(-dir.y, dir.x) * 1.5 + dir * 2.5
 			var gone := _meters(c)
+			var stands: float = _main.road_surface.height(c, along + 2.5, 1.5)
 			man.mesh = _carter[PeopleModels.step(gone, i * 0.37)]
-			man.position = pos + Vector3(side.x, PeopleModels.bob(gone, i * 0.37), side.y)
+			man.position = Vector3(p.x + side.x, stands + PeopleModels.bob(gone, i * 0.37), p.y + side.y)
 			man.rotation.y = yaw
 
 

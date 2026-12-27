@@ -52,6 +52,7 @@ var _ob_c := PackedVector2Array()
 var _ob_u := PackedVector2Array()
 var _ob_h := PackedVector2Array()
 var _grid := {}  ## Vector2i -> PackedInt32Array of box indices.
+var decks: Array = []  ## [bridge, width] of the streets laid so far.
 var _rivers: Array = []  ## [centre (local), radius] no-build circles where a river runs.
 var _wobble: Array = []  ## How a town's rings bulge (empty for villages).
 
@@ -210,11 +211,16 @@ func _plan_town(s: Dictionary) -> void:
 	var a0: float = road_angles[0]
 	# Cobbled inside the walls (or the built-up core), packed earth beyond, like the country roads.
 	for road in mains:
-		var inner := _sub_line(road, 0.0, R - (road[0] as Vector2).length())
-		var outer := _sub_line(road, R - (road[0] as Vector2).length(), INF)
+		var cut: float = R - (road[0] as Vector2).length()
+		if not _rivers.is_empty():  # Not in the middle of a bridge.
+			var cum := Crowds._running(road)
+			while cut < cum[cum.size() - 1] and _to_water(Crowds._at(road, cum, cut)[0]) < Bridges.BANK + 6.0:
+				cut += 4.0
+		var inner := _sub_line(road, 0.0, cut)
+		var outer := _sub_line(road, cut, INF)
 		for part in [[inner, 1], [outer, 0]]:
 			if part[0].size() >= 2:
-				for piece in _dry_pieces(part[0]):
+				for piece in _dry_pieces(part[0], 8.0 if city else 6.5):
 					_add_street(piece, 8.0 if city else 6.5, part[1])
 	# Sorted round the circle, for the gaps between them below.
 	road_angles.sort()
@@ -677,6 +683,9 @@ func _find_rivers(reach: float) -> void:
 
 func _add_street(line: PackedVector2Array, width: float, kind: int) -> void:
 	streets.append([line, width, kind])
+	if not _rivers.is_empty():
+		for br in _bridges(line):
+			decks.append([br, width])
 	for i in line.size() - 1:
 		var a := line[i]
 		var b := line[i + 1]
@@ -709,7 +718,7 @@ func _join_to_street(p: Vector2, max_d: float, width: float) -> void:
 ## Returns the pieces that were kept.
 ## `line` with any stretch that runs along in a river, where no bridge could cross, moved to the bank.
 func _ashore(line: PackedVector2Array, width: float) -> PackedVector2Array:
-	if _rivers.is_empty() or line.size() < 2 or _dry_pieces(line).size() == 1:
+	if _rivers.is_empty() or line.size() < 2 or _dry_pieces(line, width).size() == 1:
 		return line
 	var fine := PackedVector2Array([line[0]])
 	for i in line.size() - 1:
@@ -757,13 +766,30 @@ func _bridges(line: PackedVector2Array) -> Array:
 	return Bridges.find(_heights, world)
 
 
-## `line` cut wherever it would lie in the water without a bridge to carry it.
-func _dry_pieces(line: PackedVector2Array) -> Array:
+## `line` cut wherever it would lie in the water without a bridge to carry it, or where its bridge
+## would run into one already there. Bridges are worked out from each piece again when it is drawn
+## and can come out differently near its ends, so the pieces are checked until they hold.
+func _dry_pieces(line: PackedVector2Array, width: float) -> Array:
 	if _rivers.is_empty():
 		return [line]
-	var bridges := _bridges(line)
+	var out := [line]
+	for round_ in 4:
+		var next := []
+		for piece: PackedVector2Array in out:
+			next.append_array(_cut_wet(piece, width))
+		var same := next == out
+		out = next
+		if same:
+			break
+	return out
+
+
+func _cut_wet(line: PackedVector2Array, width: float) -> Array:
+	var margin := minf(width * 0.5, 3.0)  # Room for the street's round end.
+	var bridges := _bridges(line).filter(func(br: Array) -> bool:
+		return not decks.any(func(d: Array) -> bool: return Bridges.collide(br, width, d[0], d[1])))
 	var out := []
-	var run := PackedVector2Array([line[0]]) if _to_water(line[0]) > 1.0 else PackedVector2Array()
+	var run := PackedVector2Array([line[0]]) if _to_water(line[0]) > margin else PackedVector2Array()
 	for i in line.size() - 1:
 		var a := line[i]
 		var b := line[i + 1]
@@ -771,7 +797,7 @@ func _dry_pieces(line: PackedVector2Array) -> Array:
 		var last := a
 		for k in range(1, n + 1):
 			var p := a.lerp(b, float(k) / n)
-			if _to_water(p) > 1.0 or Bridges.covers(bridges, p + center, 3.0):
+			if _to_water(p) > margin or Bridges.covers(bridges, p + center, 3.0):
 				if run.is_empty() or k == n:
 					run.append(p)
 				last = p
@@ -795,7 +821,7 @@ static func _length(line: PackedVector2Array) -> float:
 
 func _add_street_clipped(line: PackedVector2Array, width: float, kind: int) -> Array:
 	var out := []
-	for piece: PackedVector2Array in _dry_pieces(line):
+	for piece: PackedVector2Array in _dry_pieces(line, width):
 		out.append_array(_add_street_unblocked(piece, width, kind))
 	return out
 

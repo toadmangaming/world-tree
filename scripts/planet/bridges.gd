@@ -8,6 +8,7 @@ const FINE := 4.0  ## Meters between checks across a river.
 const BANK := 6.0  ## How far past the water's edge each end of the bridge rests.
 const CLEAR := 2.2  ## Deck height above the river bed, at least.
 const DECK_LIFT := 0.55  ## Deck top above the higher bank: over the road ribbon (0.42) that runs under its ends.
+const RAMP_MAX := 10.0  ## Longest ramp up onto a deck.
 const MAX_SPAN := 140.0  ## Longest stretch of water a bridge crosses.
 const TIMBER := Color(0.46, 0.34, 0.22)
 const TIMBER_DARK := Color(0.34, 0.25, 0.17)
@@ -100,7 +101,7 @@ static func add(kit: MeshKit, a: Vector2, b: Vector2, deck: float, bed: float, w
 		if rise < 0.12:
 			continue
 		var x0: float = end[0] * length * 0.5
-		var x1: float = x0 + end[0] * clampf(rise * 10.0, 1.5, 10.0)  # Gentle, so the deck's shadow doesn't fall on it.
+		var x1: float = x0 + end[0] * ramp_length(rise)
 		var hw := width * 0.5
 		var top0 := Vector3(x0, deck, -hw)
 		var top1 := Vector3(x0, deck, hw)
@@ -138,6 +139,23 @@ static func add(kit: MeshKit, a: Vector2, b: Vector2, deck: float, bed: float, w
 				for side in [-1.0, 1.0]:
 					kit.box(Vector3(x, bed - 0.3 + h * 0.5, side * w * 0.38), Vector3(0.3, h, 0.3), dark)
 	kit.xf = old
+
+
+## How long the ramp is that climbs `rise` meters: gentle, so the deck's shadow doesn't fall on it.
+static func ramp_length(rise: float) -> float:
+	return clampf(rise * 10.0, 1.5, RAMP_MAX)
+
+
+## The bridges in `list` whose decks or ramps come near `p`.
+static func near(list: Array, p: Vector2) -> Array:
+	return list.filter(func(br: Array) -> bool:
+		return p.distance_to((br[0] + br[1]) * 0.5) < (br[0] as Vector2).distance_to(br[1]) * 0.5 + RAMP_MAX + 5.0)
+
+
+## Whether bridges `a` and `b`, `wa` and `wb` meters wide, run into each other.
+static func collide(a: Array, wa: float, b: Array, wb: float) -> bool:
+	var close := Geometry2D.get_closest_points_between_segments(a[0], a[1], b[0], b[1])
+	return close[0].distance_to(close[1]) < (wa + wb) * 0.5 + 1.0
 
 
 ## True if the point (x, z) lies on one of `bridges` (as returned by find), within `margin` of its

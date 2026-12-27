@@ -96,6 +96,35 @@ func _process(_delta: float) -> bool:
 				break
 	_check(joined == through.size(), "all %d of the capital's through roads meet its main streets (%d do)" % [through.size(), joined])
 
+	# Walkers stand on the road as it is drawn: compare RoadSurface with the ribbon's own triangles.
+	var home_town: Dictionary = {}
+	for s in heights.settlements.near(0, 0, 12000.0):
+		if s["tier"] >= Settlements.VILLAGE:
+			home_town = s
+			break
+	var link: Array = roads.links_of(home_town)[0]
+	var trip := {"from": home_town, "to": link[0], "path": link[1], "cum": Crowds._running(link[1])}
+	var tiles := {}
+	var worst_gap := 0.0
+	var ground_gap := 0.0
+	var checked := 0
+	var start := Roads.plan_extent(home_town) + 60.0
+	for k in 60:
+		var at_s := start + k * 5.3
+		var off := 1.2 if k % 2 == 0 else -0.7
+		var at_road := Crowds._at(trip["path"], trip["cum"], at_s)
+		var dir2: Vector2 = at_road[1]
+		var q: Vector2 = at_road[0] + Vector2(-dir2.y, dir2.x) * off
+		var tile := Vector2i((q / RoadStreamer.TILE).floor())
+		if not tiles.has(tile):
+			tiles[tile] = RoadStreamer.build_tile(tile, heights)
+		var drawn := _drawn_height(tiles[tile], q - Vector2(tile) * RoadStreamer.TILE)
+		if not is_nan(drawn):
+			checked += 1
+			worst_gap = maxf(worst_gap, absf(_main.road_surface.height(trip, at_s, off) - drawn))
+			ground_gap = maxf(ground_gap, absf(_main.terrain.height_at(q.x, q.y) + RoadStreamer.LIFT - drawn))
+	print("walkers against the drawn road at %d spots: %.3f m off at most (the plain ground: %.2f m)" % [checked, worst_gap, ground_gap])
+	_check(checked > 30 and worst_gap < 0.05, "walkers stand on the drawn road")
 	# Bridges: wherever a road crosses running water, with both ends on dry ground.
 	t0 = Time.get_ticks_msec()
 	var bridges := 0
@@ -177,3 +206,22 @@ func _map(file: String, area: Rect2, places: Array, all: Array, heights: WorldHe
 				if dx * dx + dy * dy <= r * r and px >= 0 and py >= 0 and px < n and py < n:
 					img.set_pixel(px, py, Color(0.9, 0.3, 0.25))
 	img.save_png(file)
+
+
+## Height of a built square's road ribbon at `p` (relative to its corner), or NAN where there is none.
+static func _drawn_height(parts: Array, p: Vector2) -> float:
+	if parts.is_empty() or parts[0].is_empty():
+		return NAN
+	var v: PackedVector3Array = parts[0][Mesh.ARRAY_VERTEX]
+	var idx: Variant = parts[0][Mesh.ARRAY_INDEX]
+	var best := NAN
+	for t in (idx.size() if idx != null else v.size()) / 3:
+		var a := v[idx[t * 3] if idx != null else t * 3]
+		var b := v[idx[t * 3 + 1] if idx != null else t * 3 + 1]
+		var c := v[idx[t * 3 + 2] if idx != null else t * 3 + 2]
+		var a2 := Vector2(a.x, a.z)
+		if a2.distance_to(p) < 20.0 and Geometry2D.point_is_inside_triangle(p, a2, Vector2(b.x, b.z), Vector2(c.x, c.z)):
+			var n := (b - a).cross(c - a)
+			var y := a.y - (n.x * (p.x - a.x) + n.z * (p.y - a.z)) / n.y
+			best = y if is_nan(best) else maxf(best, y)
+	return best

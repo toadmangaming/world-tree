@@ -20,11 +20,11 @@ func setup(main) -> void:
 	# Under the speed buttons, clear of the readout on the left and the listen-in panel on the right.
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
-	offset_top = 96  # Clear of the banner above and the messages below.
-	offset_bottom = 96
+	offset_top = 140  # Clear of a two-line banner above and the messages below.
+	offset_bottom = 140
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_text.bbcode_enabled = true
-	_text.custom_minimum_size = Vector2(500, 500)
+	_text.custom_minimum_size = Vector2(500, 440)
 	_text.add_theme_font_size_override("normal_font_size", 14)
 	_text.add_theme_font_size_override("bold_font_size", 17)
 	_text.mouse_force_pass_scroll_events = false  # At either end of the list the wheel stops here.

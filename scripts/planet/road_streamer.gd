@@ -99,6 +99,18 @@ func drawn_count() -> int:
 	return n
 
 
+## The drawn country bridges at or beside `p` (as Bridges.find gives them).
+func bridges_near(p: Vector2) -> Array:
+	var out := []
+	var home := Vector2i((p / TILE).floor())
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var node: Node3D = _tiles.get(home + Vector2i(dx, dz))
+			if node != null and not node.get_meta("bridges").is_empty():
+				out.append_array(Bridges.near(node.get_meta("bridges"), p))
+	return out
+
+
 func _job(key: Vector2i) -> void:
 	var arrays := build_tile(key, _heights)
 	_mutex.lock()
@@ -125,6 +137,7 @@ func _collect() -> void:
 		node.position = Vector3(key.x * TILE, 0.0, key.y * TILE)
 		add_child(node)
 		_tiles[key] = node
+		node.set_meta("bridges", parts[2])
 		if not parts[0].is_empty():
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, parts[0])
@@ -146,13 +159,14 @@ func _collect() -> void:
 	stats["tiles"] = _tiles.size()
 
 
-## One square's mesh arrays as [road ribbons, bridges] (either may be empty), or an empty array
+## One square's mesh arrays as [road ribbons, bridges, what Bridges.find gave] (any may be empty), or an empty array
 ## if no road crosses it. Thread-safe.
 static func build_tile(key: Vector2i, heights: WorldHeight) -> Array:
 	var rect := Rect2(Vector2(key) * TILE, Vector2(TILE, TILE))
 	var roads := heights.roads
 	var kit := MeshKit.new()
 	var bridge_kit := MeshKit.new()
+	var built := []
 	var water := heights.water_level
 	for r in roads.in_rect(rect):
 		var a: Dictionary = r[0]
@@ -169,6 +183,7 @@ static func build_tile(key: Vector2i, heights: WorldHeight) -> Array:
 		for br in bridges:
 			var bm: Vector2 = (br[0] + br[1]) * 0.5
 			if rect.has_point(bm):
+				built.append(br)
 				Bridges.add(bridge_kit, br[0], br[1], br[2], br[3], hw * 2.0, hw * 2.0 >= Roads.WIDTH[Settlements.TOWN],
 					rect.position, br[5], br[6], LIFT)
 		var skip := Callable()
@@ -222,7 +237,7 @@ static func build_tile(key: Vector2i, heights: WorldHeight) -> Array:
 	if kit._count == 0 and bridge_kit._count == 0:
 		return []
 	return [kit.st.commit_to_arrays() if kit._count > 0 else [],
-		bridge_kit.st.commit_to_arrays() if bridge_kit._count > 0 else []]
+		bridge_kit.st.commit_to_arrays() if bridge_kit._count > 0 else [], built]
 
 
 ## Draws one run of a road (see build_tile). `before` and `after` are the path points either side

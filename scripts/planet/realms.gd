@@ -680,10 +680,13 @@ func _process(_delta: float) -> void:
 		if broken:  # Every man for himself, off the road.
 			dir = (side.normalized() + dir * sin(i * 2.4)).normalized()
 			p += dir * ran
-		var pos := Vector3(p.x, _main.terrain.height_at(p.x, p.y) + (0.0 if broken else Caravans.lift(p)), p.y)
+		var pos := Vector3(p.x, 0.0, p.y)
 		var mi := _men[i]
 		mi.visible = s >= back and _main.perception.sees(pos)
 		if mi.visible:
+			pos.y = _main.road_surface.height(march, s - back, 0.7 if i % 2 == 0 else -0.7)
+			if broken:
+				pos.y = lerpf(pos.y, _main.terrain.height_at(p.x, p.y), clampf(ran / 4.0, 0.0, 1.0))
 			var gone := s + ran  # Marching nearly in step, a pair at a time.
 			var beat := i * 0.04
 			@warning_ignore("integer_division")

@@ -280,8 +280,9 @@ func _input(event: InputEvent) -> void:
 		# Scrolling out past the farthest zoom pulls back to the globe.
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var rig: CameraRig = _main.rig
-			var over := get_viewport().gui_get_hovered_control()  # A panel under the mouse scrolls instead.
-			if rig.at_max_zoom() and not _main.skill_panel.visible and over == null:
+			var panel: Control = _main.lords_panel  # Under the mouse, it scrolls instead.
+			var over: bool = panel.visible and panel.get_global_rect().has_point(event.position)
+			if rig.at_max_zoom() and not _main.skill_panel.visible and not over:
 				open()
 				get_viewport().set_input_as_handled()
 

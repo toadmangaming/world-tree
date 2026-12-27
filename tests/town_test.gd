@@ -94,8 +94,13 @@ func _process(_delta: float) -> bool:
 					var r := heights.rivers.nearest(q.x, q.y)
 					if r.x != INF and int(r.w) != Rivers.DRY and not Bridges.covers(bridges, q, 3.0):
 						worst = maxf(worst, r.z * 0.5 - r.x)
+		for i in plan.decks.size():
+			for j in i:
+				if Bridges.collide(plan.decks[i][0], plan.decks[i][1], plan.decks[j][0], plan.decks[j][1]):
+					print("FAIL: two bridges run into each other at %s" % ((plan.decks[i][0][0] - plan.center) as Vector2).round())
+					ok = false
 		print("%s: %d streets, deepest any runs into a river without a bridge: %.0f m" % [s["name"], plan.streets.size(), worst])
-		if worst > 16.0:
+		if worst > 2.0:
 			print("FAIL: a street runs through the river")
 			ok = false
 	# Streaming: go to the capital, check it loads and is detailed near the camera, then leave.

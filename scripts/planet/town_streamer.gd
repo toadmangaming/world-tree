@@ -209,6 +209,15 @@ static func build_town(s: Dictionary, heights: WorldHeight) -> Dictionary:
 		"bridges": bridge_kit.st.commit_to_arrays() if bridge_kit._count > 0 else []}
 
 
+## The bridges on drawn towns' streets at or beside `p` (as Bridges.find gives them).
+func bridges_near(p: Vector2) -> Array:
+	var out := []
+	for t: Town in _towns.values():
+		if not t.plan.decks.is_empty() and p.distance_to(t.plan.center) < float(t.info["radius"]) * 1.5:
+			out.append_array(Bridges.near(t.plan.decks.map(func(d: Array) -> Array: return d[0]), p))
+	return out
+
+
 ## An empty instance buffer for each far shape.
 static func _far_buffers() -> Array:
 	var out := []
