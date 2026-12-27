@@ -44,8 +44,11 @@ func _initialize() -> void:
 		func() -> Node3D: return VillageBuilder.house(rng, false),
 		func() -> Node3D: return VillageBuilder.smithy(rng),
 		func() -> Node3D: return VillageBuilder.well(),
-		func() -> Node3D: return VillageBuilder.church()]
-	var spots := [-20.0, -10.0, -2.0, 4.5, 20.0]
+		func() -> Node3D: return VillageBuilder.church(),
+		func() -> Node3D: return VillageBuilder.manor(),
+		func() -> Node3D: return VillageBuilder.barn(rng),
+		func() -> Node3D: return VillageBuilder.alehouse(rng)]
+	var spots := [-22.0, -12.0, -4.0, 2.5, 18.0, -18.0, 0.0, 15.0]
 	for i in makers.size():
 		var state := rng.state
 		for light: bool in [false, true]:
@@ -61,13 +64,14 @@ func _initialize() -> void:
 				near.mesh = far.mesh
 			for mi: MeshInstance3D in [near, far]:
 				mi.material_override = VillagerView.shared_material()
-			node.position = Vector3(spots[i], 0, 9.0 if light else -9.0)
+			var back := 0.0 if i < 5 else 34.0  # The big three get their own rows behind.
+			node.position = Vector3(spots[i], 0, (9.0 if light else -9.0) - back)
 			node.rotation.y = 0.45
 			world.add_child(node)
 	var cam := Camera3D.new()
 	cam.fov = 40.0
 	world.add_child(cam)
-	cam.look_at_from_position(Vector3(0, 30.0, 52.0), Vector3(0, 0, 1.0))
+	cam.look_at_from_position(Vector3(0, 52.0, 64.0), Vector3(0, 0, -14.0))
 
 
 func _process(_delta: float) -> bool:
