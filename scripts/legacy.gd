@@ -10,7 +10,7 @@ extends RefCounted
 
 const LANDS := {
 	"woodland": {"name": "Woodland", "text": "Mild and green, with rain most days.", "latitude": 45.0, "moisture": 0.55, "biome": Biomes.TEMPERATE},
-	"savanna": {"name": "Dry South", "text": "Leaves take 10% more from the sun. The soil holds 40% less water.", "does": {"light": 1.1}, "latitude": 20.0, "moisture": 0.42, "biome": Biomes.SAVANNA},
+	"savanna": {"name": "Dry South", "text": "Leaves take 5% more from the sun. The soil holds 40% less water.", "does": {"light": 1.05}, "latitude": 20.0, "moisture": 0.42, "biome": Biomes.SAVANNA},
 	"north": {"name": "Cold North", "text": "Pines on poor, hard ground. Roots cost 30% more and find fewer nutrients.", "latitude": 62.0, "moisture": 0.55, "biome": Biomes.BOREAL},
 	"jungle": {"name": "Deep Jungle", "text": "Rich, wet soil and gentle seasons. Roots cost 40% more.", "does": {"weather": 0.5}, "latitude": 4.0, "moisture": 0.72, "biome": Biomes.JUNGLE},
 }

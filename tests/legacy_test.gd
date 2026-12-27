@@ -100,6 +100,8 @@ func _back_at_first(main) -> void:
 	_check(Legacy.current == 0 and main.world_seed == 1337 and main.terrain.height_at(60, 60) == _marks["ground"], "going back finds the old world")
 	_check(absf(main.tree.height - 13.0) < 0.05 and main.ages.age == 2 and main.tree.skills.has("evo_sun"), "and the old tree as it was left")
 	_check(is_equal_approx(main.ages.mult("absorb"), 1.0) and is_equal_approx(main.tree.gift_reach, 1.15), "with its own gifts and no hardships")
+	Legacy.tree()["ages"] = 0
+	_check(main.load_game() and Legacy.ripe(main), "a save from before seeds has its seed at once")
 	# A game started without loading the save must not replace it.
 	Legacy._saved_here = false
 	main.sim_time = 1.0

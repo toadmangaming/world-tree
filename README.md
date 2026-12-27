@@ -155,7 +155,7 @@ you have grown.
 | Land | What is different |
 | --- | --- |
 | Woodland | The land the first tree has |
-| Dry South (savanna) | 10% more sun. Soil holds 40% less water, refills at half speed and has 20% fewer nutrients |
+| Dry South (savanna) | 5% more sun. Soil holds 40% less water, refills at half speed and has 20% fewer nutrients |
 | Cold North (boreal forest) | Roots cost 30% more, 25% fewer nutrients, water refills 20% slower |
 | Deep Jungle | Richer, wetter soil and seasons half as hard. Roots cost 40% more |
 

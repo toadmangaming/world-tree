@@ -353,6 +353,7 @@ func load_game() -> bool:
 	rebuild_perception()
 	evolution.refresh()
 	_last_evolution = tree.skills.evolution()
+	Legacy.note(self)  # A save from before seeds may have finished Ages already.
 	return true
 
 
