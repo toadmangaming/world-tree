@@ -19,10 +19,12 @@ const SPAWN_LIFT := 0.16
 const OFFSET_TRIES := 64
 const OCEAN_SHARE := 0.5  ## Tyler chose half the planet under water.
 const PROBE_SAMPLES := 2000
-## Climate. The spawn sits at SPAWN_LATITUDE north; north is -z on the local map.
-const SPAWN_LATITUDE := 45.0
+## Climate. The spawn sits at spawn_latitude north; north is -z on the local map. A planted seed can
+## start in another land (set_land, before any world is made).
+static var spawn_latitude := 45.0
+static var spawn_moisture := 0.55
+static var home_biome := Biomes.TEMPERATE  ## All dry land within HOME_RADIUS of the spawn.
 const LAPSE := 0.012  ## Degrees C lost per meter of height (steeper than Earth's, for snowy peaks).
-const SPAWN_MOISTURE := 0.55
 
 var water_level := -0.6
 var _noise := FastNoiseLite.new()  ## The valley's rolling ground.
@@ -41,6 +43,12 @@ var _continent_offset := Vector3.ZERO
 var _continent_cut := 0.0  ## Continent value at the coastline's base (T).
 var _plains_slope := 230.0  ## Meters of land per unit of continent value near the coast (P).
 var _plateau := 0.0
+
+
+static func set_land(latitude_north: float, moisture: float, biome: int) -> void:
+	spawn_latitude = latitude_north
+	spawn_moisture = moisture
+	home_biome = biome
 
 
 func setup(world_seed: int) -> void:
@@ -296,14 +304,14 @@ func _valley_raw(x: float, z: float) -> float:
 
 ## Latitude in degrees (+ north) of a direction from the planet's center.
 static func latitude(dir: Vector3) -> float:
-	var axis := Vector3(0.0, sin(deg_to_rad(SPAWN_LATITUDE)), -cos(deg_to_rad(SPAWN_LATITUDE)))
+	var axis := Vector3(0.0, sin(deg_to_rad(spawn_latitude)), -cos(deg_to_rad(spawn_latitude)))
 	return rad_to_deg(asin(clampf(dir.dot(axis), -1.0, 1.0)))
 
 
 ## (temperature in deg C, moisture 0..1) at a point whose ground height is `h`.
 ## Warm at the equator and cold at the poles, colder with height; wet along the equator, near coasts
-## and in the mid-latitudes, dry in the subtropics and deep inland. The spawn is pinned to a mild,
-## moderately wet climate so the starting valley stays temperate woodland on every seed.
+## and in the mid-latitudes, dry in the subtropics and deep inland. The spawn is pinned to its land's
+## climate, whatever the seed.
 func climate_at(x: float, z: float, h: float) -> Vector2:
 	return climate_of(_direction(x, z), x, z, h)
 
@@ -312,7 +320,7 @@ func climate_at(x: float, z: float, h: float) -> Vector2:
 func climate_of(dir: Vector3, nx: float, nz: float, h: float) -> Vector2:
 	var lat := absf(latitude(dir))
 	var temp := 28.0 - 55.0 * pow(lat / 90.0, 2.0) - LAPSE * maxf(h, 0.0) + _temp_noise.get_noise_2d(nx, nz) * 3.0
-	var moist := clampf(SPAWN_MOISTURE + _raw_moisture(nx, nz, dir) - _moist_at_spawn, 0.0, 1.0)
+	var moist := clampf(spawn_moisture + _raw_moisture(nx, nz, dir) - _moist_at_spawn, 0.0, 1.0)
 	return Vector2(temp, moist)
 
 
@@ -325,7 +333,7 @@ func _raw_moisture(x: float, z: float, dir: Vector3) -> float:
 	return bands + coast + _moist_regional.get_noise_2d(x, z) * 0.35 + _moist_detail.get_noise_2d(x, z) * 0.12
 
 
-## Within this distance of the spawn all dry land is temperate woodland, so the valley and its
+## Within this distance of the spawn all dry land is one biome (home_biome), so the valley and its
 ## surroundings play the same on every seed.
 const HOME_RADIUS := 2000.0
 
@@ -333,7 +341,7 @@ const HOME_RADIUS := 2000.0
 func biome_at(x: float, z: float) -> int:
 	var h := height_at(x, z)
 	if x * x + z * z < HOME_RADIUS * HOME_RADIUS:
-		return Biomes.SEA if h < water_level else Biomes.TEMPERATE
+		return Biomes.SEA if h < water_level else home_biome
 	var pw := patch_at(x, z)
 	if pw.y > 0.5:
 		return int(pw.x)
@@ -350,7 +358,8 @@ func color_at(x: float, z: float, h: float, normal_y: float, climate := Vector2.
 	var c := grass_a.lerp(grass_b, clampf(_detail.get_noise_2d(x * 0.7, z * 0.7) * 0.5 + 0.5, 0.0, 1.0))
 	c = c.lerp(Color(0.42, 0.33, 0.22), smoothstep(0.08, 0.25, slope))
 	c = c.lerp(Color(0.48, 0.46, 0.43), smoothstep(0.25, 0.45, slope))
-	if x * x + z * z > VALLEY_KEEP * VALLEY_KEEP:  # The climate barely changes across the valley.
+	# The climate barely changes across the valley, and the woodland one leaves the colours alone.
+	if x * x + z * z > VALLEY_KEEP * VALLEY_KEEP or home_biome != Biomes.TEMPERATE:
 		if climate.x == INF:
 			climate = climate_at(x, z, h)
 		# Mild and moderately wet, like the valley: every climate blend would be zero.

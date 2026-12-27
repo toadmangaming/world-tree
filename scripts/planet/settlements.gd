@@ -266,7 +266,7 @@ func land_score(x: float, z: float) -> float:
 ## (asking about rivers would build their tiles).
 static func _biome(heights: WorldHeight, x: float, z: float, h: float) -> int:
 	if x * x + z * z < WorldHeight.HOME_RADIUS * WorldHeight.HOME_RADIUS:
-		return Biomes.SEA if h < heights.water_level else Biomes.TEMPERATE
+		return Biomes.SEA if h < heights.water_level else WorldHeight.home_biome
 	var pw := heights.patch_at(x, z)
 	if pw.y > 0.5:
 		return int(pw.x)

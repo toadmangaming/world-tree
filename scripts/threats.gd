@@ -327,7 +327,7 @@ func _step_band(b: Band, delta: float) -> void:
 			b.s -= speed * delta
 			if b.s <= 0.0:
 				bands.erase(b)
-				next_at = maxf(next_at, _main.sim_time + _rng.randf_range(GAP.x, GAP.y))
+				next_at = maxf(next_at, _main.sim_time + _rng.randf_range(GAP.x, GAP.y) * _main.ages.mult("calm"))
 
 
 func _arrive(b: Band) -> void:

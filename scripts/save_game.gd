@@ -1,11 +1,9 @@
 class_name SaveGame
 extends RefCounted
-## Saves and loads the whole Phase 1 world to user://save.json.
-
-const PATH := "user://save.json"
+## Saves and loads a whole tree and its world. Each tree has its own file (Legacy.save_path).
 
 
-static func save(main, path: String = PATH) -> bool:
+static func save(main, path: String = Legacy.save_path()) -> bool:
 	var tree: TreeState = main.tree
 	var roots: RootNetwork = main.roots
 	var soil: Soil = main.soil
@@ -43,10 +41,14 @@ static func save(main, path: String = PATH) -> bool:
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(data))
+	f.close()
+	if f.get_error() != OK:
+		return false
+	Legacy.linked(path)
 	return true
 
 
-static func load_into(main, path: String = PATH) -> bool:
+static func load_into(main, path: String = Legacy.save_path()) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -102,4 +104,5 @@ static func load_into(main, path: String = PATH) -> bool:
 	main.petitions.from_dict(data.get("petitions", {}))
 	main.goals.from_dict(data.get("goals", {}))
 	main.ages.from_dict(data.get("ages", {}))
+	Legacy.linked(path)
 	return true

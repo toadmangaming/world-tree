@@ -16,6 +16,17 @@ static var autumn := 0.0  ## How far the leaves have turned, 0..1 (Seasons).
 static var snow := 0.0
 
 
+## Points every material at a new world's maps. Shared materials outlive the scene they were made in.
+static func use_maps(fog: Texture2D, rot: Texture2D) -> void:
+	fog_texture = fog
+	rot_texture = rot
+	_made = _made.filter(func(m: ShaderMaterial) -> bool: return m.get_reference_count() > 2)
+	for m in _made:
+		m.set_shader_parameter("fog_map", fog)
+		m.set_shader_parameter("rot_map", rot)
+	set_season(0.0, 0.0)
+
+
 static func make(tint: Color = Color.WHITE, roughness: float = 0.95, overlay := false, shader: Shader = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = shader if shader != null else (OVERLAY_SHADER if overlay else SHADER)

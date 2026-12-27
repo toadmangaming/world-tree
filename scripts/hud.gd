@@ -5,9 +5,11 @@ extends CanvasLayer
 signal speed_chosen(speed: int)
 signal skills_pressed
 signal lords_pressed
+signal seeds_pressed
 
 var _skills_button := Button.new()
 var _lords_button := Button.new()  ## Shown once the tree knows a lord.
+var _seeds_button := Button.new()
 var _stage := Label.new()
 var _goals := VBoxContainer.new()
 var _goal_rows: Array = []  ## [Label, ProgressBar] per goal.
@@ -135,6 +137,17 @@ func _ready() -> void:
 	_lords_button.offset_bottom = 42
 	_lords_button.visible = false
 	add_child(_lords_button)
+	_seeds_button.text = "Seed (N)"
+	_seeds_button.focus_mode = Control.FOCUS_NONE
+	_seeds_button.pressed.connect(func(): seeds_pressed.emit())
+	_seeds_button.anchor_left = 0.5
+	_seeds_button.anchor_right = 0.5
+	_seeds_button.offset_left = 418
+	_seeds_button.offset_right = 508
+	_seeds_button.offset_top = 12
+	_seeds_button.offset_bottom = 42
+	_seeds_button.visible = false
+	add_child(_seeds_button)
 
 	_log.add_theme_font_size_override("font_size", 15)
 	_log.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
@@ -146,7 +159,7 @@ func _ready() -> void:
 
 	_help.text = "You only see and hear near your roots.   Tab  root view: drag from a root to grow it, O offshoot   Click a person to listen in (F follow)   K skill tree\n" \
 		+ "1 Fruit  2 Heal  3 Writhe  4 Rain  5 Whisper  6 Bloom  7 Evolution power     8 Wardens (click a band, right-click to send it)  9 Spirit\n" \
-		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   M planet   H lords   C past Ages   F3 graphics   Ctrl+S save   Ctrl+L load"
+		+ "WASD pan   Wheel zoom   Q/E rotate   G auto-grow   R seeking roots   Space pause   +/- speed   M planet   H lords   C past Ages   N seeds   F3 graphics   Ctrl+S save   Ctrl+L load"
 	_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -170,6 +183,13 @@ func _ready() -> void:
 
 	for c: Control in [_help, _banner, _hint]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+## Shows the way to the seed once one has ripened.
+func show_seeds(ripe: bool) -> void:
+	if ripe and not _seeds_button.visible and not Legacy.trees.size() > 1:
+		add_message("A seed has ripened in your crown. Press N to plant it in a new world, now or much later.")
+	_seeds_button.visible = ripe
 
 
 func refresh(tree: TreeState, root_view: bool, light: float, raining: bool, root_length: float) -> void:

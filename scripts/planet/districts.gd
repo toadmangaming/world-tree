@@ -110,6 +110,12 @@ var _inner_r := 0.0
 var _outer_r := 0.0
 
 
+## Another world's towns have the same ids.
+static func forget() -> void:
+	_cache.clear()
+	_cache_order.clear()
+
+
 ## The districts of a loaded town, made once and kept while it's in use.
 static func of(info: Dictionary, plan: TownPlan) -> Districts:
 	var id: String = info["id"]

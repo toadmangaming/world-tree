@@ -173,6 +173,12 @@ func _covered(key: Vector3i) -> bool:
 	return true
 
 
+func _exit_tree() -> void:
+	for key: Vector3i in _jobs:
+		WorkerThreadPool.wait_for_task_completion(_jobs[key])
+	_jobs.clear()
+
+
 func _start_jobs() -> void:
 	if _jobs.size() >= MAX_JOBS:
 		return

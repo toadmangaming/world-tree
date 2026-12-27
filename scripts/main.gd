@@ -3,7 +3,7 @@ extends Node3D
 ## nutrients, then discovers the village of Thornwick. Builds the whole scene in code.
 
 const WORLD_SIZE := WorldLayout.WORLD_SIZE
-const WORLD_SEED := 1337
+var world_seed := Legacy.FIRST_SEED  ## The current tree's world (Legacy).
 const DAY_LENGTH := 320.0  ## Seconds for a full day and night.
 const RAIN_EVERY := 100.0
 const RAIN_DURATION := 16.0
@@ -102,6 +102,7 @@ var weather_time := 0.0  ## The clock natural rain runs on: slower in dry season
 var petitions: Petitions  ## What people pray to the tree for.
 var ages := Ages.new()  ## The run's chapters, and the gifts chosen between them.
 var age_card: AgeCard
+var seed_panel: SeedPanel
 var _age_wait := 0.0  ## Seconds until a waiting card opens, so the banner before it can be read.
 var goals := Goals.new()  ## The three goals on screen.
 var feedback: Feedback  ## Rising words and the reward bell.
@@ -116,29 +117,31 @@ var seeking := SeekingRoots.new()  ## Roots that grow on their own (the Seeking 
 
 func _ready() -> void:
 	FloatingOrigin.reset()  # Static, so it would outlive a reloaded scene.
+	Districts.forget()
+	Legacy.prepare(self)
+	world_seed = Legacy.tree()["seed"]
 	# What the tree perceives darkens everything else; materials need the map before they are built.
 	perception = Perception.new(WORLD_SIZE)
-	FogShading.fog_texture = perception.texture
 	rot = Perception.new(WORLD_SIZE)
-	FogShading.rot_texture = rot.texture
+	FogShading.use_maps(perception.texture, rot.texture)
 	FogShading.set_window(perception.window_origin, Perception.WINDOW)
-	soil = Soil.new(WORLD_SIZE, WORLD_SEED)
+	soil = Soil.new(WORLD_SIZE, world_seed)
 	_soil_texture = ImageTexture.create_from_image(soil.image)
 	tree = TreeState.new()
 	tree.stage_changed.connect(_on_stage_changed)
 
 	terrain = Terrain.new()
 	add_child(terrain)
-	terrain.setup(WORLD_SIZE, WORLD_SEED, _soil_texture)
+	terrain.setup(WORLD_SIZE, world_seed, _soil_texture)
 	soil.heights = terrain.heights
 	var height_at := Callable(terrain, "height_at")
 
 	var decor := Decor.new()
 	add_child(decor)
-	decor.build(height_at, WORLD_SEED, terrain.water_level)
+	decor.build(height_at, world_seed, terrain.water_level)
 	forest = ForestStreamer.new()
 	add_child(forest)
-	forest.setup(terrain.heights, WORLD_SEED)
+	forest.setup(terrain.heights, world_seed)
 	forest.finish_now(Vector3(0, 10, 0))
 	towns = TownStreamer.new()
 	add_child(towns)
@@ -160,14 +163,14 @@ func _ready() -> void:
 
 	village = Village.new()
 	add_child(village)
-	village.setup(self, soil, tree, roots, height_at, WORLD_SEED, perception)
+	village.setup(self, soil, tree, roots, height_at, world_seed, perception)
 	village.discovered_village.connect(_on_village_discovered)
 	village.message.connect(func(text: String): hud.add_message(text))
 	village.announce.connect(func(text: String): hud.show_banner(text))
 
 	hazards = Hazards.new()
-	hazards.setup(self, WORLD_SEED)
-	seeking.setup(self, WORLD_SEED)
+	hazards.setup(self, world_seed)
+	seeking.setup(self, world_seed)
 	hazards.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	hazards.roots_lost.connect(func(_m: float):
 		_sight_signature = ""
@@ -176,7 +179,7 @@ func _ready() -> void:
 
 	church = Church.new()
 	add_child(church)
-	church.setup(self, WORLD_SEED)
+	church.setup(self, world_seed)
 	church.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	church.banner.connect(func(text: String):
 		if hud != null:
@@ -190,7 +193,7 @@ func _ready() -> void:
 
 	threats = Threats.new()
 	add_child(threats)
-	threats.setup(self, WORLD_SEED)
+	threats.setup(self, world_seed)
 	threats.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	threats.banner.connect(func(text: String):
 		if hud != null:
@@ -207,7 +210,7 @@ func _ready() -> void:
 	feedback.setup(self)
 	finds = Finds.new()
 	add_child(finds)
-	finds.setup(self, WORLD_SEED)
+	finds.setup(self, world_seed)
 	finds.message.connect(func(text: String): if hud != null: hud.add_message(text))
 
 	town_life = TownLife.new()
@@ -233,11 +236,11 @@ func _ready() -> void:
 
 	stars = Starfall.new()
 	add_child(stars)
-	stars.setup(self, WORLD_SEED)
+	stars.setup(self, world_seed)
 	stars.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	seasons = Seasons.new()
 	add_child(seasons)
-	seasons.setup(self, WORLD_SEED)
+	seasons.setup(self, world_seed)
 	seasons.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	seasons.banner.connect(func(text: String): if hud != null: hud.show_banner(text))
 	seasons.roots_lost.connect(func(_m: float):
@@ -246,11 +249,11 @@ func _ready() -> void:
 		evolution.refresh())
 	petitions = Petitions.new()
 	add_child(petitions)
-	petitions.setup(self, WORLD_SEED)
+	petitions.setup(self, world_seed)
 	petitions.message.connect(func(text: String): if hud != null: hud.add_message(text))
-	ages.setup(self, WORLD_SEED)
+	ages.setup(self, world_seed)
 	ages.message.connect(func(text: String): if hud != null: hud.add_message(text))
-	goals.setup(self, WORLD_SEED)
+	goals.setup(self, world_seed)
 	goals.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	for source in [threats, finds, petitions, seasons, stars, goals]:
 		source.message.connect(func(_text: String): stars.news())
@@ -298,13 +301,59 @@ func _ready() -> void:
 	hud.add_child(age_card)
 	age_card.chosen.connect(func(gift: String):
 		ages.choose(gift)
+		Legacy.note(self)
 		set_speed(_speed_before_panel)
 		hud.show_banner("The %s begins\n%s" % [ages.title(), Ages.AGES[ages.age]["until"]]))
 	age_card.closed.connect(func(): set_speed(_speed_before_panel))
+	seed_panel = SeedPanel.new()
+	hud.add_child(seed_panel)
+	seed_panel.closed.connect(func(): set_speed(_speed_before_panel))
+	seed_panel.planted.connect(func(land: String, traits: Array, hardships: Array):
+		_leave_world(Legacy.plant(self, land, traits, hardships)))
+	seed_panel.returned.connect(func(i: int): _leave_world(Legacy.go_back(self, i)))
+	hud.seeds_pressed.connect(open_seeds)
 	rebuild_perception()
 	perception.flush()
 	set_root_view(false)
-	hud.show_banner("A seed takes root")
+	hud.show_banner("A seed takes root" if Legacy.current == 0 else "A seed takes root\n%s" % Legacy.LANDS[Legacy.tree()["land"]]["name"])
+	Legacy.arrive(self)
+
+
+func _exit_tree() -> void:
+	soil.finish_tiles()
+
+
+## Opens the panel where a seed is planted or an old tree gone back to.
+func open_seeds() -> void:
+	if skill_panel.visible or age_card.visible or seed_panel.visible or globe.is_open:
+		return
+	if not ages.pending().is_empty():
+		hud.add_message("This Age is ending.")
+		return
+	Legacy.note(self)
+	_speed_before_panel = speed
+	set_speed(0)
+	lords_panel.visible = false
+	seed_panel.open(Legacy.ripe(self))
+
+
+## Starts the world Legacy has just moved to, unless it said why it can't.
+func _leave_world(problem: String) -> void:
+	if problem != "":
+		seed_panel.refuse(problem)
+		return
+	get_tree().reload_current_scene.call_deferred()
+
+
+## Loads the current tree's save. False if it has none.
+func load_game() -> bool:
+	if not SaveGame.load_into(self):
+		return false
+	_sight_signature = ""
+	rebuild_perception()
+	evolution.refresh()
+	_last_evolution = tree.skills.evolution()
+	return true
 
 
 func _physics_process(delta: float) -> void:
@@ -431,7 +480,7 @@ func root_cost_per_m(at := Vector3.ZERO) -> float:
 ## The biome at a point; the sea counts as the shore's land for roots.
 func biome_at(p: Vector3) -> int:
 	if p.x * p.x + p.z * p.z < WorldHeight.HOME_RADIUS * WorldHeight.HOME_RADIUS:
-		return Biomes.TEMPERATE
+		return WorldHeight.home_biome
 	var b := terrain.heights.biome_at(p.x, p.z)
 	return Biomes.TEMPERATE if b == Biomes.SEA else b
 
@@ -664,7 +713,8 @@ func _process(delta: float) -> void:
 	if _biome_check <= 0.0:
 		_biome_check = 0.5
 		var b := biome_at(rig.target)
-		var danger := Biomes.danger_of(b)
+		var home := WorldLayout.flat_distance(rig.target, Vector3.ZERO) < WorldHeight.HOME_RADIUS
+		var danger := "" if home else Biomes.danger_of(b)  # Home ground is safe (Hazards).
 		hud.biome_line = "" if b == Biomes.TEMPERATE else "Here: %s%s" % [Biomes.name_of(b),
 			"" if danger == "" else "   ·   danger: " + danger]
 		var ruled := town_life.ruled()
@@ -674,7 +724,8 @@ func _process(delta: float) -> void:
 		if ruled.y > 0:
 			bits.append("%d held by fear" % ruled.y)
 		hud.towns_line = "" if bits.is_empty() else "Towns: " + ", ".join(bits)
-		hud.age_line = ages.title()
+		hud.age_line = ages.title() if Legacy.current == 0 else "%s   ·   tree %d" % [ages.title(), Legacy.current + 1]
+		hud.show_seeds(Legacy.ripe(self))
 		hud.season_line = seasons.title()
 		hud.fire_line = seasons.status_line()
 		hud.threat_line = threats.status_line()
@@ -712,7 +763,7 @@ func _process(delta: float) -> void:
 ## Opens the card of an Age that has just ended, once the banner has had its moment and nothing else
 ## is open. The world waits until a gift is chosen.
 func _show_age_card(delta: float) -> void:
-	if ages.pending().is_empty() or age_card.visible or skill_panel.visible or globe.is_open:
+	if ages.pending().is_empty() or age_card.visible or skill_panel.visible or seed_panel.visible or globe.is_open:
 		_age_wait = AGE_CARD_WAIT
 		return
 	_age_wait -= delta
@@ -756,6 +807,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_power("bloom")
 			KEY_H:
 				lords_panel.toggle()
+			KEY_N:
+				open_seeds()
 			KEY_C:
 				if ages.cards.is_empty() or not ages.pending().is_empty():
 					hud.add_message("You are still in your first Age. Its story comes when it ends." if ages.cards.is_empty() else "This Age is ending.")
@@ -806,11 +859,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					hud.add_message("Game saved" if SaveGame.save(self) else "Could not save")
 			KEY_L:
 				if event.ctrl_pressed:
-					if SaveGame.load_into(self):
-						_sight_signature = ""
-						rebuild_perception()
-						evolution.refresh()
-						_last_evolution = tree.skills.evolution()
+					if load_game():
 						hud.add_message("Game loaded")
 					else:
 						hud.add_message("No save found")

@@ -46,6 +46,12 @@ func setup(heights: WorldHeight, world_seed: int) -> void:
 	_material = FogShading.make(Color.WHITE, 0.9)
 
 
+func _exit_tree() -> void:
+	for key: Vector2i in _jobs:
+		WorkerThreadPool.wait_for_task_completion(_jobs[key])
+	_jobs.clear()
+
+
 func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam != null:
@@ -220,7 +226,12 @@ func build_buffers(key: Vector2i) -> Array:
 		var near_valley := 1.0 - smoothstep(WorldHeight.VALLEY_KEEP + 40.0, 600.0, d)
 		var y := 0.0
 		var biome := Biomes.TEMPERATE
-		if d > WorldHeight.HOME_RADIUS:  # Inside this the land is always temperate woodland.
+		if d <= WorldHeight.HOME_RADIUS and WorldHeight.home_biome != Biomes.TEMPERATE:
+			biome = WorldHeight.home_biome
+			if roll > maxf(patch, near_valley * 0.9) * float(GROWTH[biome][0]):
+				continue
+			y = _heights.height_at(x, z)
+		elif d > WorldHeight.HOME_RADIUS:  # Inside this the land is all the home biome.
 			y = _heights.height_at(x, z)
 			biome = Biomes.classify(climate.x - WorldHeight.LAPSE * (y - maxf(ch, 0.0)), climate.y, y, water)
 			if d < WorldHeight.PATCH_FAR:
