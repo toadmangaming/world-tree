@@ -228,7 +228,7 @@ func _ready() -> void:
 		evolution.refresh())
 	realms = Realms.new()
 	add_child(realms)
-	realms.setup(self, WORLD_SEED)
+	realms.setup(self, world_seed)
 	realms.message.connect(func(text: String): if hud != null: hud.add_message(text))
 	realms.banner.connect(func(text: String): if hud != null: hud.show_banner(text))
 	caravans = Caravans.new()
